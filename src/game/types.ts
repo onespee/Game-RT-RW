@@ -56,6 +56,7 @@ export type BuildingKind =
   | 'poskamling'
   | 'warung'
   | 'musala'
+  | 'balai_rt'
   | 'rumah_pemain'
   | 'ruko'
   | 'gapura'
@@ -120,6 +121,7 @@ export interface LandmarkAnchor {
     | 'warung_sri'
     | 'poskamling'
     | 'musala'
+    | 'balai_rt'
     | 'lapangan'
     | 'got_1'
     | 'got_2'
@@ -300,28 +302,85 @@ export interface ActiveMission {
   completed: boolean;
   kind: 'got' | 'role_wa' | 'ronda' | 'julid' | 'warung' | 'build';
   reward: MetricDelta;
-  buildTarget?: 'road' | 'poskamling' | 'warung' | 'musala' | 'rumah_pemain' | 'gapura';
+  buildTarget?: 'road' | 'poskamling' | 'warung' | 'musala' | 'balai_rt' | 'rumah_pemain' | 'gapura';
 }
 
 export interface InteractionPrompt {
   id: string;
   label: string;
   actionText: string;
-  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan';
+  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan' | 'balai_rt' | 'repair';
   targetId: string;
   x: number;
   z: number;
 }
 
+export type BalaiGameKind = 'karambol' | 'catur';
+
+export interface BalaiGameInvite {
+  inviteId: string;
+  game: BalaiGameKind;
+  fromId: string;
+  fromName: string;
+  toId: string;
+  createdAt: number;
+}
+
+export interface BalaiGameMatch {
+  matchId: string;
+  game: BalaiGameKind;
+  players: [
+    { id: string; name: string },
+    { id: string; name: string }
+  ];
+  startedAt: number;
+}
+
 export interface MiniGameState {
-  kind: 'got' | 'gas_lpg' | 'kentongan' | 'jemuran' | 'paket' | 'lampu' | 'kecap' | 'bola';
+  kind: 'got' | 'gas_lpg' | 'kentongan' | 'jemuran' | 'paket' | 'lampu' | 'kecap' | 'bola' | 'repair';
   title: string;
   subtitle: string;
   actionLabel: string;
   progress: number;
   goal: number;
   targetAnchorId: LandmarkAnchor['id'];
-  sound: 'splash' | 'gas' | 'kentongan' | 'coin' | 'tap';
+  repairFacilityId?: DamageableFacilityId;
+  sound: 'splash' | 'gas' | 'kentongan' | 'coin' | 'tap' | 'repair';
+}
+
+export type WeatherCondition = 'cerah' | 'mendung' | 'hujan' | 'deras';
+
+export interface WeatherInfo {
+  condition: WeatherCondition;
+  label: string;
+  tempC: number;
+  humidity: number;
+  cloudCover: number;
+  rainMm: number;
+  windKmh: number;
+  weatherCode: number;
+  updatedAt: number;
+  live: boolean;
+}
+
+export type PrayerName = 'Subuh' | 'Dzuhur' | 'Ashar' | 'Maghrib' | 'Isya';
+
+export type PrayerSchedule = Record<PrayerName, string>;
+
+export type DamageableFacilityId =
+  | 'poskamling'
+  | 'musala'
+  | 'warung_sri'
+  | 'balai_rt'
+  | 'lampu_gang'
+  | 'got_1';
+
+export interface FacilityDamage {
+  id: DamageableFacilityId;
+  label: string;
+  cause: string;
+  repairCost: number;
+  damagedAt: number;
 }
 
 export interface ToastNotice {
@@ -407,6 +466,7 @@ export interface WorldFacilities {
   hasWarung: boolean;
   hasPoskamling: boolean;
   hasMusala: boolean;
+  hasBalaiRt: boolean;
   hasGapura: boolean;
   hasMinimarket: boolean;
   hasBillboard: boolean;

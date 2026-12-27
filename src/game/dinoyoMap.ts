@@ -24,6 +24,7 @@ export const DINOYO_ANCHORS: Record<LandmarkAnchor['id'], LandmarkAnchor> = {
   warung_sri: { id: 'warung_sri', label: 'Warung Mba Sri', x: -15, z: 12, rotY: Math.PI / 2 },
   poskamling: { id: 'poskamling', label: 'Poskamling RT 01', x: 14, z: -11, rotY: 0 },
   musala: { id: 'musala', label: 'Musala Al-Ikhlas', x: 18, z: 14, rotY: -Math.PI / 2 },
+  balai_rt: { id: 'balai_rt', label: 'Balai RT 01', x: -6, z: 14, rotY: 0 },
   got_1: { id: 'got_1', label: 'Got Gang Utara', x: -5, z: -15, rotY: 0 },
   got_2: { id: 'got_2', label: 'Got Perempatan', x: 6, z: -15, rotY: 0 },
   got_3: { id: 'got_3', label: 'Got Ujung Timur', x: 24, z: -6, rotY: 0 },
@@ -261,6 +262,13 @@ export function applyOverridesToAnchors(
         x: b.cx,
         z: b.cz,
       };
+    } else if (ov.kind === 'balai_rt') {
+      anchors.balai_rt = {
+        ...anchors.balai_rt,
+        label: ov.label || 'Balai RT',
+        x: b.cx,
+        z: b.cz,
+      };
     } else if (ov.kind === 'rumah_pemain') {
       anchors.rumah_pemain = {
         ...anchors.rumah_pemain,
@@ -371,6 +379,8 @@ export function mergeCustomBuildingsIntoMap(
       anchors.warung_sri = { ...anchors.warung_sri, label: cb.label || 'Warung', x: cx, z: cz };
     } else if (cb.kind === 'musala') {
       anchors.musala = { ...anchors.musala, label: cb.label || 'Masjid / Musala', x: cx, z: cz };
+    } else if (cb.kind === 'balai_rt') {
+      anchors.balai_rt = { ...anchors.balai_rt, label: cb.label || 'Balai RT', x: cx, z: cz };
     } else if (cb.kind === 'rumah_pemain') {
       anchors.rumah_pemain = { ...anchors.rumah_pemain, label: cb.label || 'Rumah Anda', x: cx, z: cz };
       anchors.jemuran = { ...anchors.jemuran, x: cx + 3.4, z: cz + 3.4 };

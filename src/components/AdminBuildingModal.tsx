@@ -24,6 +24,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'poskamling', label: 'Pos Kamling', note: '4 tiang + kentongan' },
   { id: 'warung', label: 'Warung / Toko', note: 'Kanopi + LPG & galon' },
   { id: 'musala', label: 'Masjid / Musala', note: 'Kubah hijau + menara' },
+  { id: 'balai_rt', label: 'Balai RT', note: 'Meja karambol & papan catur' },
   { id: 'rumah_pemain', label: 'Rumah Anda', note: 'Titik pulang pasang gas' },
   { id: 'ruko', label: 'Ruko / Fasum', note: 'Bangunan atap datar' },
   { id: 'gapura', label: 'Gapura Gang', note: 'Gerbang masuk bisa dilewati' },

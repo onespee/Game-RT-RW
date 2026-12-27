@@ -3,21 +3,25 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   AnyNpcId,
   BuildingOverride,
+  FacilityDamage,
   FacilityLevels,
   InteractionPrompt,
   LandmarkAnchor,
   MapDataset,
   PeerPlayer,
   RoleId,
+  WeatherCondition,
 } from './types';
 import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  buildBalaiRt,
   buildBillboard,
   buildBuildingLabelSprite,
   buildCat,
   buildCharacterRig,
+  buildDamageMarkerSprite,
   buildDomeLandmark,
   buildExtrudedHouse,
   buildGapura,
@@ -36,9 +40,23 @@ import {
   buildRumahPemain,
   buildStreetLamp,
   buildTree,
+  buildTroublemakerRig,
+  buildVehicleMesh,
   buildWarungMbaSri,
   CharacterRig,
 } from './models';
+
+export interface ThreatEventPayload {
+  type: 'spawned' | 'hit' | 'defeated' | 'escaped';
+  kind: 'maling' | 'preman';
+  reward?: number;
+  heavy?: boolean;
+}
+
+export interface TrafficEventPayload {
+  type: 'hit' | 'near_miss';
+  vehicle: 'mobil' | 'motor';
+}
 
 export interface EngineCallbacks {
   onPromptChange: (prompt: InteractionPrompt | null) => void;
@@ -49,6 +67,8 @@ export interface EngineCallbacks {
     sprinting: boolean;
   }) => void;
   onContextLost: (lost: boolean) => void;
+  onThreatEvent?: (event: ThreatEventPayload) => void;
+  onTrafficEvent?: (event: TrafficEventPayload) => void;
 }
 
 export interface EngineStateSync {
@@ -68,6 +88,9 @@ export interface EngineStateSync {
   dialogueNpcId: AnyNpcId | null;
   beaconTarget: { x: number; z: number; label: string } | null;
   needRolePickup: boolean;
+  modalOpen?: boolean;
+  weatherCondition?: WeatherCondition;
+  damagedFacilities?: FacilityDamage[];
 }
 
 interface BoxCollider {
@@ -130,6 +153,10 @@ const _skyMorning = new THREE.Color('#7eb8da');
 const _skyNoon = new THREE.Color('#6db4e0');
 const _skyEvening = new THREE.Color('#e29561');
 const _skyNight = new THREE.Color('#162238');
+const _skyOvercastDay = new THREE.Color('#717e8a');
+const _skyOvercastNight = new THREE.Color('#101724');
+const _skyRainDay = new THREE.Color('#4a5664');
+const _skyRainNight = new THREE.Color('#0b111c');
 const _skyTmp = new THREE.Color();
 const _sunWarm = new THREE.Color('#fff1cf');
 const _sunEvening = new THREE.Color('#ffaf6e');
@@ -250,6 +277,70 @@ export class KampungEngine {
   private keys = new Set<string>();
   private sprintHeld = false;
 
+  // Combat & troublemaker state
+  private punchTimer = 0;
+  private slideTimer = 0;
+  private slideDirX = 0;
+  private slideDirZ = 1;
+  private threatGroup = new THREE.Group();
+  private threatSpawnCooldown = 18;
+  private activeThreat: {
+    kind: 'maling' | 'preman';
+    rig: CharacterRig;
+    marker: THREE.Sprite;
+    x: number;
+    z: number;
+    vx: number;
+    vz: number;
+    hp: number;
+    maxHp: number;
+    life: number;
+    stunTimer: number;
+    hitFlash: number;
+    walkTime: number;
+    wanderAngle: number;
+    wanderTimer: number;
+  } | null = null;
+
+  // Weather rain streaks
+  private rainLines: THREE.LineSegments | null = null;
+  private rainPositions: Float32Array | null = null;
+
+  // Traffic (mobil & motor on main roads)
+  private trafficGroup = new THREE.Group();
+  private trafficSegments: Array<{
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    dx: number;
+    dz: number;
+    len: number;
+  }> = [];
+  private vehicles: Array<{
+    kind: 'mobil' | 'motor';
+    group: THREE.Group;
+    headlightMat: THREE.MeshStandardMaterial;
+    segIdx: number;
+    dir: 1 | -1;
+    t: number;
+    speed: number;
+    laneOffset: number;
+    x: number;
+    z: number;
+    hornCooldown: number;
+  }> = [];
+  private playerHitCooldown = 0;
+  private playerStaggerTimer = 0;
+  private knockVx = 0;
+  private knockVz = 0;
+
+  // Damaged facilities floating badges
+  private damageGroup = new THREE.Group();
+  private lastDamageSig = '';
+  private damageSprites: THREE.Sprite[] = [];
+  private lastNightFactor = 0;
+
   private state: EngineStateSync;
   private callbacks: EngineCallbacks;
   private lastPromptKey = '';
@@ -333,6 +424,10 @@ export class KampungEngine {
 
     this.scene.add(this.worldGroup);
     this.scene.add(this.peerGroup);
+    this.scene.add(this.threatGroup);
+    this.scene.add(this.trafficGroup);
+    this.scene.add(this.damageGroup);
+    this.initRainSystem();
 
     // Active mission ground beacon
     this.beaconGroup = new THREE.Group();
@@ -471,6 +566,122 @@ export class KampungEngine {
     this.sprintHeld = active;
   }
 
+  public triggerPunch() {
+    if (this.punchTimer > 0.05 || this.slideTimer > 0.08) return;
+    if (
+      this.state.screen !== 'playing' ||
+      this.state.dialogueNpcId ||
+      this.state.phoneOpen ||
+      this.state.modalOpen
+    ) {
+      return;
+    }
+    this.punchTimer = 0.36;
+    const fx = Math.sin(this.playerYaw);
+    const fz = Math.cos(this.playerYaw);
+    this.triggerBurst(this.playerX + fx * 0.9, 1.35, this.playerZ + fz * 0.9, 0xfef08a, 5);
+    this.checkThreatHit(2.85, 1, false);
+  }
+
+  public triggerSlide() {
+    if (this.slideTimer > 0.08) return;
+    if (
+      this.state.screen !== 'playing' ||
+      this.state.dialogueNpcId ||
+      this.state.phoneOpen ||
+      this.state.modalOpen
+    ) {
+      return;
+    }
+    this.slideTimer = 0.56;
+    this.slideDirX = Math.sin(this.playerYaw);
+    this.slideDirZ = Math.cos(this.playerYaw);
+    this.triggerBurst(this.playerX, 0.25, this.playerZ, 0xd6d3d1, 8);
+    this.checkThreatHit(3.45, 2, true);
+  }
+
+  public spawnTroublemaker(forcedKind?: 'maling' | 'preman') {
+    if (this.activeThreat) {
+      // Guide player to existing troublemaker
+      this.callbacks.onThreatEvent?.({ type: 'spawned', kind: this.activeThreat.kind });
+      return;
+    }
+    const kind: 'maling' | 'preman' =
+      forcedKind ?? (Math.random() < 0.52 ? 'maling' : 'preman');
+    const built = buildTroublemakerRig(kind, this.textures);
+    let sx = this.playerX + Math.cos(Math.random() * Math.PI * 2) * 14;
+    let sz = this.playerZ + Math.sin(Math.random() * Math.PI * 2) * 14;
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const cx = this.playerX + Math.cos(ang) * 14;
+      const cz = this.playerZ + Math.sin(ang) * 14;
+      if (!this.collidersCheckSlide(cx, cz)) {
+        sx = cx;
+        sz = cz;
+        break;
+      }
+    }
+    built.rig.root.position.set(sx, 0, sz);
+    this.threatGroup.add(built.rig.root);
+    this.activeThreat = {
+      kind,
+      rig: built.rig,
+      marker: built.marker,
+      x: sx,
+      z: sz,
+      vx: 0,
+      vz: 0,
+      hp: kind === 'preman' ? 4 : 2,
+      maxHp: kind === 'preman' ? 4 : 2,
+      life: kind === 'maling' ? 38 : 48,
+      stunTimer: 0,
+      hitFlash: 0,
+      walkTime: 0,
+      wanderAngle: Math.random() * Math.PI * 2,
+      wanderTimer: 1.5,
+    };
+    this.callbacks.onThreatEvent?.({ type: 'spawned', kind });
+  }
+
+  private clearActiveThreat() {
+    if (!this.activeThreat) return;
+    this.threatGroup.remove(this.activeThreat.rig.root);
+    this.activeThreat.marker.material.map?.dispose();
+    this.activeThreat.marker.material.dispose();
+    this.activeThreat = null;
+  }
+
+  private checkThreatHit(range: number, dmg: number, knockdown: boolean) {
+    const t = this.activeThreat;
+    if (!t) return;
+    const dist = Math.hypot(t.x - this.playerX, t.z - this.playerZ);
+    if (dist > range) return;
+
+    t.hp -= dmg;
+    t.hitFlash = 0.25;
+    const dx = t.x - this.playerX;
+    const dz = t.z - this.playerZ;
+    const len = Math.max(0.01, Math.hypot(dx, dz));
+    const push = knockdown ? 7.5 : 4.2;
+    t.vx = (dx / len) * push;
+    t.vz = (dz / len) * push;
+    if (knockdown) {
+      t.stunTimer = 2.2;
+    }
+    this.triggerBurst(t.x, 1.35, t.z, knockdown ? 0x38bdf8 : 0xef4444, knockdown ? 14 : 10);
+
+    if (t.hp <= 0) {
+      const kind = t.kind;
+      const reward = kind === 'preman' ? 35000 : 25000;
+      this.triggerBurst(t.x, 1.2, t.z, 0xf2b705, 18);
+      this.clearActiveThreat();
+      this.threatSpawnCooldown = 48 + Math.random() * 18;
+      this.callbacks.onThreatEvent?.({ type: 'defeated', kind, reward, heavy: knockdown });
+    } else {
+      this.callbacks.onThreatEvent?.({ type: 'hit', kind: t.kind, heavy: knockdown });
+    }
+  }
+
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
     // Crisp, zero-lag camera rotation for mobile touch & mouse drag
     this.camYaw -= deltaYaw * 0.0115;
@@ -596,7 +807,11 @@ export class KampungEngine {
 
   public syncState(next: EngineStateSync) {
     const roleChanged = next.role !== this.playerRole;
-    const nowFrozen = next.screen !== 'playing' || next.dialogueNpcId !== null || next.phoneOpen;
+    const nowFrozen =
+      next.screen !== 'playing' ||
+      next.dialogueNpcId !== null ||
+      next.phoneOpen ||
+      Boolean(next.modalOpen);
     if (nowFrozen) {
       this.joyX = 0;
       this.joyY = 0;
@@ -891,6 +1106,16 @@ export class KampungEngine {
         }
         obj.position.set(b.cx, 0, b.cz);
         badgeColor = '#34d399';
+      } else if (effectiveKind === 'balai_rt') {
+        const br = buildBalaiRt(ov?.label || b.name || 'BALAI RT', this.textures);
+        br.group.position.set(b.cx, 0, b.cz);
+        this.lampBulbMats.push(br.lampBulb);
+        const brLight = new THREE.PointLight(0xffd27d, 0, 18, 1.6);
+        brLight.position.set(b.cx, 3.0, b.cz + 1.0);
+        this.worldGroup.add(brLight);
+        this.nightLights.push(brLight);
+        obj = br.group;
+        badgeColor = '#eab308';
       } else if (!ov && b.landmarkType === 'dome') {
         obj = buildDomeLandmark(b, this.textures);
         isWorldOriginMesh = true;
@@ -1068,13 +1293,20 @@ export class KampungEngine {
             minZ: b.cz - 0.78,
             maxZ: b.cz + 0.78,
           });
-        } else if (ov?.kind === 'rumah_pemain' || ov?.kind === 'warung' || ov?.kind === 'musala') {
+        } else if (
+          ov?.kind === 'rumah_pemain' ||
+          ov?.kind === 'warung' ||
+          ov?.kind === 'musala' ||
+          ov?.kind === 'balai_rt'
+        ) {
+          const halfW = ov.kind === 'balai_rt' ? 4.2 : 2.3;
+          const halfD = ov.kind === 'balai_rt' ? 3.5 : 2.0;
           this.colliders.push({
             kind: 'box',
-            minX: b.cx - 2.3,
-            maxX: b.cx + 2.3,
-            minZ: b.cz - 2.0,
-            maxZ: b.cz + 2.0,
+            minX: b.cx - halfW,
+            maxX: b.cx + halfW,
+            minZ: b.cz - halfD,
+            maxZ: b.cz + halfD,
           });
         } else if (b.polygon.length >= 3) {
           this.colliders.push({
@@ -1417,7 +1649,265 @@ export class KampungEngine {
     }
 
     this.applyTaskVisuals();
+    this.rebuildTraffic();
     this.ensurePlayerUnstuck(this.map.source === 'osm_live');
+  }
+
+  private initRainSystem() {
+    const count = 420;
+    const positions = new Float32Array(count * 2 * 3);
+    for (let i = 0; i < count; i++) {
+      const rx = (Math.random() - 0.5) * 44;
+      const ry = Math.random() * 22;
+      const rz = (Math.random() - 0.5) * 44;
+      const idx = i * 6;
+      positions[idx] = rx;
+      positions[idx + 1] = ry;
+      positions[idx + 2] = rz;
+      positions[idx + 3] = rx + 0.14;
+      positions[idx + 4] = ry - 0.95;
+      positions[idx + 5] = rz + 0.08;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xcbe3f7,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.rainPositions = positions;
+    this.scene.add(this.rainLines);
+  }
+
+  private updateRain(dt: number) {
+    if (!this.rainLines || !this.rainPositions) return;
+    const cond = this.state.weatherCondition ?? 'cerah';
+    const isRain = cond === 'hujan' || cond === 'deras';
+    this.rainLines.visible = isRain;
+    if (!isRain) return;
+
+    const isHeavy = cond === 'deras';
+    const mat = this.rainLines.material as THREE.LineBasicMaterial;
+    mat.opacity = isHeavy ? 0.58 : 0.36;
+    const dropLen = isHeavy ? 1.4 : 0.9;
+    const speed = isHeavy ? 28 : 20;
+    const windX = isHeavy ? 3.8 : 2.1;
+
+    this.rainLines.position.set(this.playerX, 0, this.playerZ);
+    const pos = this.rainPositions;
+    for (let i = 0; i < pos.length; i += 6) {
+      let x = pos[i] + windX * dt;
+      let y = pos[i + 1] - speed * dt;
+      let z = pos[i + 2];
+      if (y < 0) {
+        y = 20 + Math.random() * 4;
+        x = (Math.random() - 0.5) * 44;
+        z = (Math.random() - 0.5) * 44;
+      }
+      if (x > 22) x -= 44;
+      if (x < -22) x += 44;
+      pos[i] = x;
+      pos[i + 1] = y;
+      pos[i + 2] = z;
+      pos[i + 3] = x + windX * 0.055;
+      pos[i + 4] = y - dropLen;
+      pos[i + 5] = z + 0.06;
+    }
+    (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private rebuildTraffic() {
+    this.clearGroup(this.trafficGroup);
+    this.vehicles = [];
+    this.trafficSegments = [];
+
+    const mainRoadKinds = new Set([
+      'primary',
+      'secondary',
+      'tertiary',
+      'trunk',
+      'primary_link',
+      'secondary_link',
+      'unclassified',
+      'residential',
+    ]);
+
+    const candidates: Array<{
+      ax: number;
+      az: number;
+      bx: number;
+      bz: number;
+      dx: number;
+      dz: number;
+      len: number;
+      score: number;
+    }> = [];
+
+    for (const r of this.map.roads) {
+      const isMain = mainRoadKinds.has(r.kind) || r.width >= 5.2;
+      const weight = (r.kind === 'primary' || r.kind === 'trunk' ? 3 : r.kind === 'secondary' ? 2.4 : isMain ? 1.5 : 0.7) * Math.max(1, r.width / 4);
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i];
+        const b = r.points[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len >= 18) {
+          candidates.push({
+            ax: a.x,
+            az: a.z,
+            bx: b.x,
+            bz: b.z,
+            dx: dx / len,
+            dz: dz / len,
+            len,
+            score: len * weight,
+          });
+        }
+      }
+    }
+
+    candidates.sort((u, v) => v.score - u.score);
+    const picked = candidates.slice(0, 12);
+    for (const s of picked) {
+      this.trafficSegments.push({
+        ax: s.ax,
+        az: s.az,
+        bx: s.bx,
+        bz: s.bz,
+        dx: s.dx,
+        dz: s.dz,
+        len: s.len,
+      });
+    }
+
+    if (this.trafficSegments.length === 0) return;
+
+    const carColors = [0xdc2626, 0xe2e8f0, 0x2563eb, 0x334155, 0xd97706, 0x059669];
+    const bikeColors = [0x111827, 0xb91c1c, 0x0284c7, 0x4b5563, 0xeab308];
+    const vehicleCount = Math.min(10, Math.max(4, this.trafficSegments.length));
+
+    for (let i = 0; i < vehicleCount; i++) {
+      const isCar = i % 2 === 0;
+      const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
+      const palette = isCar ? carColors : bikeColors;
+      const color = palette[i % palette.length];
+      const built = buildVehicleMesh(kind, color);
+      const segIdx = i % this.trafficSegments.length;
+      const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
+      const t = (i * 0.27) % 1;
+      const seg = this.trafficSegments[segIdx];
+      const laneOffset = isCar ? 1.55 : 1.15;
+      const speed = isCar ? 6.2 + (i % 3) * 1.4 : 7.8 + (i % 3) * 1.6;
+      this.trafficGroup.add(built.group);
+      this.vehicles.push({
+        kind,
+        group: built.group,
+        headlightMat: built.headlightMat,
+        segIdx,
+        dir,
+        t,
+        speed,
+        laneOffset,
+        x: seg.ax,
+        z: seg.az,
+        hornCooldown: 0,
+      });
+    }
+  }
+
+  private updateTraffic(dt: number, nightFactor: number, isRain: boolean) {
+    if (this.vehicles.length === 0 || this.trafficSegments.length === 0) return;
+    if (this.playerHitCooldown > 0) this.playerHitCooldown = Math.max(0, this.playerHitCooldown - dt);
+    if (this.playerStaggerTimer > 0) this.playerStaggerTimer = Math.max(0, this.playerStaggerTimer - dt);
+
+    const isPlaying =
+      this.state.screen === 'playing' &&
+      !this.state.dialogueNpcId &&
+      !this.state.phoneOpen &&
+      !this.state.modalOpen;
+    const beamGlow = Math.max(nightFactor * 2.4, isRain ? 1.35 : 0.25);
+
+    for (const v of this.vehicles) {
+      const seg = this.trafficSegments[v.segIdx];
+      if (!seg) continue;
+      if (v.hornCooldown > 0) v.hornCooldown = Math.max(0, v.hornCooldown - dt);
+
+      v.t += (v.speed * dt * v.dir) / Math.max(1, seg.len);
+      if (v.t > 1) {
+        v.t = 1;
+        v.dir = -1;
+      } else if (v.t < 0) {
+        v.t = 0;
+        v.dir = 1;
+      }
+
+      const vxDir = seg.dx * v.dir;
+      const vzDir = seg.dz * v.dir;
+      // Left-hand side traffic (Indonesia): normal rotated 90° left of travel direction
+      const leftX = vzDir;
+      const leftZ = -vxDir;
+      const px = seg.ax + (seg.bx - seg.ax) * v.t + leftX * v.laneOffset;
+      const pz = seg.az + (seg.bz - seg.az) * v.t + leftZ * v.laneOffset;
+      v.x = px;
+      v.z = pz;
+      v.group.position.set(px, 0, pz);
+      v.group.rotation.y = Math.atan2(vxDir, vzDir);
+      v.headlightMat.emissiveIntensity = beamGlow;
+
+      if (isPlaying) {
+        const dxp = this.playerX - px;
+        const dzp = this.playerZ - pz;
+        const dist = Math.hypot(dxp, dzp);
+        const hitDist = v.kind === 'mobil' ? 1.95 : 1.1;
+
+        if (dist < hitDist && this.playerHitCooldown <= 0) {
+          this.playerHitCooldown = 2.4;
+          this.playerStaggerTimer = 0.72;
+          const inv = dist > 0.01 ? 1 / dist : 1;
+          const pushX = dist > 0.01 ? dxp * inv : leftX;
+          const pushZ = dist > 0.01 ? dzp * inv : leftZ;
+          this.knockVx = pushX * 7.5 + vxDir * 2.5;
+          this.knockVz = pushZ * 7.5 + vzDir * 2.5;
+          this.triggerBurst(this.playerX, 0.9, this.playerZ, 0xfbbf24, 12);
+          this.callbacks.onTrafficEvent?.({ type: 'hit', vehicle: v.kind });
+        } else if (dist < hitDist + 3.0 && v.hornCooldown <= 0) {
+          // Only honk when player is roughly ahead of the vehicle
+          const dot = dxp * vxDir + dzp * vzDir;
+          if (dot > 0.4) {
+            v.hornCooldown = 4.5;
+            this.callbacks.onTrafficEvent?.({ type: 'near_miss', vehicle: v.kind });
+          }
+        }
+      }
+    }
+  }
+
+  private syncDamageMarkers(elapsed: number) {
+    const list = this.state.damagedFacilities ?? [];
+    const sig = list.map((d) => d.id).sort().join(',');
+    if (sig !== this.lastDamageSig) {
+      this.lastDamageSig = sig;
+      this.clearGroup(this.damageGroup);
+      this.damageSprites = [];
+      const A = this.map.anchors;
+      for (const d of list) {
+        const a = A[d.id as LandmarkAnchor['id']];
+        if (!a) continue;
+        const sprite = buildDamageMarkerSprite(`RUSAK: ${d.label.split(' ')[0]}`);
+        sprite.position.set(a.x, d.id === 'lampu_gang' ? 4.8 : d.id === 'got_1' ? 2.1 : 5.4, a.z);
+        this.damageGroup.add(sprite);
+        this.damageSprites.push(sprite);
+      }
+    }
+    for (let i = 0; i < this.damageSprites.length; i++) {
+      const sp = this.damageSprites[i];
+      sp.position.y += Math.sin(elapsed * 4 + i) * 0.008;
+    }
   }
 
   private rebuildPlayer(role: RoleId) {
@@ -1636,6 +2126,22 @@ export class KampungEngine {
 
     const A = this.map.anchors;
 
+    // Damaged public facilities repair prompt (high priority!)
+    const damaged = this.state.damagedFacilities ?? [];
+    for (const d of damaged) {
+      const a = A[d.id as LandmarkAnchor['id']];
+      if (!a) continue;
+      consider(Math.hypot(px - a.x, pz - a.z), 5.0, {
+        id: `repair_${d.id}`,
+        label: `${d.label} (Rusak)`,
+        actionText: 'Perbaiki',
+        kind: 'repair',
+        targetId: d.id,
+        x: a.x,
+        z: a.z,
+      });
+    }
+
     // NPCs
     for (const npc of this.npcRigs) {
       const d = Math.hypot(px - npc.x, pz - npc.z);
@@ -1802,6 +2308,20 @@ export class KampungEngine {
       });
     }
 
+    // Balai RT entrance prompt (Karambol & Catur)
+    if (hasKind('balai_rt')) {
+      const br = A.balai_rt;
+      consider(Math.hypot(px - br.x, pz - (br.z + 3.2)), 6.2, {
+        id: 'enter_balai_rt',
+        label: br.label || 'Balai RT',
+        actionText: 'Main Game',
+        kind: 'balai_rt',
+        targetId: 'balai_rt',
+        x: br.x,
+        z: br.z,
+      });
+    }
+
     return best ? (best as { dist: number; prompt: InteractionPrompt }).prompt : null;
   }
 
@@ -1835,28 +2355,56 @@ export class KampungEngine {
       nightFactor = 1;
     }
 
+    const cond = this.state.weatherCondition ?? 'cerah';
+    const isRain = cond === 'hujan' || cond === 'deras';
+    const isOvercast = cond === 'mendung';
+
+    if (isRain) {
+      _skyTmp.copy(_skyRainDay).lerp(_skyRainNight, nightFactor);
+      this.sunLight.intensity *= cond === 'deras' ? 0.34 : 0.44;
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = THREE.MathUtils.lerp(fog.near, 42, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 210, Math.min(1, dt * 1.5));
+    } else if (isOvercast) {
+      _skyTmp.copy(_skyOvercastDay).lerp(_skyOvercastNight, nightFactor);
+      this.sunLight.intensity *= 0.58;
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = THREE.MathUtils.lerp(fog.near, 68, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 310, Math.min(1, dt * 1.5));
+    } else {
+      const fog = this.scene.fog as THREE.Fog;
+      fog.near = THREE.MathUtils.lerp(fog.near, 110, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 520, Math.min(1, dt * 1.5));
+    }
+
     (this.scene.background as THREE.Color).lerp(_skyTmp, Math.min(1, dt * 2.5));
     (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
     this.sunLight.color.copy(_sunTmp);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.9, 0.42, nightFactor);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(
+      isRain ? 0.62 : isOvercast ? 0.72 : 0.9,
+      isRain ? 0.3 : 0.42,
+      nightFactor
+    );
 
-    // Kas RT 01 + Penerangan facility level make Dinoyo's street lights brighter at night!
+    // Kas RT 01 + Penerangan facility level make Dinoyo's street lights brighter at night/rain!
     const kasBonus = THREE.MathUtils.clamp(this.state.kasRT01 / 120000, 0.65, 1.35);
     const lampUpgradeBonus =
       this.facilityLevels.penerangan === 3 ? 1.55 : this.facilityLevels.penerangan === 2 ? 1.25 : 1.0;
-    const targetLamp = nightFactor * 18 * kasBonus * lampUpgradeBonus;
+    const lampFactor = isRain ? Math.max(nightFactor, 0.65) : nightFactor;
+    const targetLamp = lampFactor * 18 * kasBonus * lampUpgradeBonus;
     for (const pt of this.nightLights) {
       pt.intensity = targetLamp;
     }
     for (const bm of this.lampBulbMats) {
-      bm.emissiveIntensity = 0.1 + nightFactor * 2.2 * kasBonus * lampUpgradeBonus;
+      bm.emissiveIntensity = 0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus;
     }
     for (const wm of this.windowMats) {
-      wm.emissiveIntensity = 0.05 + nightFactor * 1.1;
+      wm.emissiveIntensity = 0.05 + lampFactor * 1.1;
     }
     if (this.playerRig?.flashlightCone) {
       this.playerRig.flashlightCone.visible = nightFactor > 0.55 && this.state.screen === 'playing';
     }
+    this.lastNightFactor = nightFactor;
   }
 
   private tick = () => {
@@ -1872,6 +2420,11 @@ export class KampungEngine {
       }
 
       this.updateLighting(dt);
+      this.updateRain(dt);
+      const isRainNow =
+        this.state.weatherCondition === 'hujan' || this.state.weatherCondition === 'deras';
+      this.updateTraffic(dt, this.lastNightFactor, isRainNow);
+      this.syncDamageMarkers(elapsed);
 
     // Update NPC idle animations & markers
     for (let i = 0; i < this.npcRigs.length; i++) {
@@ -2009,12 +2562,104 @@ export class KampungEngine {
     // Player movement & camera choreography
     const rig = this.playerRig;
     const isPlaying = this.state.screen === 'playing';
-    const isFrozen = !isPlaying || this.state.dialogueNpcId !== null || this.state.phoneOpen;
+    const isFrozen =
+      !isPlaying ||
+      this.state.dialogueNpcId !== null ||
+      this.state.phoneOpen ||
+      Boolean(this.state.modalOpen);
+
+    if (this.punchTimer > 0) this.punchTimer = Math.max(0, this.punchTimer - dt);
+    if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
+
+    // Troublemaker (Maling / Preman) dynamic spawn & AI loop
+    if (isPlaying && !this.state.modalOpen && !this.state.dialogueNpcId && !this.state.phoneOpen) {
+      if (!this.activeThreat) {
+        this.threatSpawnCooldown -= dt;
+        if (this.threatSpawnCooldown <= 0) {
+          this.spawnTroublemaker();
+        }
+      } else {
+        const t = this.activeThreat;
+        t.life -= dt;
+        if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
+
+        if (t.stunTimer > 0) {
+          t.stunTimer = Math.max(0, t.stunTimer - dt);
+          t.vx *= 0.88;
+          t.vz *= 0.88;
+          t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, -Math.PI * 0.44, 12, dt);
+          t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, 0.22, 12, dt);
+        } else {
+          t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, 0, 10, dt);
+          t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, 0, 10, dt);
+          const distP = Math.hypot(t.x - this.playerX, t.z - this.playerZ);
+          if (t.kind === 'maling' && distP < 12) {
+            // Maling flees erratically when chased
+            t.wanderAngle = Math.atan2(t.x - this.playerX, t.z - this.playerZ) + Math.sin(elapsed * 4) * 0.4;
+          } else {
+            t.wanderTimer -= dt;
+            if (t.wanderTimer <= 0) {
+              t.wanderTimer = 1.6 + Math.random() * 1.4;
+              if (distP > 22) {
+                t.wanderAngle = Math.atan2(this.playerX - t.x, this.playerZ - t.z);
+              } else {
+                t.wanderAngle = Math.random() * Math.PI * 2;
+              }
+            }
+          }
+          const spd = t.kind === 'maling' ? 3.5 : 2.3;
+          t.vx = THREE.MathUtils.lerp(t.vx, Math.sin(t.wanderAngle) * spd, Math.min(1, dt * 5));
+          t.vz = THREE.MathUtils.lerp(t.vz, Math.cos(t.wanderAngle) * spd, Math.min(1, dt * 5));
+          t.rig.root.rotation.y = Math.atan2(t.vx, t.vz);
+          t.walkTime += dt * (t.kind === 'maling' ? 12 : 8);
+          const sw = Math.sin(t.walkTime) * 0.55;
+          t.rig.leftLeg.rotation.x = sw;
+          t.rig.rightLeg.rotation.x = -sw;
+          t.rig.leftArm.rotation.x = -sw * 0.8;
+          t.rig.rightArm.rotation.x = sw * 0.8;
+        }
+
+        const tnx = t.x + t.vx * dt;
+        const tnz = t.z + t.vz * dt;
+        if (!this.collidersCheckSlide(tnx, t.z)) t.x = tnx;
+        if (!this.collidersCheckSlide(t.x, tnz)) t.z = tnz;
+        t.rig.root.position.set(t.x, t.rig.root.position.y, t.z);
+
+        if (t.life <= 0) {
+          const kind = t.kind;
+          this.clearActiveThreat();
+          this.threatSpawnCooldown = 45 + Math.random() * 20;
+          this.callbacks.onThreatEvent?.({ type: 'escaped', kind });
+        }
+      }
+    }
 
     let moving = false;
     let isSprinting = false;
 
     if (!isFrozen && rig) {
+      if (this.playerStaggerTimer > 0) {
+        const knx = this.playerX + this.knockVx * dt;
+        const knz = this.playerZ + this.knockVz * dt;
+        if (!this.collidersCheckSlide(knx, this.playerZ)) this.playerX = knx;
+        if (!this.collidersCheckSlide(this.playerX, knz)) this.playerZ = knz;
+        this.knockVx *= Math.pow(0.08, dt);
+        this.knockVz *= Math.pow(0.08, dt);
+      }
+
+      if (this.slideTimer > 0.14) {
+        // Active forward slide dash lunge
+        const slideSpeed = 9.5;
+        const snx = this.playerX + this.slideDirX * slideSpeed * dt;
+        const snz = this.playerZ + this.slideDirZ * slideSpeed * dt;
+        if (!this.collidersCheckSlide(snx, this.playerZ)) this.playerX = snx;
+        if (!this.collidersCheckSlide(this.playerX, snz)) this.playerZ = snz;
+        // Continuous slide hit check while lunging
+        if (this.activeThreat && this.activeThreat.stunTimer <= 0.1) {
+          this.checkThreatHit(2.4, 2, true);
+        }
+      }
+
       let ix = this.joyX;
       let iy = this.joyY;
       if (this.keys.has('w') || this.keys.has('arrowup')) iy -= 1;
@@ -2023,7 +2668,7 @@ export class KampungEngine {
       if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
 
       const mag = Math.hypot(ix, iy);
-      if (mag > 0.08) {
+      if (mag > 0.08 && this.slideTimer <= 0.14) {
         moving = true;
         ix /= Math.max(1, mag);
         iy /= Math.max(1, mag);
@@ -2064,7 +2709,23 @@ export class KampungEngine {
       rig.root.position.set(this.playerX, 0, this.playerZ);
       rig.root.rotation.y = this.playerYaw;
 
-      if (moving) {
+      if (this.playerStaggerTimer > 0.08) {
+        // Knocked back by passing car/motorbike!
+        rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.25, 16, dt);
+        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.82, 16, dt);
+        rig.leftArm.rotation.x = -1.1;
+        rig.rightArm.rotation.x = -0.9;
+      } else if (this.slideTimer > 0.05) {
+        // Low sliding tackle pose!
+        rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.34, 18, dt);
+        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.95, 18, dt);
+        rig.rightLeg.rotation.x = -1.2;
+        rig.leftLeg.rotation.x = -0.35;
+        if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = 0.85;
+        if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = 0.1;
+        rig.leftArm.rotation.x = 0.5;
+        rig.rightArm.rotation.x = -0.4;
+      } else if (moving) {
         this.walkTime += dt * (isSprinting ? 14 : 9.5);
         const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
         rig.leftLeg.rotation.x = swing;
@@ -2102,13 +2763,19 @@ export class KampungEngine {
         }
       }
 
-      // Signature In-Hand 3D Smartphone pose & glowing WA alert!
-      const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
-      const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
-      const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
-      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
-      if (rig.rightForearm) {
-        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
+      // Signature In-Hand 3D Smartphone pose, glowing WA alert & crisp punch jab!
+      if (this.punchTimer > 0.04) {
+        rig.rightArm.rotation.x = -1.55;
+        if (rig.rightForearm) rig.rightForearm.rotation.x = -0.15;
+        rig.bodyPivot.rotation.y = -0.35;
+      } else {
+        const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
+        const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
+        const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
+        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
+        if (rig.rightForearm) {
+          rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
+        }
       }
       if (rig.phoneScreenMat) {
         const glow = this.state.phoneAlertPulse

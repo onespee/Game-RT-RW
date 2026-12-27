@@ -42,6 +42,7 @@ const ALLOWED_KINDS = new Set([
   'poskamling',
   'warung',
   'musala',
+  'balai_rt',
   'rumah_pemain',
   'ruko',
   'gapura',
@@ -1581,12 +1582,62 @@ async function startServer() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
+  type LiveInvite = {
+    inviteId: string;
+    game: 'karambol' | 'catur';
+    fromId: string;
+    fromName: string;
+    toId: string;
+    room: string;
+    createdAt: number;
+  };
+  type LiveMatch = {
+    matchId: string;
+    game: 'karambol' | 'catur';
+    room: string;
+    players: [{ id: string; name: string }, { id: string; name: string }];
+    startedAt: number;
+  };
+  const liveInvites = new Map<string, LiveInvite>();
+  const liveMatches = new Map<string, LiveMatch>();
+
+  const sendToClient = (room: string, clientId: string, payload: unknown) => {
+    const rs = liveRooms.get(room);
+    const target = rs?.clients.get(clientId);
+    if (target && target.ws.readyState === WebSocket.OPEN) {
+      try {
+        target.ws.send(JSON.stringify(payload));
+      } catch {
+        // ignore send errors
+      }
+    }
+  };
+
   wss.on('connection', (ws) => {
     let activeRoom: string | null = null;
     let activeClientId: string | null = null;
 
     const leaveCurrentRoom = () => {
       if (!activeRoom || !activeClientId) return;
+      const prevRoom = activeRoom;
+      const prevId = activeClientId;
+      for (const [mid, m] of liveMatches.entries()) {
+        if (m.room === prevRoom && (m.players[0].id === prevId || m.players[1].id === prevId)) {
+          const other = m.players[0].id === prevId ? m.players[1] : m.players[0];
+          sendToClient(prevRoom, other.id, {
+            type: 'game:ended',
+            room: prevRoom,
+            matchId: mid,
+            reason: 'opponent_left',
+          });
+          liveMatches.delete(mid);
+        }
+      }
+      for (const [iid, inv] of liveInvites.entries()) {
+        if (inv.room === prevRoom && (inv.fromId === prevId || inv.toId === prevId)) {
+          liveInvites.delete(iid);
+        }
+      }
       const state = liveRooms.get(activeRoom);
       if (state) {
         state.clients.delete(activeClientId);
@@ -1713,6 +1764,120 @@ async function startServer() {
           roomState.chat.splice(0, roomState.chat.length - 50);
         }
         broadcastRoom(activeRoom, { type: 'chat:new', room: activeRoom, message: chatMsg });
+        return;
+      }
+
+      if (type === 'game:invite') {
+        const game = msg.game === 'karambol' || msg.game === 'catur' ? msg.game : null;
+        const toId = String(msg.toId ?? '').trim();
+        if (!game || !toId || toId === activeClientId || !roomState.clients.has(toId)) return;
+        const invite: LiveInvite = {
+          inviteId: `gi_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          game,
+          fromId: self.peer.id,
+          fromName: self.peer.name,
+          toId,
+          room: activeRoom,
+          createdAt: Date.now(),
+        };
+        liveInvites.set(invite.inviteId, invite);
+        sendToClient(activeRoom, toId, {
+          type: 'game:invited',
+          room: activeRoom,
+          invite: {
+            inviteId: invite.inviteId,
+            game: invite.game,
+            fromId: invite.fromId,
+            fromName: invite.fromName,
+            toId: invite.toId,
+            createdAt: invite.createdAt,
+          },
+        });
+        return;
+      }
+
+      if (type === 'game:decline') {
+        const inviteId = String(msg.inviteId ?? '').trim();
+        const inv = liveInvites.get(inviteId);
+        if (!inv || inv.room !== activeRoom || inv.toId !== activeClientId) return;
+        liveInvites.delete(inviteId);
+        sendToClient(activeRoom, inv.fromId, {
+          type: 'game:declined',
+          room: activeRoom,
+          inviteId,
+          byName: self.peer.name,
+        });
+        return;
+      }
+
+      if (type === 'game:accept') {
+        const inviteId = String(msg.inviteId ?? '').trim();
+        const inv = liveInvites.get(inviteId);
+        if (!inv || inv.room !== activeRoom || inv.toId !== activeClientId) return;
+        liveInvites.delete(inviteId);
+        const inviter = roomState.clients.get(inv.fromId);
+        if (!inviter) return;
+        const match: LiveMatch = {
+          matchId: `gm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          game: inv.game,
+          room: activeRoom,
+          players: [
+            { id: inviter.peer.id, name: inviter.peer.name },
+            { id: self.peer.id, name: self.peer.name },
+          ],
+          startedAt: Date.now(),
+        };
+        liveMatches.set(match.matchId, match);
+        const payload = {
+          type: 'game:started',
+          room: activeRoom,
+          match: {
+            matchId: match.matchId,
+            game: match.game,
+            players: match.players,
+            startedAt: match.startedAt,
+          },
+        };
+        sendToClient(activeRoom, match.players[0].id, payload);
+        sendToClient(activeRoom, match.players[1].id, payload);
+        return;
+      }
+
+      if (type === 'game:action') {
+        const matchId = String(msg.matchId ?? '').trim();
+        const match = liveMatches.get(matchId);
+        if (!match || match.room !== activeRoom) return;
+        if (match.players[0].id !== activeClientId && match.players[1].id !== activeClientId) return;
+        const action =
+          msg.action && typeof msg.action === 'object' ? (msg.action as Record<string, unknown>) : null;
+        if (!action) return;
+        const serializedLen = JSON.stringify(action).length;
+        if (serializedLen > 12000) return;
+        const other = match.players[0].id === activeClientId ? match.players[1] : match.players[0];
+        sendToClient(activeRoom, other.id, {
+          type: 'game:action',
+          room: activeRoom,
+          matchId,
+          fromId: activeClientId,
+          action,
+        });
+        return;
+      }
+
+      if (type === 'game:leave') {
+        const matchId = String(msg.matchId ?? '').trim();
+        const match = liveMatches.get(matchId);
+        if (!match || match.room !== activeRoom) return;
+        if (match.players[0].id !== activeClientId && match.players[1].id !== activeClientId) return;
+        const other = match.players[0].id === activeClientId ? match.players[1] : match.players[0];
+        liveMatches.delete(matchId);
+        sendToClient(activeRoom, other.id, {
+          type: 'game:ended',
+          room: activeRoom,
+          matchId,
+          reason: 'opponent_left',
+          byName: self.peer.name,
+        });
       }
     });
 

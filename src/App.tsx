@@ -17,6 +17,8 @@ import {
   ActiveMission,
   AdminStatus,
   AnyNpcId,
+  BalaiGameInvite,
+  BalaiGameKind,
   BuildingKind,
   BuildingOverride,
   BuildingProposal,
@@ -25,9 +27,11 @@ import {
   CitizenFlags,
   CustomBuilding,
   CustomRoad,
+  DamageableFacilityId,
   DaySummaryData,
   DialogueChoice,
   DialogueSession,
+  FacilityDamage,
   FacilityKey,
   FacilityLevels,
   InteractionPrompt,
@@ -39,15 +43,28 @@ import {
   PeerPlayer,
   PhoneMessage,
   PhoneReplyOption,
+  PrayerName,
+  PrayerSchedule,
   RoleId,
   SavedProgress,
   ToastNotice,
+  WeatherInfo,
   formatClock,
   formatRupiah,
   getGuyubTitle,
   getJulidTierLabel,
   getPhaseFromMinutes,
 } from './game/types';
+import {
+  FALLBACK_PRAYER_SCHEDULE,
+  FALLBACK_WEATHER,
+  PRAYER_ORDER,
+  fetchDinoyoPrayerSchedule,
+  fetchDinoyoWeather,
+  getDinoyoNow,
+  getMatchingAdzan,
+  getNextAdzan,
+} from './game/dinoyoEnv';
 import {
   applyOverridesToAnchors,
   claimAdminPassword,
@@ -108,7 +125,7 @@ import {
   createInitialGroupWa,
   createNightRondaWa,
 } from './game/dialogues';
-import { KampungEngine } from './game/KampungEngine';
+import { KampungEngine, ThreatEventPayload, TrafficEventPayload } from './game/KampungEngine';
 import { audio } from './game/audio';
 import {
   MultiplayerClient,
@@ -128,9 +145,24 @@ import { DaySummaryModal } from './components/DaySummaryModal';
 import { FullMapModal } from './components/FullMapModal';
 import { AdminBuildingModal } from './components/AdminBuildingModal';
 import { AdminReviewModal } from './components/AdminReviewModal';
+import { BalaiRtModal } from './components/BalaiRtModal';
+import { KarambolGame } from './components/KarambolGame';
+import { CaturGame } from './components/CaturGame';
 
 const SAVE_KEY = 'warga_dinoyo_save_v1';
 const CENTER_STORAGE_KEY = 'warga_dinoyo_center_v2';
+const DAMAGE_STORAGE_KEY = 'warga_dinoyo_damage_v1';
+
+function loadSavedDamages(): FacilityDamage[] {
+  try {
+    const raw = localStorage.getItem(DAMAGE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadSavedCenter(): { lat: number; lon: number } | undefined {
   try {
@@ -255,7 +287,11 @@ export default function App() {
   const [role, setRole] = useState<RoleId>('bapak');
   const [playerName, setPlayerName] = useState<string>(() => loadSave()?.playerName ?? '');
   const [day, setDay] = useState(1);
-  const [minutes, setMinutes] = useState(7 * 60 + 20);
+  const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
+  const [weather, setWeather] = useState<WeatherInfo>(FALLBACK_WEATHER);
+  const [prayerSchedule, setPrayerSchedule] = useState<PrayerSchedule>(FALLBACK_PRAYER_SCHEDULE);
+  const [adzanBanner, setAdzanBanner] = useState<{ name: PrayerName; timeStr: string } | null>(null);
+  const [damagedFacilities, setDamagedFacilities] = useState<FacilityDamage[]>(() => loadSavedDamages());
   const [guyub, setGuyub] = useState(55);
   const [ghibah, setGhibah] = useState(15);
   const [dompet, setDompet] = useState(ROLES_BY_ID.bapak.startWallet);
@@ -295,6 +331,20 @@ export default function App() {
   const [phoneAlertPulse, setPhoneAlertPulse] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueSession | null>(null);
   const [miniGame, setMiniGame] = useState<MiniGameState | null>(null);
+  const [balaiOpen, setBalaiOpen] = useState(false);
+  const [incomingGameInvite, setIncomingGameInvite] = useState<BalaiGameInvite | null>(null);
+  const [waitingInviteTo, setWaitingInviteTo] = useState<string | null>(null);
+  const [activeBoardGame, setActiveBoardGame] = useState<{
+    game: BalaiGameKind;
+    mode: 'bot' | 'multiplayer';
+    matchId?: string;
+    mySeat: 0 | 1;
+    opponentName: string;
+  } | null>(null);
+  const [incomingBoardAction, setIncomingBoardAction] = useState<{
+    seq: number;
+    action: Record<string, unknown>;
+  } | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [summaryData, setSummaryData] = useState<DaySummaryData | null>(null);
 
@@ -331,6 +381,11 @@ export default function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
+  const boardSeqRef = useRef(0);
+  const onThreatEventRef = useRef<(ev: ThreatEventPayload) => void>(() => {});
+  const onTrafficEventRef = useRef<(ev: TrafficEventPayload) => void>(() => {});
+  const sentAdzanKeysRef = useRef<Set<string>>(new Set());
+  const adzanBannerTimerRef = useRef<number | null>(null);
   const totalStatsRef = useRef({ missions: 0, julid: 0 });
   const sentWaKeysRef = useRef<Set<string>>(new Set());
   const prevFacilitiesRef = useRef(worldFacilities);
@@ -469,11 +524,15 @@ export default function App() {
         dialogueNpcId: dialogue?.npcId ?? null,
         beaconTarget,
         needRolePickup: !flags.roleTaskDone,
+        weatherCondition: weather.condition,
+        damagedFacilities,
       },
       {
         onPromptChange: setActivePrompt,
         onTelemetry: setTelemetry,
         onContextLost: setContextLost,
+        onThreatEvent: (ev) => onThreatEventRef.current(ev),
+        onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
       }
     );
     engineRef.current = engine;
@@ -708,6 +767,57 @@ export default function App() {
             });
             break;
           }
+          case 'game:invited': {
+            setIncomingGameInvite(ev.invite);
+            audio.playWaNotification();
+            showToast({
+              title: `Tantangan ${ev.invite.game === 'karambol' ? 'Karambol' : 'Catur'}!`,
+              body: `${ev.invite.fromName} mengajak bermain di Balai RT.`,
+              tone: 'wa',
+            });
+            break;
+          }
+          case 'game:declined': {
+            setWaitingInviteTo(null);
+            showToast({
+              title: 'Undangan ditolak',
+              body: `${ev.byName} belum bisa main saat ini.`,
+              tone: 'warn',
+            });
+            break;
+          }
+          case 'game:started': {
+            setIncomingGameInvite(null);
+            setWaitingInviteTo(null);
+            setBalaiOpen(false);
+            const mySeat: 0 | 1 = ev.match.players[0].id === clientIdRef.current ? 0 : 1;
+            const opp = ev.match.players[mySeat === 0 ? 1 : 0];
+            setIncomingBoardAction(null);
+            setActiveBoardGame({
+              game: ev.match.game,
+              mode: 'multiplayer',
+              matchId: ev.match.matchId,
+              mySeat,
+              opponentName: opp?.name || 'Warga',
+            });
+            audio.playCoin();
+            break;
+          }
+          case 'game:action': {
+            boardSeqRef.current += 1;
+            setIncomingBoardAction({ seq: boardSeqRef.current, action: ev.action });
+            break;
+          }
+          case 'game:ended': {
+            showToast({
+              title: 'Permainan selesai',
+              body: `${ev.byName || 'Lawan'} keluar dari meja.`,
+              tone: 'info',
+            });
+            setActiveBoardGame(null);
+            setIncomingBoardAction(null);
+            break;
+          }
         }
       },
       setMpConnected
@@ -773,6 +883,14 @@ export default function App() {
       dialogueNpcId: dialogue?.npcId ?? null,
       beaconTarget,
       needRolePickup: !flags.roleTaskDone,
+      modalOpen:
+        fullMapOpen ||
+        reviewOpen ||
+        Boolean(editingBuilding) ||
+        balaiOpen ||
+        Boolean(activeBoardGame),
+      weatherCondition: weather.condition,
+      damagedFacilities,
     });
   }, [
     screen,
@@ -790,6 +908,13 @@ export default function App() {
     phoneAlertPulse,
     dialogue,
     beaconTarget,
+    fullMapOpen,
+    reviewOpen,
+    editingBuilding,
+    balaiOpen,
+    activeBoardGame,
+    weather.condition,
+    damagedFacilities,
   ]);
 
   const finishDay = useCallback(() => {
@@ -865,23 +990,200 @@ export default function App() {
     setScreen('summary');
   }, [role, playerName, missions, flags.talkedTo, ghibah, guyub, day, dompet, kasRT01, gotCleanPct, duesPaidMonth]);
 
-  // Day-to-night cycle clock & scheduled WA notifications
+  // Persist damaged public facilities locally
   useEffect(() => {
-    if (screen !== 'playing' || phoneOpen || dialogue || miniGame) return;
+    try {
+      localStorage.setItem(DAMAGE_STORAGE_KEY, JSON.stringify(damagedFacilities));
+    } catch {
+      // ignore
+    }
+  }, [damagedFacilities]);
 
-    const id = window.setInterval(() => {
-      setMinutes((prev) => {
-        const next = prev + 2.5; // ~1 game hour every 24 real seconds
-        if (next >= 23 * 60) {
-          finishDay();
-          return 23 * 60;
+  // Real Dinoyo (Kota Malang, WIB / Asia/Jakarta) clock, live prayer schedule & weather sync
+  useEffect(() => {
+    let active = true;
+    const loadEnv = async () => {
+      const [sched, wInfo] = await Promise.all([
+        fetchDinoyoPrayerSchedule(),
+        fetchDinoyoWeather(),
+      ]);
+      if (!active) return;
+      setPrayerSchedule(sched);
+      setWeather(wInfo);
+    };
+    loadEnv();
+    const weatherId = window.setInterval(async () => {
+      const wInfo = await fetchDinoyoWeather();
+      if (active) setWeather(wInfo);
+    }, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(weatherId);
+    };
+  }, []);
+
+  // Sync audio rain ambience to real Dinoyo weather & mute state
+  useEffect(() => {
+    const isRain = screen === 'playing' && (weather.condition === 'hujan' || weather.condition === 'deras');
+    audio.setRainAmbient(isRain && !muted, weather.condition === 'deras');
+  }, [screen, weather.condition, muted]);
+
+  // Keep game clock locked 1:1 to real Dinoyo WIB time & trigger Adzan reminders
+  useEffect(() => {
+    const syncClock = () => {
+      const now = getDinoyoNow();
+      setMinutes((prev) => (prev === now.minutes ? prev : now.minutes));
+      const matched = getMatchingAdzan(now.minutes, prayerSchedule);
+      if (matched) {
+        const key = `${now.dateKey}_${matched}`;
+        if (!sentAdzanKeysRef.current.has(key)) {
+          sentAdzanKeysRef.current.add(key);
+          const timeStr = prayerSchedule[matched];
+          if (screen === 'playing') {
+            audio.playAdzanChime();
+            setAdzanBanner({ name: matched, timeStr });
+            if (adzanBannerTimerRef.current) window.clearTimeout(adzanBannerTimerRef.current);
+            adzanBannerTimerRef.current = window.setTimeout(() => setAdzanBanner(null), 16000);
+            setMessages((prev) => [
+              {
+                id: `adzan_${key}_${Date.now()}`,
+                sender: 'Masjid Dinoyo',
+                senderRole: 'Jadwal Adzan WIB',
+                channel: 'grup_rt',
+                timeText: timeStr,
+                text: `Allahu Akbar... Telah masuk waktu adzan ${matched} (${timeStr} WIB) untuk wilayah Dinoyo, Kota Malang dan sekitarnya.`,
+                unread: true,
+              },
+              ...prev,
+            ]);
+          }
         }
-        return next;
-      });
-    }, 1000);
-
+      }
+    };
+    syncClock();
+    const id = window.setInterval(syncClock, 5000);
     return () => window.clearInterval(id);
-  }, [screen, phoneOpen, dialogue, miniGame, finishDay]);
+  }, [prayerSchedule, screen]);
+
+  const nextAdzan = useMemo(
+    () => getNextAdzan(minutes, prayerSchedule),
+    [minutes, prayerSchedule]
+  );
+
+  // Trigger realistic public facility damage helper
+  const triggerRandomFacilityDamage = useCallback(
+    (forcedCause?: string) => {
+      const pool: Array<{
+        id: DamageableFacilityId;
+        label: string;
+        available: boolean;
+        causes: string[];
+        repairCost: number;
+      }> = [
+        {
+          id: 'poskamling',
+          label: 'Poskamling RT',
+          available: worldFacilities.hasPoskamling,
+          causes: ['atap bocor kena angin hujan', 'pagar kayu lapuk', 'korsleting stopkontak'],
+          repairCost: 15000,
+        },
+        {
+          id: 'musala',
+          label: 'Masjid / Musala',
+          available: worldFacilities.hasMusala,
+          causes: ['speaker luar mati mendadak', 'kipas angin macet', 'talang air mampet'],
+          repairCost: 20000,
+        },
+        {
+          id: 'warung_sri',
+          label: 'Warung Mba Sri',
+          available: worldFacilities.hasWarung,
+          causes: ['kanopi terpal robek diterpa angin', 'meja kayu goyang', 'lampu neon mati'],
+          repairCost: 12000,
+        },
+        {
+          id: 'balai_rt',
+          label: 'Balai RT',
+          available: worldFacilities.hasBalaiRt,
+          causes: ['meja karambol retak', 'engsel pintu rusak', 'plafon rembes hujan'],
+          repairCost: 18000,
+        },
+        {
+          id: 'lampu_gang',
+          label: 'Lampu Gang',
+          available: worldFacilities.roadCount > 0,
+          causes: ['bohlam putus korsleting', 'kabel terkelupas kena ranting pohon'],
+          repairCost: 10000,
+        },
+        {
+          id: 'got_1',
+          label: 'Saluran Got',
+          available: worldFacilities.roadCount > 0,
+          causes: ['tutup beton got ambles', 'drainase tersumbat sampah & lumpur'],
+          repairCost: 12000,
+        },
+      ];
+
+      setDamagedFacilities((prev) => {
+        if (prev.length >= 2) return prev;
+        const already = new Set(prev.map((d) => d.id));
+        const eligible = pool.filter((p) => p.available && !already.has(p.id));
+        if (eligible.length === 0) return prev;
+        const picked = eligible[Math.floor(Math.random() * eligible.length)];
+        const isRain = weather.condition === 'hujan' || weather.condition === 'deras';
+        const cause =
+          forcedCause ||
+          (isRain && picked.causes[0]
+            ? `${picked.causes[0]} (cuaca ${weather.label.toLowerCase()})`
+            : picked.causes[Math.floor(Math.random() * picked.causes.length)]);
+        const entry: FacilityDamage = {
+          id: picked.id,
+          label: picked.label,
+          cause,
+          repairCost: picked.repairCost,
+          damagedAt: Date.now(),
+        };
+        const timeStr = formatClock(getDinoyoNow().minutes);
+        audio.playWaNotification();
+        showToast({
+          title: `Fasilitas rusak: ${picked.label}`,
+          body: `${cause}. Dekati & ketuk Perbaiki!`,
+          tone: 'warn',
+        });
+        setMessages((msgs) => [
+          {
+            id: `dmg_${picked.id}_${Date.now()}`,
+            sender: 'Pak RT 01',
+            senderRole: 'Laporan Warga',
+            channel: 'grup_rt',
+            timeText: timeStr,
+            text: `Mohon perhatian warga: ${picked.label} dilaporkan rusak karena ${cause}. Siapa dekat bisa bantu perbaiki ya!`,
+            unread: true,
+          },
+          ...msgs,
+        ]);
+        return [...prev, entry];
+      });
+    },
+    [worldFacilities, weather.condition, weather.label, showToast]
+  );
+
+  // Periodic realistic facility wear-and-tear / weather damage
+  useEffect(() => {
+    if (screen !== 'playing') return;
+    const isRain = weather.condition === 'hujan' || weather.condition === 'deras';
+    const intervalMs = isRain ? 70000 : 115000;
+    const firstTimer = window.setTimeout(() => {
+      triggerRandomFacilityDamage();
+    }, 38000);
+    const repeatTimer = window.setInterval(() => {
+      triggerRandomFacilityDamage();
+    }, intervalMs);
+    return () => {
+      window.clearTimeout(firstTimer);
+      window.clearInterval(repeatTimer);
+    };
+  }, [screen, weather.condition, triggerRandomFacilityDamage]);
 
   // Stamina drain when sprinting & gentle regen when walking
   useEffect(() => {
@@ -970,8 +1272,98 @@ export default function App() {
         'Pintu masuk kampung Dinoyo RT 1 / RW 5 makin gagah!',
         { guyub: 14, kasRT01: 20000 }
       );
+    } else if (!prevF.hasBalaiRt && worldFacilities.hasBalaiRt) {
+      unlockNotice(
+        'Balai RT berdiri!',
+        'Masuk ke Balai RT untuk main Karambol & Catur bareng warga atau bot!',
+        { guyub: 18, kasRT01: 25000 }
+      );
     }
   }, [role, worldFacilities, screen, applyDelta, showToast]);
+
+  // Keep latest threat & traffic event handlers on refs so mounted Three.js engine never holds stale closures
+  useEffect(() => {
+    onThreatEventRef.current = (ev: ThreatEventPayload) => {
+      const timeStr = formatClock(minutes);
+      const isMaling = ev.kind === 'maling';
+      if (ev.type === 'spawned') {
+        audio.playWaNotification();
+        showToast({
+          title: isMaling ? 'Waspada Maling!' : 'Preman Berulah!',
+          body: isMaling
+            ? 'Kejar pakai Pukul atau Sleeding sebelum kabur!'
+            : 'Preman bikin gaduh di jalan! Pukul atau Sleeding untuk mengamankan.',
+          tone: 'warn',
+        });
+        setMessages((prev) => [
+          {
+            id: `threat_${Date.now()}_${Math.random()}`,
+            sender: 'Pak RT 01',
+            senderRole: 'Keamanan Warga',
+            channel: 'grup_rt',
+            timeText: timeStr,
+            text: isMaling
+              ? 'Darurat! Ada maling berkeliaran di sekitar RT 1/RW 5. Warga siap siaga, pakai tombol Pukul atau Sleeding!'
+              : 'Info ronda! Ada preman berulah di kampung. Mohon dibantu amankan pakai Pukul atau Sleeding!',
+            unread: true,
+          },
+          ...prev,
+        ]);
+      } else if (ev.type === 'hit') {
+        audio.playHit(Boolean(ev.heavy));
+      } else if (ev.type === 'defeated') {
+        const reward = ev.reward ?? (isMaling ? 25000 : 35000);
+        audio.playCoin();
+        applyDelta({ guyub: 10, dompet: reward, kasRT01: 10000 });
+        showToast({
+          title: isMaling ? 'Mantap! Maling diamankan' : 'Mantap! Preman mundur',
+          body: `Hadiah +${formatRupiah(reward)} · Guyub +10 · Kas RT +Rp 10rb`,
+          tone: 'good',
+        });
+        setMessages((prev) => [
+          {
+            id: `threat_ok_${Date.now()}_${Math.random()}`,
+            sender: 'Pak Jai',
+            senderRole: 'Ketua Ronda',
+            channel: 'grup_rt',
+            timeText: timeStr,
+            text: isMaling
+              ? `Terima kasih! Maling berhasil diamankan. Warga dapat apresiasi ${formatRupiah(reward)}.`
+              : `Joss tenan! Preman berhasil dilumpuhkan. Apresiasi ${formatRupiah(reward)} & guyub naik!`,
+            unread: true,
+          },
+          ...prev,
+        ]);
+      } else if (ev.type === 'escaped') {
+        applyDelta({ guyub: -4 });
+        showToast({
+          title: isMaling ? 'Waduh, maling kabur!' : 'Preman pergi dulu',
+          body: 'Lain kali cepat kejar dengan Sleeding agar lebih efektif.',
+          tone: 'warn',
+        });
+        // Troublemaker who escaped may leave a facility damaged!
+        triggerRandomFacilityDamage(isMaling ? 'dirusak maling saat kabur' : 'dirusak ulah preman');
+      }
+    };
+
+    onTrafficEventRef.current = (ev: TrafficEventPayload) => {
+      const isCar = ev.vehicle === 'mobil';
+      if (ev.type === 'near_miss') {
+        audio.playHorn(isCar);
+      } else {
+        audio.playHorn(isCar);
+        audio.playHit(true);
+        const penalty = isCar ? 10000 : 5000;
+        setStamina((s) => clamp(s - (isCar ? 24 : 15), 5, 100));
+        setDompet((d) => Math.max(0, d - penalty));
+        showToast({
+          title: isCar ? 'Aduh! Tertabrak mobil!' : 'Aduh! Terserempet motor!',
+          body: `Hati-hati di jalan raya! Stamina turun & biaya urut -${formatRupiah(penalty)}.`,
+          tone: 'warn',
+        });
+      }
+    };
+  }, [minutes, applyDelta, showToast, triggerRandomFacilityDamage]);
 
   useEffect(() => {
     if (screen !== 'playing') return;
@@ -1034,7 +1426,7 @@ export default function App() {
       const prof = ROLES_BY_ID[playableRole];
       setRole(playableRole);
       setDay(startDayNum);
-      setMinutes(7 * 60 + 20);
+      setMinutes(getDinoyoNow().minutes);
       setGuyub(keepProgress ? keepProgress.guyub : 55);
       setGhibah(keepProgress ? keepProgress.ghibah : 15);
       setDompet(keepProgress ? keepProgress.dompet : prof.startWallet);
@@ -1699,8 +2091,32 @@ export default function App() {
   );
 
   const triggerInteraction = useCallback(() => {
-    if (!activePrompt || screen !== 'playing' || miniGame || dialogue || phoneOpen) return;
+    if (!activePrompt || screen !== 'playing' || miniGame || dialogue || phoneOpen || balaiOpen || activeBoardGame) return;
     audio.unlock();
+
+    if (activePrompt.kind === 'repair') {
+      const dmg = damagedFacilities.find((d) => d.id === activePrompt.targetId);
+      if (dmg) {
+        setMiniGame({
+          kind: 'repair',
+          title: `Perbaiki ${dmg.label}`,
+          subtitle: `Penyebab: ${dmg.cause}`,
+          actionLabel: 'Perbaiki!',
+          progress: 0,
+          goal: 3,
+          targetAnchorId: dmg.id,
+          repairFacilityId: dmg.id,
+          sound: 'repair',
+        });
+      }
+      return;
+    }
+
+    if (activePrompt.kind === 'balai_rt') {
+      audio.playTap();
+      setBalaiOpen(true);
+      return;
+    }
 
     if (activePrompt.kind === 'npc' || activePrompt.kind === 'warung') {
       const npcId = activePrompt.targetId as AnyNpcId;
@@ -1841,12 +2257,13 @@ export default function App() {
         sound: 'kentongan',
       });
     }
-  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
+  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, balaiOpen, activeBoardGame, damagedFacilities, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
 
   const handleMiniGameTap = useCallback(() => {
     if (!miniGame) return;
     if (miniGame.sound === 'splash') audio.playSplash();
     else if (miniGame.sound === 'gas') audio.playGasInstall();
+    else if (miniGame.sound === 'repair') audio.playRepair();
     else if (miniGame.sound === 'kentongan') {
       audio.playKentongan();
       engineRef.current?.triggerKentonganHit();
@@ -1904,10 +2321,34 @@ export default function App() {
     } else if (miniGame.kind === 'kentongan') {
       setFlags((f) => ({ ...f, rondaDone: true }));
       completeMissionById('ronda_malam');
+    } else if (miniGame.kind === 'repair' && miniGame.repairFacilityId) {
+      const fid = miniGame.repairFacilityId;
+      const dmg = damagedFacilities.find((d) => d.id === fid);
+      setDamagedFacilities((prev) => prev.filter((d) => d.id !== fid));
+      applyDelta({ guyub: 10, dompet: 15000, kasRT01: 5000 });
+      audio.playCoin();
+      engineRef.current?.triggerBurst(anchor.x, 2.2, anchor.z, 0x4ade80, 14);
+      showToast({
+        title: `${dmg?.label || 'Fasilitas'} selesai diperbaiki!`,
+        body: 'Guyub +10 · Apresiasi +Rp 15rb · Kas RT +Rp 5rb',
+        tone: 'good',
+      });
+      setMessages((msgs) => [
+        {
+          id: `rep_${fid}_${Date.now()}`,
+          sender: 'Pak RT 01',
+          senderRole: 'Grup Warga',
+          channel: 'grup_rt',
+          timeText: formatClock(getDinoyoNow().minutes),
+          text: `Matur nuwun! ${dmg?.label || 'Fasilitas umum'} sudah selesai diperbaiki dan normal kembali.`,
+          unread: true,
+        },
+        ...msgs,
+      ]);
     }
 
     setMiniGame(null);
-  }, [miniGame, mapData, completeMissionById, applyDelta, showToast]);
+  }, [miniGame, mapData, damagedFacilities, completeMissionById, applyDelta, showToast]);
 
   const handleSelectDialogueChoice = useCallback(
     (choice: DialogueChoice) => {
@@ -1998,19 +2439,57 @@ export default function App() {
       if (screen !== 'playing') return;
       if (k === 'e' || k === ' ') {
         if (miniGame) handleMiniGameTap();
-        else if (!dialogue && !phoneOpen && !fullMapOpen && !editingBuilding && !reviewOpen) {
+        else if (
+          !dialogue &&
+          !phoneOpen &&
+          !fullMapOpen &&
+          !editingBuilding &&
+          !reviewOpen &&
+          !balaiOpen &&
+          !activeBoardGame
+        ) {
           triggerInteraction();
+        }
+      } else if (k === 'j' || k === 'f') {
+        if (
+          !dialogue &&
+          !phoneOpen &&
+          !fullMapOpen &&
+          !editingBuilding &&
+          !reviewOpen &&
+          !balaiOpen &&
+          !activeBoardGame
+        ) {
+          audio.unlock();
+          audio.playPunch();
+          engineRef.current?.triggerPunch();
+        }
+      } else if (k === 'k' || k === 'g') {
+        if (
+          !dialogue &&
+          !phoneOpen &&
+          !fullMapOpen &&
+          !editingBuilding &&
+          !reviewOpen &&
+          !balaiOpen &&
+          !activeBoardGame
+        ) {
+          audio.unlock();
+          audio.playSlide();
+          engineRef.current?.triggerSlide();
         }
       } else if (k === 'p') {
         setFullMapOpen(false);
         setReviewOpen(false);
         setEditingBuilding(null);
+        setBalaiOpen(false);
         if (phoneOpen) setPhoneOpen(false);
         else handleOpenPhone();
       } else if (k === 'm') {
         setPhoneOpen(false);
         setReviewOpen(false);
         setEditingBuilding(null);
+        setBalaiOpen(false);
         setFullMapOpen((v) => !v);
       } else if (k === 'escape') {
         setPhoneOpen(false);
@@ -2019,6 +2498,14 @@ export default function App() {
         setEditingBuilding(null);
         setDialogue(null);
         setMiniGame(null);
+        setBalaiOpen(false);
+        if (activeBoardGame) {
+          if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+            mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+          }
+          setActiveBoardGame(null);
+          setIncomingBoardAction(null);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2031,6 +2518,8 @@ export default function App() {
     fullMapOpen,
     reviewOpen,
     editingBuilding,
+    balaiOpen,
+    activeBoardGame,
     handleMiniGameTap,
     triggerInteraction,
     handleOpenPhone,
@@ -2183,6 +2672,7 @@ export default function App() {
           <p>WASD / Panah · Jalan</p>
           <p>Shift · Lari cepat</p>
           <p>E / Spasi · Aksi kontekstual</p>
+          <p>J / F · Pukul · K / G · Sleeding</p>
           <p>P · Buka Handphone (WA)</p>
           <p>M · Buka Peta & Mode Admin</p>
           <p>Seret / Cubit / Scroll · Putar & Zoom</p>
@@ -2262,43 +2752,72 @@ export default function App() {
               />
 
               <div className="flex flex-1 flex-col items-end gap-1 min-w-0">
-                <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[#151b23]/88 px-3 py-1.5 text-xs">
+                <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2.5 py-1.5 text-[11px]">
                   <span className="font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
-                    {formatClock(minutes)}
+                    {formatClock(minutes)} WIB
                   </span>
-                  <span className="text-white/40" aria-hidden="true">·</span>
-                  <span className="font-medium text-white whitespace-nowrap">
-                    {getPhaseLabel(phase)}
+                  <span className="text-white/35" aria-hidden="true">·</span>
+                  <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[92px]">
+                    {weather.label} {weather.tempC}°
                   </span>
-                  <span className="text-white/40" aria-hidden="true">·</span>
-                  <span className="text-white/75 whitespace-nowrap">H{day}</span>
                   <button
                     type="button"
                     onClick={toggleMute}
-                    className="pointer-events-auto ml-1 flex h-6 w-6 items-center justify-center rounded-full text-white/75 hover:bg-white/10"
+                    className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10"
                     aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
                   >
                     {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 rounded-2xl border border-white/12 bg-[#151b23]/84 px-3 py-1 text-[11px] font-mono tabular-nums">
-                  <span className="text-[#6ee7b7] whitespace-nowrap">Guyub {guyub}</span>
+                <div className="flex items-center gap-1.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2.5 py-1 text-[10px] font-mono tabular-nums">
+                  <span className="text-[#fde68a] whitespace-nowrap">
+                    {nextAdzan.name} {nextAdzan.timeStr}
+                  </span>
                   <span className="text-white/30" aria-hidden="true">·</span>
-                  <span className="text-[#fca5a5] whitespace-nowrap">Ghibah {ghibah}</span>
+                  <span className="text-[#6ee7b7] whitespace-nowrap">G {guyub}</span>
                   <span className="text-white/30" aria-hidden="true">·</span>
                   <span className="text-white whitespace-nowrap">{formatRupiah(dompet)}</span>
                 </div>
 
                 {/* Stamina slim bar */}
-                <div className="w-32 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">
-                  <div
-                    className="h-full bg-[#38bdf8] origin-left transition-transform duration-150"
-                    style={{ transform: `scaleX(${stamina / 100})` }}
-                  />
+                <div className="flex items-center gap-1.5">
+                  {damagedFacilities.length > 0 && (
+                    <span className="rounded-md bg-red-900/90 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/40">
+                      {damagedFacilities.length} Rusak
+                    </span>
+                  )}
+                  <div className="w-28 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">
+                    <div
+                      className="h-full bg-[#38bdf8] origin-left transition-transform duration-150"
+                      style={{ transform: `scaleX(${stamina / 100})` }}
+                    />
+                  </div>
                 </div>
               </div>
             </header>
+
+            {/* Live Adzan Banner (Dinoyo, Kota Malang) */}
+            {adzanBanner && (
+              <div className="pointer-events-auto absolute inset-x-3 top-[92px] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
+                <div>
+                  <p className="text-xs font-bold text-emerald-300">
+                    Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
+                  </p>
+                  <p className="text-[10px] text-emerald-100/80">
+                    Wilayah Dinoyo, Kota Malang & sekitarnya ·{' '}
+                    {PRAYER_ORDER.map((p) => `${p[0]} ${prayerSchedule[p]}`).join(' · ')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdzanBanner(null)}
+                  className="shrink-0 rounded-lg border border-white/20 px-2 py-1 text-[10px] font-semibold text-white/80"
+                >
+                  Tutup
+                </button>
+              </div>
+            )}
 
             {/* Incoming WA Toast Banner */}
             {toast && (
@@ -2352,7 +2871,7 @@ export default function App() {
               )}
 
             {/* Right-edge Zoom In/Out, Label & Admin Review Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && (
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
               <div
                 className="pointer-events-auto absolute right-3 top-[120px] z-20 flex flex-col gap-1.5"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -2403,7 +2922,7 @@ export default function App() {
             )}
 
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && (
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
               <div className="pointer-events-none absolute inset-x-4 bottom-[148px] z-10 flex flex-col items-center gap-1 text-center">
                 {customRoads.length === 0 && customBuildings.length === 0 ? (
                   <button
@@ -2464,16 +2983,188 @@ export default function App() {
             )}
 
             {/* One-Handed Portrait Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && (
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
               <TouchControls
                 onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
                 onSprint={(active) => engineRef.current?.setSprint(active)}
                 onAction={triggerInteraction}
+                onPunch={() => {
+                  audio.unlock();
+                  audio.playPunch();
+                  engineRef.current?.triggerPunch();
+                }}
+                onSlide={() => {
+                  audio.unlock();
+                  audio.playSlide();
+                  engineRef.current?.triggerSlide();
+                }}
                 onOpenPhone={handleOpenPhone}
                 activePrompt={activePrompt}
                 unreadWa={unreadWa}
                 phoneAlertPulse={phoneAlertPulse}
               />
+            )}
+
+            {/* Incoming Balai RT Game Invite banner (outside modal) */}
+            {incomingGameInvite && !balaiOpen && !activeBoardGame && (
+              <div className="pointer-events-auto absolute inset-x-3 top-[92px] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
+                <p className="text-xs font-bold text-[#fde047]">
+                  Tantangan {incomingGameInvite.game === 'karambol' ? 'Karambol' : 'Catur'} dari{' '}
+                  {incomingGameInvite.fromName}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playTap();
+                      mpRef.current?.sendGameAccept(incomingGameInvite.inviteId);
+                    }}
+                    className="flex-1 rounded-lg bg-[#eab308] px-3 py-1.5 text-xs font-bold text-[#12161c]"
+                  >
+                    Terima
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mpRef.current?.sendGameDecline(incomingGameInvite.inviteId);
+                      setIncomingGameInvite(null);
+                    }}
+                    className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/80"
+                  >
+                    Tolak
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {balaiOpen && (
+              <BalaiRtModal
+                balaiLabel={mapData.anchors.balai_rt?.label || 'Balai RT'}
+                peers={peers}
+                chatMessages={chatMessages}
+                selfClientId={clientIdRef.current}
+                incomingInvite={incomingGameInvite}
+                waitingInviteTo={waitingInviteTo}
+                onSendChat={handleSendChat}
+                onStartBot={(game) => {
+                  audio.unlock();
+                  audio.playTap();
+                  setBalaiOpen(false);
+                  setIncomingBoardAction(null);
+                  setActiveBoardGame({
+                    game,
+                    mode: 'bot',
+                    mySeat: 0,
+                    opponentName: game === 'karambol' ? 'Bot Karambol' : 'Bot Catur',
+                  });
+                }}
+                onInvitePeer={(game, peerId, peerName) => {
+                  audio.unlock();
+                  audio.playTap();
+                  setWaitingInviteTo(peerId);
+                  mpRef.current?.sendGameInvite(game, peerId);
+                  showToast({
+                    title: 'Undangan terkirim',
+                    body: `Menunggu ${peerName} menerima ${game === 'karambol' ? 'Karambol' : 'Catur'}.`,
+                    tone: 'info',
+                  });
+                }}
+                onAcceptInvite={(invite) => {
+                  audio.unlock();
+                  audio.playTap();
+                  mpRef.current?.sendGameAccept(invite.inviteId);
+                }}
+                onDeclineInvite={(invite) => {
+                  mpRef.current?.sendGameDecline(invite.inviteId);
+                  setIncomingGameInvite(null);
+                }}
+                onTriggerThreat={() => {
+                  setBalaiOpen(false);
+                  engineRef.current?.spawnTroublemaker();
+                }}
+                onClose={() => setBalaiOpen(false)}
+              />
+            )}
+
+            {activeBoardGame && (
+              <div className="absolute inset-0 z-45 flex items-center justify-center bg-black/85 p-2">
+                {activeBoardGame.game === 'karambol' ? (
+                  <KarambolGame
+                    mode={activeBoardGame.mode}
+                    playerName={playerName.trim() || ROLES_BY_ID[role].label}
+                    opponentName={activeBoardGame.opponentName}
+                    mySeat={activeBoardGame.mySeat}
+                    incomingAction={incomingBoardAction}
+                    onSendAction={(action) => {
+                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                        mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
+                      }
+                    }}
+                    onFinish={(won) => {
+                      if (won) {
+                        audio.playCoin();
+                        applyDelta({ guyub: 8, dompet: 15000 });
+                        showToast({
+                          title: 'Menang Karambol!',
+                          body: 'Guyub +8 · Dompet +Rp 15rb',
+                          tone: 'good',
+                        });
+                      } else {
+                        showToast({
+                          title: 'Kalah tipis!',
+                          body: 'Coba tarik striker lebih mantap di ronde berikutnya.',
+                          tone: 'info',
+                        });
+                      }
+                    }}
+                    onClose={() => {
+                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                        mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+                      }
+                      setActiveBoardGame(null);
+                      setIncomingBoardAction(null);
+                    }}
+                  />
+                ) : (
+                  <CaturGame
+                    mode={activeBoardGame.mode}
+                    playerName={playerName.trim() || ROLES_BY_ID[role].label}
+                    opponentName={activeBoardGame.opponentName}
+                    mySeat={activeBoardGame.mySeat}
+                    incomingAction={incomingBoardAction}
+                    onSendAction={(action) => {
+                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                        mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
+                      }
+                    }}
+                    onFinish={(won) => {
+                      if (won) {
+                        audio.playCoin();
+                        applyDelta({ guyub: 8, dompet: 15000 });
+                        showToast({
+                          title: 'Skakmat! Menang Catur!',
+                          body: 'Guyub +8 · Dompet +Rp 15rb',
+                          tone: 'good',
+                        });
+                      } else {
+                        showToast({
+                          title: 'Permainan Catur selesai',
+                          body: 'Mantap! Tantang ulang di meja Balai RT.',
+                          tone: 'info',
+                        });
+                      }
+                    }}
+                    onClose={() => {
+                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                        mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+                      }
+                      setActiveBoardGame(null);
+                      setIncomingBoardAction(null);
+                    }}
+                  />
+                )}
+              </div>
             )}
 
             {fullMapOpen && (

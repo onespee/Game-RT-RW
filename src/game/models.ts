@@ -2722,3 +2722,409 @@ export function buildRoadLabelSprite(text: string, isCustom = false): THREE.Spri
   return sprite;
 }
 
+export function buildBalaiRt(
+  label: string,
+  textures: ProceduralTextures
+): { group: THREE.Group; lampBulb: THREE.MeshStandardMaterial } {
+  const g = new THREE.Group();
+
+  // Elevated tiled floor plinth
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0xded8cc, roughness: 0.85 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.36, 7.2), baseMat);
+  base.position.y = 0.18;
+  base.receiveShadow = true;
+  base.castShadow = true;
+  g.add(base);
+
+  // Front entrance step
+  const step = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.18, 0.7), baseMat);
+  step.position.set(0, 0.09, 3.85);
+  step.receiveShadow = true;
+  g.add(step);
+
+  // Back & side walls (open inviting front porch)
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xf4ead5,
+    map: textures.plaster,
+    roughness: 0.86,
+  });
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.1, 0.32), wallMat);
+  backWall.position.set(0, 1.9, -3.25);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  g.add(backWall);
+
+  const sideGeo = new THREE.BoxGeometry(0.32, 3.1, 3.6);
+  [-3.95, 3.95].forEach((sx) => {
+    const sw = new THREE.Mesh(sideGeo, wallMat);
+    sw.position.set(sx, 1.9, -1.6);
+    sw.castShadow = true;
+    sw.receiveShadow = true;
+    g.add(sw);
+  });
+
+  // Wooden accent dado wainscot on back wall
+  const woodDark = new THREE.MeshStandardMaterial({ color: 0x5d3a1a, roughness: 0.72 });
+  const wainscot = new THREE.Mesh(new THREE.BoxGeometry(8.24, 0.9, 0.36), woodDark);
+  wainscot.position.set(0, 0.8, -3.24);
+  g.add(wainscot);
+
+  // 4 carved Javanese porch pillars
+  const pillarGeo = new THREE.CylinderGeometry(0.14, 0.17, 3.15, 10);
+  [
+    [-3.7, 3.1],
+    [-1.4, 3.1],
+    [1.4, 3.1],
+    [3.7, 3.1],
+    [-3.7, 0.4],
+    [3.7, 0.4],
+  ].forEach(([px, pz]) => {
+    const pillar = new THREE.Mesh(pillarGeo, woodDark);
+    pillar.position.set(px, 1.92, pz);
+    pillar.castShadow = true;
+    g.add(pillar);
+  });
+
+  // Two-tier Limasan / Joglo terracotta roof
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x9e3f2d,
+    map: textures.roof,
+    roughness: 0.78,
+  });
+  const lowerRoof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 1.7, 4), roofMat);
+  lowerRoof.rotation.y = Math.PI / 4;
+  lowerRoof.scale.set(1.12, 1, 0.94);
+  lowerRoof.position.y = 4.25;
+  lowerRoof.castShadow = true;
+  lowerRoof.receiveShadow = true;
+  g.add(lowerRoof);
+
+  const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.45, 4), roofMat);
+  upperRoof.rotation.y = Math.PI / 4;
+  upperRoof.scale.set(1.18, 1, 0.9);
+  upperRoof.position.y = 5.35;
+  upperRoof.castShadow = true;
+  g.add(upperRoof);
+
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(8.9, 0.18, 7.3),
+    new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45, metalness: 0.25 })
+  );
+  trim.position.y = 3.48;
+  g.add(trim);
+
+  // Karambol Table (left side of porch)
+  const kLegGeo = new THREE.BoxGeometry(0.1, 0.65, 0.1);
+  const kCenter = { x: -2.0, z: 0.85 };
+  [
+    [-0.55, -0.55],
+    [0.55, -0.55],
+    [-0.55, 0.55],
+    [0.55, 0.55],
+  ].forEach(([lx, lz]) => {
+    const leg = new THREE.Mesh(kLegGeo, woodDark);
+    leg.position.set(kCenter.x + lx, 0.68, kCenter.z + lz);
+    g.add(leg);
+  });
+  const kFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 1.42), woodDark);
+  kFrame.position.set(kCenter.x, 1.03, kCenter.z);
+  kFrame.castShadow = true;
+  g.add(kFrame);
+  const kFelt = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.04, 1.2),
+    new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.85 })
+  );
+  kFelt.position.set(kCenter.x, 1.1, kCenter.z);
+  g.add(kFelt);
+
+  // Chess Table (right side of porch)
+  const cCenter = { x: 2.0, z: 0.85 };
+  [
+    [-0.45, -0.45],
+    [0.45, -0.45],
+    [-0.45, 0.45],
+    [0.45, 0.45],
+  ].forEach(([lx, lz]) => {
+    const leg = new THREE.Mesh(kLegGeo, woodDark);
+    leg.position.set(cCenter.x + lx, 0.68, cCenter.z + lz);
+    g.add(leg);
+  });
+  const cTable = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.1, 1.15),
+    new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.65 })
+  );
+  cTable.position.set(cCenter.x, 1.02, cCenter.z);
+  cTable.castShadow = true;
+  g.add(cTable);
+  const cBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 0.04, 0.76),
+    new THREE.MeshStandardMaterial({ color: 0xf1e6d2, roughness: 0.75 })
+  );
+  cBoard.position.set(cCenter.x, 1.09, cCenter.z);
+  g.add(cBoard);
+
+  // Wooden signboard above front porch
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const ctx = signCanvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#3b2410';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 46px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((label || 'BALAI RT').toUpperCase().slice(0, 18), 256, 52);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('KARAMBOL · CATUR', 256, 94);
+  }
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(3.4, 0.85, 0.14),
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 })
+  );
+  signMesh.position.set(0, 3.2, 3.35);
+  g.add(signMesh);
+
+  // Hanging lantern bulb
+  const lampBulb = new THREE.MeshStandardMaterial({
+    color: 0xfff7d6,
+    emissive: 0xffc857,
+    emissiveIntensity: 0.25,
+    roughness: 0.25,
+  });
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), lampBulb);
+  lantern.position.set(0, 3.0, 0.85);
+  g.add(lantern);
+
+  return { group: g, lampBulb };
+}
+
+export function buildTroublemakerRig(
+  kind: 'maling' | 'preman',
+  textures: ProceduralTextures
+): { rig: CharacterRig; marker: THREE.Sprite } {
+  const isMaling = kind === 'maling';
+  const rig = buildCharacterRig(
+    {
+      skin: isMaling ? 0xbd8a66 : 0xb87f5a,
+      shirt: isMaling ? 0x181c22 : 0x7f1d1d,
+      lower: isMaling ? 0x262b33 : 0x1f2937,
+      accent: isMaling ? 0x4b5563 : 0xf59e0b,
+      hair: 0x111111,
+      footwear: 0x111317,
+      scale: isMaling ? 0.98 : 1.09,
+      hasBackpack: isMaling,
+      moveSpeed: isMaling ? 4.4 : 3.2,
+      sprintMultiplier: 1.2,
+    },
+    textures,
+    false
+  );
+
+  if (isMaling) {
+    // Dark beanie/mask + loot sack on back
+    const mask = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.165, 0.165, 0.14, 14),
+      new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 })
+    );
+    mask.position.set(0, 0.04, 0.01);
+    rig.headGroup?.add(mask);
+
+    const sack = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x92744a, roughness: 0.95 })
+    );
+    sack.scale.set(0.95, 1.25, 0.82);
+    sack.position.set(0, 0.18, -0.27);
+    rig.bodyPivot.add(sack);
+  } else {
+    // Preman red headband
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.168, 0.028, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65 })
+    );
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, 0.09, 0);
+    rig.headGroup?.add(band);
+  }
+
+  const marker = buildBuildingLabelSprite(
+    isMaling ? 'MALING' : 'PREMAN',
+    isMaling ? '#ef4444' : '#f97316'
+  );
+  marker.scale.set(3.1, 0.68, 1);
+  marker.position.set(0, 2.52, 0);
+  rig.root.add(marker);
+
+  return { rig, marker };
+}
+
+export function buildVehicleMesh(
+  kind: 'mobil' | 'motor',
+  colorHex: number
+): { group: THREE.Group; headlightMat: THREE.MeshStandardMaterial } {
+  const g = new THREE.Group();
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8dc,
+    emissive: 0xffe49e,
+    emissiveIntensity: 0.4,
+    roughness: 0.2,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.65,
+    roughness: 0.3,
+  });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.4, roughness: 0.4 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.38, metalness: 0.2 });
+
+  if (kind === 'mobil') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.66, 3.65), bodyMat);
+    body.position.set(0, 0.62, 0);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.62, 1.95), bodyMat);
+    cabin.position.set(0, 1.22, -0.18);
+    cabin.castShadow = true;
+    g.add(cabin);
+
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(1.56, 0.42, 1.72),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.15,
+        metalness: 0.55,
+      })
+    );
+    glass.position.set(0, 1.22, -0.16);
+    g.add(glass);
+
+    const bumperMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
+    const fb = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.18, 0.18), bumperMat);
+    fb.position.set(0, 0.36, 1.82);
+    g.add(fb);
+    const rb = fb.clone();
+    rb.position.z = -1.82;
+    g.add(rb);
+
+    const hlGeo = new THREE.BoxGeometry(0.32, 0.16, 0.08);
+    for (const sx of [-0.56, 0.56]) {
+      const hl = new THREE.Mesh(hlGeo, headlightMat);
+      hl.position.set(sx, 0.68, 1.84);
+      g.add(hl);
+      const tl = new THREE.Mesh(hlGeo, taillightMat);
+      tl.position.set(sx, 0.7, -1.84);
+      g.add(tl);
+    }
+
+    const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+    wGeo.rotateZ(Math.PI / 2);
+    const rGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.24, 10);
+    rGeo.rotateZ(Math.PI / 2);
+    const wheelOffsets: Array<[number, number]> = [
+      [-0.84, 1.12],
+      [0.84, 1.12],
+      [-0.84, -1.12],
+      [0.84, -1.12],
+    ];
+    for (const [wx, wz] of wheelOffsets) {
+      const w = new THREE.Mesh(wGeo, wheelMat);
+      w.position.set(wx, 0.32, wz);
+      w.castShadow = true;
+      g.add(w);
+      const r = new THREE.Mesh(rGeo, rimMat);
+      r.position.set(wx, 0.32, wz);
+      g.add(r);
+    }
+  } else {
+    const wGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 12);
+    wGeo.rotateZ(Math.PI / 2);
+    for (const wz of [0.68, -0.68]) {
+      const w = new THREE.Mesh(wGeo, wheelMat);
+      w.position.set(0, 0.28, wz);
+      w.castShadow = true;
+      g.add(w);
+    }
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 1.38), bodyMat);
+    frame.position.set(0, 0.56, 0);
+    frame.castShadow = true;
+    g.add(frame);
+
+    const fairing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.36), bodyMat);
+    fairing.position.set(0, 0.84, 0.48);
+    fairing.rotation.x = -0.18;
+    g.add(fairing);
+
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.08), rimMat);
+    bar.position.set(0, 1.12, 0.44);
+    g.add(bar);
+
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.06), headlightMat);
+    hl.position.set(0, 0.94, 0.68);
+    g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.06), taillightMat);
+    tl.position.set(0, 0.68, -0.71);
+    g.add(tl);
+
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.56, 0.3),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+    );
+    torso.position.set(0, 1.06, -0.08);
+    torso.rotation.x = 0.16;
+    torso.castShadow = true;
+    g.add(torso);
+
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 12, 10),
+      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35 })
+    );
+    helmet.position.set(0, 1.52, -0.02);
+    helmet.castShadow = true;
+    g.add(helmet);
+  }
+
+  return { group: g, headlightMat };
+}
+
+export function buildDamageMarkerSprite(label: string): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 72;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 240, 56, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#fca5a5';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label.toUpperCase().slice(0, 14), 128, 37);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(3.2, 0.9, 1);
+  sprite.renderOrder = 20;
+  return sprite;
+}
+
+

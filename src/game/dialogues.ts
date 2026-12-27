@@ -152,6 +152,7 @@ const EMPTY_WORLD: WorldFacilities = {
   hasWarung: false,
   hasPoskamling: false,
   hasMusala: false,
+  hasBalaiRt: false,
   hasGapura: false,
   hasMinimarket: false,
   hasBillboard: false,

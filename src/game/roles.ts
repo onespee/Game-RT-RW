@@ -429,6 +429,13 @@ export const BUILDING_REWARDS: Record<
     sender: 'Takmir Masjid',
     guyub: 16,
   },
+  balai_rt: {
+    reward: 50000,
+    label: 'Balai RT (Karambol & Catur)',
+    shortLabel: 'Balai RT',
+    sender: 'Pak RT 01',
+    guyub: 18,
+  },
   ruko: {
     reward: 45000,
     label: 'Ruko Usaha',
@@ -472,6 +479,7 @@ export const BUILD_START_OPTIONS: BuildStartOption[] = [
   { id: 'warung', label: 'Warung', reward: BUILDING_REWARDS.warung.reward },
   { id: 'poskamling', label: 'Poskamling', reward: BUILDING_REWARDS.poskamling.reward },
   { id: 'musala', label: 'Masjid', reward: BUILDING_REWARDS.musala.reward },
+  { id: 'balai_rt', label: 'Balai RT', reward: BUILDING_REWARDS.balai_rt.reward },
   { id: 'minimarket', label: 'Indomaret', reward: BUILDING_REWARDS.minimarket.reward },
   { id: 'gapura', label: 'Gapura', reward: BUILDING_REWARDS.gapura.reward },
   { id: 'billboard', label: 'Billboard', reward: BUILDING_REWARDS.billboard.reward },
@@ -671,6 +679,7 @@ export function computeWorldFacilities(
     hasWarung: kinds.has('warung'),
     hasPoskamling: kinds.has('poskamling'),
     hasMusala: kinds.has('musala'),
+    hasBalaiRt: kinds.has('balai_rt'),
     hasGapura: kinds.has('gapura'),
     hasMinimarket: kinds.has('minimarket'),
     hasBillboard: kinds.has('billboard'),
@@ -750,6 +759,19 @@ function makeBuildMission(
         buildTarget: 'rumah_pemain',
         reward: { guyub: 14, kasRT01: 10000, dompet: 8000 },
       };
+    case 'balai_rt':
+      return {
+        id: 'build_balai_rt',
+        title: 'Bangun Balai RT',
+        hint: customHint ?? 'Bangun Balai RT untuk main Karambol, Catur, & kumpul warga.',
+        phase: 'sore',
+        progress: 0,
+        goal: 1,
+        completed: false,
+        kind: 'build',
+        buildTarget: 'balai_rt',
+        reward: { guyub: 18, kasRT01: 25000, ghibah: -8 },
+      };
     case 'gapura':
       return {
         id: 'build_gapura',
@@ -778,6 +800,7 @@ export function createDailyMissions(
     hasWarung: false,
     hasPoskamling: false,
     hasMusala: false,
+    hasBalaiRt: false,
     hasGapura: false,
     hasMinimarket: false,
     hasBillboard: false,

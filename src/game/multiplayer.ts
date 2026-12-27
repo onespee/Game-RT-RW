@@ -1,4 +1,14 @@
-import { ChatMessage, CustomBuilding, CustomRoad, FacilityLevels, PeerPlayer, RoleId } from './types';
+import {
+  BalaiGameInvite,
+  BalaiGameKind,
+  BalaiGameMatch,
+  ChatMessage,
+  CustomBuilding,
+  CustomRoad,
+  FacilityLevels,
+  PeerPlayer,
+  RoleId,
+} from './types';
 
 export const DEFAULT_ROOM_CODE = 'DINOYO-RT01';
 const ROOM_STORAGE_KEY = 'warga_dinoyo_room_code_v1';
@@ -77,7 +87,18 @@ export type MultiplayerServerEvent =
   | { type: 'facilities:updated'; room: string; facilityLevels: FacilityLevels }
   | { type: 'world:center'; room: string; center: { lat: number; lon: number } }
   | { type: 'world:reset'; room: string }
-  | { type: 'chat:new'; room: string; message: ChatMessage };
+  | { type: 'chat:new'; room: string; message: ChatMessage }
+  | { type: 'game:invited'; room: string; invite: BalaiGameInvite }
+  | { type: 'game:declined'; room: string; inviteId: string; byName: string }
+  | { type: 'game:started'; room: string; match: BalaiGameMatch }
+  | {
+      type: 'game:action';
+      room: string;
+      matchId: string;
+      fromId: string;
+      action: Record<string, unknown>;
+    }
+  | { type: 'game:ended'; room: string; matchId: string; reason: string; byName?: string };
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
@@ -220,6 +241,26 @@ export class MultiplayerClient {
     const clean = text.trim().slice(0, 180);
     if (!clean) return false;
     return this.sendRaw({ type: 'chat', text: clean });
+  }
+
+  public sendGameInvite(game: BalaiGameKind, toId: string): boolean {
+    return this.sendRaw({ type: 'game:invite', game, toId });
+  }
+
+  public sendGameAccept(inviteId: string): boolean {
+    return this.sendRaw({ type: 'game:accept', inviteId });
+  }
+
+  public sendGameDecline(inviteId: string): boolean {
+    return this.sendRaw({ type: 'game:decline', inviteId });
+  }
+
+  public sendGameAction(matchId: string, action: Record<string, unknown>): boolean {
+    return this.sendRaw({ type: 'game:action', matchId, action });
+  }
+
+  public sendGameLeave(matchId: string): boolean {
+    return this.sendRaw({ type: 'game:leave', matchId });
   }
 
   private cleanupSocket() {
