@@ -2,12 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  APIProvider,
-  AdvancedMarker,
-  Map as GoogleMap,
-  useMap,
-} from '@vis.gl/react-google-maps';
-import {
   Building2,
   ImagePlus,
   Layers,
@@ -77,22 +71,7 @@ interface FullMapModalProps {
   onClose: () => void;
 }
 
-const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-
-type GMapType = 'hybrid' | 'roadmap' | 'satellite';
 type BuilderMode = 'none' | 'pick_center' | 'draw_road' | 'place_building';
-
-const GMAP_LABEL: Record<GMapType, string> = {
-  hybrid: 'Hybrid',
-  roadmap: 'Jalan',
-  satellite: 'Satelit',
-};
-
-const GMAP_NEXT: Record<GMapType, GMapType> = {
-  hybrid: 'roadmap',
-  roadmap: 'satellite',
-  satellite: 'hybrid',
-};
 
 const KIND_COLOR: Record<string, string> = {
   poskamling: '#84cc16',
@@ -246,258 +225,6 @@ function makePlayerIcon(yawRad: number) {
   });
 }
 
-function GoogleMapVectorOverlays({
-  mapData,
-  overrides,
-  customRoads,
-  customBuildings,
-  draftPoints,
-  draftBuilding,
-  pendingBuildingIds,
-  beaconTarget,
-  playerX,
-  playerZ,
-  modeRef,
-  onMapTapRef,
-  onEditCustomBuildingRef,
-  onSelectBuildingRef,
-  recenterSignal,
-}: {
-  mapData: MapDataset;
-  overrides: Record<string, BuildingOverride>;
-  customRoads: CustomRoad[];
-  customBuildings: CustomBuilding[];
-  draftPoints: Array<{ lat: number; lon: number }>;
-  draftBuilding: DraftBuilding | null;
-  pendingBuildingIds: Set<string>;
-  beaconTarget: { x: number; z: number; label: string } | null;
-  playerX: number;
-  playerZ: number;
-  modeRef: React.MutableRefObject<BuilderMode>;
-  onMapTapRef: React.MutableRefObject<(lat: number, lon: number) => void>;
-  onEditCustomBuildingRef: React.MutableRefObject<(cb: CustomBuilding) => void>;
-  onSelectBuildingRef: React.MutableRefObject<(b: MapBuilding) => void>;
-  recenterSignal: number;
-}) {
-  const gmap = useMap();
-  const polysRef = useRef<google.maps.Polygon[]>([]);
-  const customRoadLinesRef = useRef<google.maps.Polyline[]>([]);
-  const draftLineRef = useRef<google.maps.Polyline | null>(null);
-  const draftPolyRef = useRef<google.maps.Polygon | null>(null);
-  const lineRef = useRef<google.maps.Polyline | null>(null);
-
-  useEffect(() => {
-    if (!gmap || recenterSignal === 0) return;
-    const [lat, lng] = localToLatLon(playerX, playerZ, mapData.center);
-    gmap.panTo({ lat, lng });
-    gmap.setZoom(19);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gmap, recenterSignal]);
-
-  // Existing placed buildings (clickable to edit/delete when idle)
-  useEffect(() => {
-    if (!gmap) return;
-    polysRef.current.forEach((p) => p.setMap(null));
-    polysRef.current = [];
-
-    for (const b of mapData.buildings) {
-      if (b.polygon.length < 3) continue;
-      // Hide polygon being live-edited so preview shows cleanly
-      if (draftBuilding?.editingId === b.id) continue;
-
-      const ov = overrides[b.id];
-      const hasPending = pendingBuildingIds.has(b.id);
-      const kind = ov?.kind ?? 'house';
-      const color = KIND_COLOR[kind] ?? '#94a3b8';
-      const path = b.polygon.map((p) => {
-        const [lat, lng] = localToLatLon(p.x, p.z, mapData.center);
-        return { lat, lng };
-      });
-
-      const poly = new google.maps.Polygon({
-        paths: path,
-        strokeColor: hasPending ? '#f2b705' : color,
-        strokeOpacity: 0.95,
-        strokeWeight: 2,
-        fillColor: color,
-        fillOpacity: 0.42,
-        map: gmap,
-      });
-
-      poly.addListener('click', (ev: google.maps.PolyMouseEvent) => {
-        if (modeRef.current !== 'none' && ev.latLng) {
-          onMapTapRef.current(
-            Math.round(ev.latLng.lat() * 1000000) / 1000000,
-            Math.round(ev.latLng.lng() * 1000000) / 1000000
-          );
-          return;
-        }
-        const cb = customBuildings.find((item) => item.id === b.id);
-        if (cb) {
-          onEditCustomBuildingRef.current(cb);
-          return;
-        }
-        onSelectBuildingRef.current(b);
-      });
-
-      polysRef.current.push(poly);
-    }
-
-    return () => {
-      polysRef.current.forEach((p) => p.setMap(null));
-      polysRef.current = [];
-    };
-  }, [
-    gmap,
-    mapData,
-    overrides,
-    customBuildings,
-    draftBuilding?.editingId,
-    pendingBuildingIds,
-    modeRef,
-    onMapTapRef,
-    onEditCustomBuildingRef,
-    onSelectBuildingRef,
-  ]);
-
-  // Saved custom roads (crisp gray/cyan lines)
-  useEffect(() => {
-    if (!gmap) return;
-    customRoadLinesRef.current.forEach((l) => l.setMap(null));
-    customRoadLinesRef.current = [];
-
-    for (const cr of customRoads) {
-      if (cr.points.length < 2) continue;
-      const casing = new google.maps.Polyline({
-        path: cr.points.map((pt) => ({ lat: pt.lat, lng: pt.lon })),
-        strokeColor: '#1e293b',
-        strokeOpacity: 0.75,
-        strokeWeight: Math.max(8, Math.round(cr.width * 1.45)),
-        clickable: false,
-        map: gmap,
-      });
-      const inner = new google.maps.Polyline({
-        path: cr.points.map((pt) => ({ lat: pt.lat, lng: pt.lon })),
-        strokeColor: '#cbd5e1',
-        strokeOpacity: 0.92,
-        strokeWeight: Math.max(5, Math.round(cr.width * 1.0)),
-        clickable: false,
-        map: gmap,
-      });
-      customRoadLinesRef.current.push(casing, inner);
-    }
-
-    return () => {
-      customRoadLinesRef.current.forEach((l) => l.setMap(null));
-      customRoadLinesRef.current = [];
-    };
-  }, [gmap, customRoads]);
-
-  // Draft road polyline
-  useEffect(() => {
-    if (!gmap) return;
-    if (draftLineRef.current) {
-      draftLineRef.current.setMap(null);
-      draftLineRef.current = null;
-    }
-    if (draftPoints.length < 2) return;
-
-    draftLineRef.current = new google.maps.Polyline({
-      path: draftPoints.map((pt) => ({ lat: pt.lat, lng: pt.lon })),
-      strokeColor: '#f2b705',
-      strokeOpacity: 0.95,
-      strokeWeight: 5,
-      clickable: false,
-      map: gmap,
-    });
-
-    return () => {
-      if (draftLineRef.current) {
-        draftLineRef.current.setMap(null);
-        draftLineRef.current = null;
-      }
-    };
-  }, [gmap, draftPoints]);
-
-  // Live draft building footprint preview
-  useEffect(() => {
-    if (!gmap) return;
-    if (draftPolyRef.current) {
-      draftPolyRef.current.setMap(null);
-      draftPolyRef.current = null;
-    }
-    if (!draftBuilding) return;
-
-    const color = KIND_COLOR[draftBuilding.kind] ?? '#f2b705';
-    draftPolyRef.current = new google.maps.Polygon({
-      paths: buildRotatedLatLonPoly(
-        draftBuilding.lat,
-        draftBuilding.lon,
-        draftBuilding.width,
-        draftBuilding.depth,
-        draftBuilding.rotDeg
-      ),
-      strokeColor: '#f2b705',
-      strokeOpacity: 1,
-      strokeWeight: 3,
-      fillColor: color,
-      fillOpacity: 0.55,
-      clickable: false,
-      map: gmap,
-    });
-
-    return () => {
-      if (draftPolyRef.current) {
-        draftPolyRef.current.setMap(null);
-        draftPolyRef.current = null;
-      }
-    };
-  }, [gmap, draftBuilding]);
-
-  // Mission dashed line
-  useEffect(() => {
-    if (!gmap) return;
-    if (lineRef.current) {
-      lineRef.current.setMap(null);
-      lineRef.current = null;
-    }
-    if (!beaconTarget) return;
-
-    const [pLat, pLng] = localToLatLon(playerX, playerZ, mapData.center);
-    const [tLat, tLng] = localToLatLon(beaconTarget.x, beaconTarget.z, mapData.center);
-
-    lineRef.current = new google.maps.Polyline({
-      path: [
-        { lat: pLat, lng: pLng },
-        { lat: tLat, lng: tLng },
-      ],
-      strokeOpacity: 0,
-      icons: [
-        {
-          icon: {
-            path: 'M 0,-1 0,1',
-            strokeOpacity: 1,
-            strokeColor: '#f2b705',
-            scale: 3,
-          },
-          offset: '0',
-          repeat: '12px',
-        },
-      ],
-      map: gmap,
-    });
-
-    return () => {
-      if (lineRef.current) {
-        lineRef.current.setMap(null);
-        lineRef.current = null;
-      }
-    };
-  }, [gmap, beaconTarget, playerX, playerZ, mapData.center]);
-
-  return null;
-}
-
 export function FullMapModal({
   map,
   overrides,
@@ -528,9 +255,7 @@ export function FullMapModal({
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
   const playerMarkerRef = useRef<L.Marker | null>(null);
 
-  const [useGoogle, setUseGoogle] = useState(Boolean(GOOGLE_MAPS_API_KEY));
-  const [gmapType, setGmapType] = useState<GMapType>('hybrid');
-  const [basemap, setBasemap] = useState<'satellite' | 'osm'>('satellite');
+  const [basemap, setBasemap] = useState<'satellite' | 'osm'>('osm');
   const [mode, setMode] = useState<BuilderMode>(() => {
     if (!initialBuildTarget || initialBuildTarget === 'explore') return 'none';
     return initialBuildTarget === 'road' ? 'draw_road' : 'place_building';
@@ -553,7 +278,6 @@ export function FullMapModal({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [recenterSignal, setRecenterSignal] = useState(0);
 
   const modeRef = useRef<BuilderMode>(mode);
   modeRef.current = mode;
@@ -627,15 +351,9 @@ export function FullMapModal({
   const onMapTapRef = useRef(handleMapTap);
   onMapTapRef.current = handleMapTap;
 
+  // Leaflet map initialization
   useEffect(() => {
-    const onQuota = () => setUseGoogle(false);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
-  }, []);
-
-  // Fallback Leaflet map initialization
-  useEffect(() => {
-    if (useGoogle || !mapElRef.current || leafletRef.current) return;
+    if (!mapElRef.current || leafletRef.current) return;
 
     const initialCenter = localToLatLon(playerX, playerZ, map.center);
     const lmap = L.map(mapElRef.current, {
@@ -685,10 +403,9 @@ export function FullMapModal({
       playerMarkerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useGoogle]);
+  }, []);
 
   useEffect(() => {
-    if (useGoogle) return;
     const lmap = leafletRef.current;
     if (!lmap) return;
     if (tileLayerRef.current) lmap.removeLayer(tileLayerRef.current);
@@ -705,11 +422,10 @@ export function FullMapModal({
           });
     layer.addTo(lmap);
     tileLayerRef.current = layer;
-  }, [basemap, useGoogle]);
+  }, [basemap]);
 
-  // Leaflet fallback overlays
+  // Leaflet overlays
   useEffect(() => {
-    if (useGoogle) return;
     const group = overlayGroupRef.current;
     if (!group) return;
     group.clearLayers();
@@ -807,10 +523,9 @@ export function FullMapModal({
       const tLatLng = localToLatLon(beaconTarget.x, beaconTarget.z, map.center);
       L.polyline([pLatLng, tLatLng], { color: '#f2b705', weight: 3, dashArray: '6,6' }).addTo(group);
     }
-  }, [useGoogle, map, overrides, customRoads, customBuildings, draftPoints, draftBuilding, beaconTarget, playerX, playerZ]);
+  }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding, beaconTarget, playerX, playerZ]);
 
   useEffect(() => {
-    if (useGoogle) return;
     const lmap = leafletRef.current;
     if (!lmap) return;
     const latlng = localToLatLon(playerX, playerZ, map.center);
@@ -824,7 +539,7 @@ export function FullMapModal({
       playerMarkerRef.current.setLatLng(latlng);
       playerMarkerRef.current.setIcon(makePlayerIcon(playerYaw));
     }
-  }, [useGoogle, map.center, playerX, playerZ, playerYaw]);
+  }, [map.center, playerX, playerZ, playerYaw]);
 
   const clearDrafts = () => {
     setDraftPoints([]);
@@ -840,21 +555,13 @@ export function FullMapModal({
   };
 
   const handleRecenter = () => {
-    if (useGoogle) {
-      setRecenterSignal((s) => s + 1);
-      return;
-    }
     const lmap = leafletRef.current;
     if (!lmap) return;
     lmap.setView(localToLatLon(playerX, playerZ, map.center), 19, { animate: true });
   };
 
   const handleCycleLayer = () => {
-    if (useGoogle) {
-      setGmapType((t) => GMAP_NEXT[t]);
-    } else {
-      setBasemap((b) => (b === 'satellite' ? 'osm' : 'satellite'));
-    }
+    setBasemap((b) => (b === 'osm' ? 'satellite' : 'osm'));
   };
 
   const handleSaveDraftRoad = async () => {
@@ -955,8 +662,6 @@ export function FullMapModal({
     }
   };
 
-  const [playerLat, playerLng] = localToLatLon(playerX, playerZ, map.center);
-  const playerDeg = ((Math.PI - playerYaw) * 180) / Math.PI;
   const hasAnyItem = customRoads.length > 0 || customBuildings.length > 0;
 
   return (
@@ -976,7 +681,7 @@ export function FullMapModal({
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
           <div className="min-w-0">
             <h2 className="font-display text-base font-bold leading-tight truncate">
-              {useGoogle ? 'Bangun di Google Maps' : 'Bangun di Peta Asli'}
+              Bangun di OpenStreetMap
             </h2>
             <p className="text-[10px] text-white/65 truncate">
               {customRoads.length} gang · {customBuildings.length} bangunan · {map.center.lat.toFixed(5)},{' '}
@@ -993,127 +698,9 @@ export function FullMapModal({
           </button>
         </div>
 
-        {/* Interactive Google Maps (preferred) or Leaflet fallback */}
+        {/* Interactive OpenStreetMap / Satellite (Leaflet) */}
         <div className="relative flex-1 min-h-[250px] bg-[#1b2420]">
-          {useGoogle && GOOGLE_MAPS_API_KEY ? (
-            <APIProvider apiKey={GOOGLE_MAPS_API_KEY} language="id" region="ID">
-              <GoogleMap
-                className="h-full w-full"
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                mapId="DEMO_MAP_ID"
-                mapTypeId={gmapType}
-                defaultCenter={{ lat: playerLat, lng: playerLng }}
-                defaultZoom={19}
-                gestureHandling="greedy"
-                disableDefaultUI={true}
-                onClick={(ev) => {
-                  if (modeRef.current !== 'none' && ev.detail.latLng) {
-                    onMapTapRef.current(
-                      Math.round(ev.detail.latLng.lat * 1000000) / 1000000,
-                      Math.round(ev.detail.latLng.lng * 1000000) / 1000000
-                    );
-                  }
-                }}
-              >
-                <GoogleMapVectorOverlays
-                  mapData={map}
-                  overrides={overrides}
-                  customRoads={customRoads}
-                  customBuildings={customBuildings}
-                  draftPoints={draftPoints}
-                  draftBuilding={draftBuilding}
-                  pendingBuildingIds={pendingBuildingIds}
-                  beaconTarget={beaconTarget}
-                  playerX={playerX}
-                  playerZ={playerZ}
-                  modeRef={modeRef}
-                  onMapTapRef={onMapTapRef}
-                  onEditCustomBuildingRef={onEditCustomBuildingRef}
-                  onSelectBuildingRef={onSelectRef}
-                  recenterSignal={recenterSignal}
-                />
-
-                {/* Saved custom road labels */}
-                {customRoads.map((cr) => {
-                  if (cr.points.length < 2) return null;
-                  const mid = cr.points[Math.floor(cr.points.length / 2)];
-                  return (
-                    <AdvancedMarker key={cr.id} position={{ lat: mid.lat, lng: mid.lon }}>
-                      <span className="pointer-events-none rounded bg-[#151b23]/92 px-1.5 py-0.5 text-[9px] font-bold text-[#f1f5f9] border border-white/35 shadow whitespace-nowrap">
-                        {cr.name}
-                      </span>
-                    </AdvancedMarker>
-                  );
-                })}
-
-                {/* Saved custom building labels & badges */}
-                {map.buildings.map((b) => {
-                  if (draftBuilding?.editingId === b.id) return null;
-                  const ov = overrides[b.id];
-                  const [lat, lng] = localToLatLon(b.cx, b.cz, map.center);
-                  const kind = ov?.kind ?? 'house';
-                  const badge = KIND_BADGE[kind] ?? 'H';
-                  const bg = KIND_COLOR[kind] ?? '#94a3b8';
-                  const labelText = ov?.label || b.name;
-                  return (
-                    <AdvancedMarker key={b.id} position={{ lat, lng }}>
-                      <div className="flex flex-col items-center pointer-events-none">
-                        {labelText && (
-                          <span className="mb-0.5 rounded bg-[#12161c]/92 px-1.5 py-0.5 text-[9px] font-bold text-white shadow whitespace-nowrap">
-                            {labelText}
-                          </span>
-                        )}
-                        <span
-                          style={{ backgroundColor: bg }}
-                          className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#12161c] text-[9px] font-extrabold text-[#12161c] shadow"
-                        >
-                          {badge}
-                        </span>
-                      </div>
-                    </AdvancedMarker>
-                  );
-                })}
-
-                {/* Draft road vertex pins */}
-                {draftPoints.map((pt, idx) => (
-                  <AdvancedMarker key={`draft_${idx}_${pt.lat}_${pt.lon}`} position={{ lat: pt.lat, lng: pt.lon }}>
-                    <div className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#12161c] bg-[#f2b705] text-[9px] font-extrabold text-[#12161c] shadow pointer-events-none">
-                      {idx + 1}
-                    </div>
-                  </AdvancedMarker>
-                ))}
-
-                {/* Draft building center pin */}
-                {draftBuilding && (
-                  <AdvancedMarker position={{ lat: draftBuilding.lat, lng: draftBuilding.lon }}>
-                    <div className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#12161c] bg-[#f2b705] text-[10px] font-extrabold text-[#12161c] shadow pointer-events-none">
-                      {KIND_BADGE[draftBuilding.kind] ?? 'B'}
-                    </div>
-                  </AdvancedMarker>
-                )}
-
-                {/* Player live heading arrow */}
-                <AdvancedMarker position={{ lat: playerLat, lng: playerLng }} zIndex={1000}>
-                  <div
-                    style={{ transform: `rotate(${playerDeg}deg)` }}
-                    className="flex h-7 w-7 items-center justify-center drop-shadow"
-                  >
-                    <svg viewBox="0 0 24 24" width="22" height="22">
-                      <path
-                        d="M12 2 L20 20 L12 16 L4 20 Z"
-                        fill="#f4f6f8"
-                        stroke="#12161c"
-                        strokeWidth="2.2"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                </AdvancedMarker>
-              </GoogleMap>
-            </APIProvider>
-          ) : (
-            <div ref={mapElRef} className="h-full w-full z-0" />
-          )}
+          <div ref={mapElRef} className="h-full w-full z-0" />
 
           {/* Right Floating Builder Controls */}
           <div className="absolute right-2.5 top-2.5 z-[500] flex flex-col gap-1.5">
@@ -1123,7 +710,7 @@ export function FullMapModal({
               className="flex h-9 items-center gap-1.5 self-end rounded-xl border border-white/20 bg-[#151b23]/92 px-2.5 text-[11px] font-bold text-white shadow-lg active:scale-95"
             >
               <Layers className="h-3.5 w-3.5 text-[#fcd34d]" />
-              {useGoogle ? GMAP_LABEL[gmapType] : basemap === 'satellite' ? 'Satelit' : 'OSM'}
+              {basemap === 'osm' ? 'OSM' : 'Satelit'}
             </button>
             <button
               type="button"

@@ -297,13 +297,6 @@ export default function App() {
   const [miniGame, setMiniGame] = useState<MiniGameState | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [summaryData, setSummaryData] = useState<DaySummaryData | null>(null);
-  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
-
-  useEffect(() => {
-    const onQuota = () => setGmpQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
-  }, []);
 
   const pendingProposals = useMemo(
     () => proposals.filter((p) => p.status === 'pending'),
@@ -2132,22 +2125,6 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full flex-col bg-[#0f1318]">
-      {gmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
       <div className="flex flex-1 min-h-0 w-full items-center justify-center lg:gap-8 lg:px-8">
       {/* Desktop Left Info Rail (hidden on mobile portrait) */}
       <aside className="hidden lg:flex w-64 flex-col gap-5 text-[#f4f6f8]">
