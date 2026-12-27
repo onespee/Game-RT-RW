@@ -430,6 +430,20 @@ export function FullMapModal({
     if (!group) return;
     group.clearLayers();
 
+    // Subtle overlay of loaded real base roads so players can see alignment with the map
+    for (const r of map.roads) {
+      if (r.kind === 'custom_gang' || r.points.length < 2) continue;
+      L.polyline(
+        r.points.map((pt) => localToLatLon(pt.x, pt.z, map.center)),
+        {
+          color: '#38bdf8',
+          weight: Math.max(2.5, r.width * 0.55),
+          opacity: 0.52,
+          interactive: false,
+        }
+      ).addTo(group);
+    }
+
     for (const cr of customRoads) {
       if (cr.points.length < 2) continue;
       L.polyline(
@@ -448,15 +462,29 @@ export function FullMapModal({
     for (const b of map.buildings) {
       if (b.polygon.length < 3 || draftBuilding?.editingId === b.id) continue;
       const ov = overrides[b.id];
-      const kind = ov?.kind ?? 'house';
+      const kind = ov?.kind ?? b.suggestedKind ?? 'house';
       const latlngs = b.polygon.map((p) => localToLatLon(p.x, p.z, map.center));
-      const color = KIND_COLOR[kind] ?? '#94a3b8';
+      const landmarkPalette: Record<string, string> = {
+        masjid: '#10b981',
+        kampus: '#0d9488',
+        dome: '#0284c7',
+        mall: '#f59e0b',
+        pasar: '#f97316',
+        sekolah: '#6366f1',
+        ibadah: '#a855f7',
+      };
+      const isZone = !ov && Boolean(b.landmarkType) && b.height < 1;
+      const color =
+        !ov && b.landmarkType
+          ? landmarkPalette[b.landmarkType] ?? '#94a3b8'
+          : KIND_COLOR[kind] ?? '#94a3b8';
 
       const poly = L.polygon(latlngs, {
         color,
-        weight: 2,
+        weight: isZone ? 2.5 : 2,
+        dashArray: isZone ? '6,5' : undefined,
         fillColor: color,
-        fillOpacity: 0.42,
+        fillOpacity: isZone ? 0.16 : 0.42,
       });
 
       poly.on('click', (ev) => {

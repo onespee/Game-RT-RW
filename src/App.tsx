@@ -1497,7 +1497,7 @@ export default function App() {
         engineRef.current?.resetPlayerPosition();
         showToast({
           title: 'Titik RT dipindahkan',
-          body: `Jalan asli di sekitar titik baru sudah dimuat untuk ruang ${code}.`,
+          body: `Jalan asli & patokan besar (masjid, kampus, mall) di sekitar titik baru sudah dimuat untuk ruang ${code}.`,
           tone: 'good',
         });
       } finally {

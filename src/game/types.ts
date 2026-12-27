@@ -92,6 +92,15 @@ export interface AdminStatus {
   authenticated: boolean;
 }
 
+export type LandmarkKind =
+  | 'masjid'
+  | 'kampus'
+  | 'mall'
+  | 'pasar'
+  | 'sekolah'
+  | 'dome'
+  | 'ibadah';
+
 export interface MapBuilding {
   id: string;
   name?: string;
@@ -101,6 +110,8 @@ export interface MapBuilding {
   cz: number;
   roofColor?: number;
   wallColor?: number;
+  suggestedKind?: BuildingKind;
+  landmarkType?: LandmarkKind;
 }
 
 export interface LandmarkAnchor {

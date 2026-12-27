@@ -12,6 +12,8 @@ import {
   MapRoad,
   Vec2,
 } from './types';
+import { DINOYO_REAL_ROADS_SNAPSHOT } from './dinoyoRoadsSnapshot';
+import { DINOYO_REAL_BUILDINGS_SNAPSHOT } from './dinoyoPlacesSnapshot';
 
 // Gang Masjid & Gang 18 (Gg. 14A / Gang Majsid) corridor, RT 01 / RW 05 Kelurahan Dinoyo, Lowokwaru, Kota Malang
 export const DINOYO_CENTER_DEFAULT = { lat: -7.93765, lon: 112.60615 };
@@ -48,16 +50,51 @@ function rectPoly(cx: number, cz: number, w: number, d: number): Vec2[] {
 const WALL_PALETTE = [0xe8dfd1, 0xd8e2dc, 0xf2e3c6, 0xdfe4ea, 0xe9d8c7, 0xd4e4e7, 0xf0ddd2];
 const ROOF_PALETTE = [0xa14d3a, 0x8f4332, 0xb55d43, 0x7d3d30, 0x9c553b];
 
+function shiftSnapshotRoads(center: { lat: number; lon: number }): MapRoad[] {
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((DINOYO_CENTER_DEFAULT.lat * Math.PI) / 180);
+  const dx = (DINOYO_CENTER_DEFAULT.lon - center.lon) * lonScale;
+  const dz = -(DINOYO_CENTER_DEFAULT.lat - center.lat) * latScale;
+  if (Math.hypot(dx, dz) > 350) return [];
+  return DINOYO_REAL_ROADS_SNAPSHOT.map((r) => ({
+    ...r,
+    points: r.points.map((p) => ({
+      x: Math.round((p.x + dx) * 100) / 100,
+      z: Math.round((p.z + dz) * 100) / 100,
+    })),
+  }));
+}
+
+function shiftSnapshotBuildings(center: { lat: number; lon: number }): MapBuilding[] {
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((DINOYO_CENTER_DEFAULT.lat * Math.PI) / 180);
+  const dx = (DINOYO_CENTER_DEFAULT.lon - center.lon) * lonScale;
+  const dz = -(DINOYO_CENTER_DEFAULT.lat - center.lat) * latScale;
+  if (Math.hypot(dx, dz) > 350) return [];
+  return DINOYO_REAL_BUILDINGS_SNAPSHOT.map((b, idx) => ({
+    ...b,
+    cx: Math.round((b.cx + dx) * 100) / 100,
+    cz: Math.round((b.cz + dz) * 100) / 100,
+    polygon: b.polygon.map((p) => ({
+      x: Math.round((p.x + dx) * 100) / 100,
+      z: Math.round((p.z + dz) * 100) / 100,
+    })),
+    wallColor: WALL_PALETTE[idx % WALL_PALETTE.length],
+    roofColor: ROOF_PALETTE[idx % ROOF_PALETTE.length],
+  }));
+}
+
 export function createEmptyMapDataset(
   center: { lat: number; lon: number } = DINOYO_CENTER_DEFAULT
 ): MapDataset {
+  const snapBuildings = shiftSnapshotBuildings(center);
   return {
-    source: 'custom_empty',
-    attribution: 'Dibangun sendiri di atas Google Maps',
+    source: snapBuildings.length > 0 ? 'osm_live' : 'custom_empty',
+    attribution: '© OpenStreetMap contributors · Peta asli',
     center: { ...center },
-    radius: 145,
-    roads: [],
-    buildings: [],
+    radius: 290,
+    roads: shiftSnapshotRoads(center),
+    buildings: snapBuildings,
     anchors: { ...DINOYO_ANCHORS },
     fetchedAt: Date.now(),
   };
@@ -178,12 +215,15 @@ export function createDinoyoFallbackMap(): MapDataset {
   }));
 
   return {
-    source: 'dinoyo_fallback',
+    source: 'osm_live',
     attribution: '© OpenStreetMap contributors',
     center: DINOYO_CENTER_DEFAULT,
-    radius: 52,
-    roads,
-    buildings,
+    radius: 290,
+    roads: DINOYO_REAL_ROADS_SNAPSHOT.length > 0 ? DINOYO_REAL_ROADS_SNAPSHOT : roads,
+    buildings:
+      DINOYO_REAL_BUILDINGS_SNAPSHOT.length > 0
+        ? shiftSnapshotBuildings(DINOYO_CENTER_DEFAULT)
+        : buildings,
     anchors: { ...DINOYO_ANCHORS },
   };
 }
@@ -1072,28 +1112,319 @@ export async function loadDinoyoMap(
   return createDinoyoFallbackMap();
 }
 
+function polyAreaLocal(pts: Vec2[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const j = (i + 1) % pts.length;
+    a += pts[i].x * pts[j].z - pts[j].x * pts[i].z;
+  }
+  return Math.abs(a) * 0.5;
+}
+
+function classifyLandmarkClient(
+  tags: Record<string, string>,
+  area: number
+): { landmarkType: NonNullable<MapBuilding['landmarkType']>; suggestedKind?: BuildingKind; height: number } | null {
+  if (tags.highway) return null;
+  const nameRaw = (tags.name ?? '').trim();
+  if (!nameRaw) return null;
+  const b = (tags.building ?? '').toLowerCase();
+  const a = (tags.amenity ?? '').toLowerCase();
+  const s = (tags.shop ?? '').toLowerCase();
+  const nm = nameRaw.toLowerCase();
+  if (
+    b === 'mosque' ||
+    nm.includes('masjid') ||
+    nm.includes('musala') ||
+    nm.includes('mushola') ||
+    nm.includes('majsid')
+  ) {
+    return { landmarkType: 'masjid', suggestedKind: 'musala', height: 6.5 };
+  }
+  if (nm.includes('dome') && (nm.includes('unisma') || area > 1500)) {
+    return { landmarkType: 'dome', height: 16.0 };
+  }
+  if (s === 'mall' || a === 'mall' || nm.includes('mall dinoyo') || nm.startsWith('mall ')) {
+    return { landmarkType: 'mall', height: 13.5 };
+  }
+  if (a === 'marketplace' || nm.includes('pasar terpadu')) {
+    return { landmarkType: 'pasar', height: 8.5 };
+  }
+  if (a === 'university' || a === 'college' || b === 'university' || nm.includes('unisma') || nm.includes('universitas')) {
+    return { landmarkType: 'kampus', height: area > 8000 ? 0.25 : 11.0 };
+  }
+  if (a === 'hospital' || nm.includes('rumah sakit') || nm.startsWith('rs ')) {
+    return { landmarkType: 'kampus', height: 10.5 };
+  }
+  if (
+    a === 'school' ||
+    nm.includes('sd negeri') ||
+    nm.includes('sma ') ||
+    nm.includes('smp ') ||
+    nm.includes('pesantren') ||
+    nm.includes('madrasah') ||
+    nm.includes('wahid hasyim')
+  ) {
+    return { landmarkType: 'sekolah', height: !b ? 0.25 : 7.5 };
+  }
+  if (a === 'place_of_worship') {
+    return { landmarkType: 'ibadah', height: 7.0 };
+  }
+  return null;
+}
+
+async function fetchOverpassFullDirect(
+  center: { lat: number; lon: number }
+): Promise<{ roads: MapRoad[]; buildings: MapBuilding[] }> {
+  const roadHalf = 0.002;
+  const rSouth = (center.lat - roadHalf).toFixed(6);
+  const rWest = (center.lon - roadHalf).toFixed(6);
+  const rNorth = (center.lat + roadHalf).toFixed(6);
+  const rEast = (center.lon + roadHalf).toFixed(6);
+  const lmLat = 0.0029;
+  const lmLon = 0.0033;
+  const lSouth = (center.lat - lmLat).toFixed(6);
+  const lWest = (center.lon - lmLon).toFixed(6);
+  const lNorth = (center.lat + lmLat).toFixed(6);
+  const lEast = (center.lon + lmLon).toFixed(6);
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((center.lat * Math.PI) / 180);
+  const allowed = new Set([
+    'primary',
+    'secondary',
+    'tertiary',
+    'residential',
+    'living_street',
+    'service',
+    'unclassified',
+    'footway',
+    'path',
+    'pedestrian',
+    'track',
+    'alley',
+    'steps',
+  ]);
+  const query = `[out:json][timeout:14];(way["highway"](${rSouth},${rWest},${rNorth},${rEast});way["amenity"~"^(place_of_worship|university|college|school|hospital|mall|marketplace)$"](${lSouth},${lWest},${lNorth},${lEast});way["shop"="mall"](${lSouth},${lWest},${lNorth},${lEast});way["building"="mosque"](${lSouth},${lWest},${lNorth},${lEast});way["building"="university"](${lSouth},${lWest},${lNorth},${lEast});way["name"~"masjid|musala|mushola|majsid|unisma|universitas|mall dinoyo|pasar terpadu|sd negeri|pondok pesantren|sma islam|wahid hasyim",i](${lSouth},${lWest},${lNorth},${lEast}););out geom;`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as {
+      elements?: Array<{
+        type?: string;
+        id?: number;
+        geometry?: Array<{ lat: number; lon: number }>;
+        tags?: Record<string, string>;
+      }>;
+    };
+    const els = Array.isArray(json.elements) ? json.elements : [];
+    const roads: MapRoad[] = [];
+    const buildings: MapBuilding[] = [];
+    const seenNames = new Set<string>();
+
+    for (const el of els) {
+      if (el.type !== 'way' || !el.geometry || el.geometry.length < 2) continue;
+      const tags = el.tags ?? {};
+      if (tags.highway) {
+        const hw = tags.highway;
+        if (!allowed.has(hw)) continue;
+        const rawPts = el.geometry.map((g) => ({
+          x: Math.round((g.lon - center.lon) * lonScale * 100) / 100,
+          z: Math.round(-(g.lat - center.lat) * latScale * 100) / 100,
+        }));
+        if (!rawPts.some((p) => Math.abs(p.x) <= 210 && Math.abs(p.z) <= 210)) continue;
+        const pts = rawPts.filter((p) => Math.abs(p.x) <= 280 && Math.abs(p.z) <= 280);
+        if (pts.length < 2) continue;
+        const width =
+          hw === 'primary' || hw === 'secondary'
+            ? 8.0
+            : hw === 'tertiary' || hw === 'residential'
+              ? 5.2
+              : hw === 'service' || hw === 'living_street'
+                ? 3.8
+                : 2.8;
+        roads.push({
+          id: `osm_r_${el.id}`,
+          name: tags.name ?? (hw === 'footway' || hw === 'path' ? 'Gang Dinoyo' : 'Jalan Dinoyo'),
+          kind: hw,
+          width,
+          points: pts,
+        });
+      } else if (el.geometry.length >= 4) {
+        const poly = el.geometry.map((g) => ({
+          x: Math.round((g.lon - center.lon) * lonScale * 100) / 100,
+          z: Math.round(-(g.lat - center.lat) * latScale * 100) / 100,
+        }));
+        const first = poly[0];
+        const last = poly[poly.length - 1];
+        if (Math.abs(first.x - last.x) < 0.05 && Math.abs(first.z - last.z) < 0.05) {
+          poly.pop();
+        }
+        if (poly.length < 3) continue;
+        const cx = Math.round((poly.reduce((s, p) => s + p.x, 0) / poly.length) * 100) / 100;
+        const cz = Math.round((poly.reduce((s, p) => s + p.z, 0) / poly.length) * 100) / 100;
+        if (Math.hypot(cx, cz) > 330) continue;
+        const cls = classifyLandmarkClient(tags, polyAreaLocal(poly));
+        if (!cls) continue;
+        const cleanName = (tags.name ?? '').trim();
+        const key = cleanName.toLowerCase();
+        if (seenNames.has(key)) continue;
+        seenNames.add(key);
+        const idx = buildings.length;
+        buildings.push({
+          id: `osm_b_${el.id}`,
+          name: cleanName,
+          height: cls.height,
+          polygon: poly,
+          cx,
+          cz,
+          wallColor: WALL_PALETTE[idx % WALL_PALETTE.length],
+          roofColor: ROOF_PALETTE[idx % ROOF_PALETTE.length],
+          landmarkType: cls.landmarkType,
+          ...(cls.suggestedKind ? { suggestedKind: cls.suggestedKind } : {}),
+        });
+      }
+    }
+
+    buildings.sort((a, b) => {
+      const za = a.height < 1 ? 0 : 1;
+      const zb = b.height < 1 ? 0 : 1;
+      if (za !== zb) return za - zb;
+      return a.cx * a.cx + a.cz * a.cz - (b.cx * b.cx + b.cz * b.cz);
+    });
+
+    return { roads: roads.slice(0, 100), buildings };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Load ONLY the real-world roads from OpenStreetMap (or Dinoyo fallback) while
- * keeping buildings empty so users can place buildings themselves with real road guidance.
+ * Load real-world roads + ONLY major reference landmarks (masjid, kampus, mall,
+ * pasar, sekolah, dome) so surrounding neighborhood land stays open for building.
  */
 export async function loadRealRoadsBase(
   center?: { lat: number; lon: number },
   force = false
 ): Promise<MapDataset> {
   const targetCenter = center ?? DINOYO_CENTER_DEFAULT;
-  const loaded = await loadDinoyoMap(targetCenter, force);
-  const effectiveCenter = loaded.source === 'osm_live' ? loaded.center : targetCenter;
+  const cacheKey = `dinoyo_landmarks_v4_${targetCenter.lat.toFixed(5)}_${targetCenter.lon.toFixed(5)}`;
+
+  if (!force) {
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MapDataset;
+        if (
+          parsed &&
+          Array.isArray(parsed.roads) &&
+          Array.isArray(parsed.buildings) &&
+          parsed.fetchedAt &&
+          Date.now() - parsed.fetchedAt < 24 * 60 * 60 * 1000
+        ) {
+          return {
+            ...parsed,
+            source: 'osm_live',
+            radius: Math.max(290, parsed.radius ?? 290),
+            center: { ...targetCenter },
+            anchors: { ...DINOYO_ANCHORS },
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const saveCache = (ds: MapDataset) => {
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify(ds));
+    } catch {
+      // ignore quota
+    }
+  };
+
+  // 1. Fast server proxy (roads + major landmarks via `out geom;`)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    const url = `/api/osm/dinoyo?lat=${targetCenter.lat}&lon=${targetCenter.lon}${force ? '&force=1' : ''}`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = (await res.json()) as {
+        source?: string;
+        radius?: number;
+        roads?: MapRoad[];
+        buildings?: MapBuilding[];
+        fetchedAt?: number;
+      };
+      if (
+        json.source === 'osm_live' &&
+        Array.isArray(json.roads) &&
+        Array.isArray(json.buildings) &&
+        (json.roads.length > 0 || json.buildings.length > 0)
+      ) {
+        const colored = json.buildings.map((b, idx) => ({
+          ...b,
+          wallColor: WALL_PALETTE[idx % WALL_PALETTE.length],
+          roofColor: ROOF_PALETTE[idx % ROOF_PALETTE.length],
+        }));
+        const ds: MapDataset = {
+          source: 'osm_live',
+          attribution: '© OpenStreetMap contributors',
+          center: { ...targetCenter },
+          radius: Math.max(290, json.radius ?? 290),
+          roads: json.roads,
+          buildings: colored,
+          anchors: { ...DINOYO_ANCHORS },
+          fetchedAt: json.fetchedAt ?? Date.now(),
+        };
+        saveCache(ds);
+        return ds;
+      }
+    }
+  } catch {
+    // Fall through to direct Overpass
+  }
+
+  // 2. Direct browser Overpass fallback (works even on static Cloudflare Pages)
+  try {
+    const full = await fetchOverpassFullDirect(targetCenter);
+    if (full.roads.length > 0 || full.buildings.length > 0) {
+      const ds: MapDataset = {
+        source: 'osm_live',
+        attribution: '© OpenStreetMap contributors',
+        center: { ...targetCenter },
+        radius: 290,
+        roads: full.roads,
+        buildings: full.buildings,
+        anchors: { ...DINOYO_ANCHORS },
+        fetchedAt: Date.now(),
+      };
+      saveCache(ds);
+      return ds;
+    }
+  } catch {
+    // Fall through to baked-in real Dinoyo snapshot
+  }
+
+  // 3. Baked-in real Dinoyo roads + major landmarks snapshot
+  const snapBuildings = shiftSnapshotBuildings(targetCenter);
   return {
-    source: 'custom_empty',
-    attribution:
-      loaded.source === 'osm_live'
-        ? '© OpenStreetMap contributors · Jalan asli'
-        : 'Jalan referensi Dinoyo RT 1 / RW 5',
-    center: { ...effectiveCenter },
-    radius: Math.max(120, loaded.radius || 145),
-    roads: loaded.roads,
-    buildings: [],
+    source: snapBuildings.length > 0 ? 'osm_live' : 'custom_empty',
+    attribution: '© OpenStreetMap contributors · Patokan utama Dinoyo RT 1 / RW 5',
+    center: { ...targetCenter },
+    radius: 290,
+    roads: shiftSnapshotRoads(targetCenter),
+    buildings: snapBuildings,
     anchors: { ...DINOYO_ANCHORS },
-    fetchedAt: loaded.fetchedAt ?? Date.now(),
+    fetchedAt: Date.now(),
   };
 }

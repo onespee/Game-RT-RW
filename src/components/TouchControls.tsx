@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Footprints, Hand, Smartphone } from 'lucide-react';
 import { InteractionPrompt } from '../game/types';
 
@@ -23,10 +23,30 @@ export function TouchControls({
 }: TouchControlsProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
+  const onJoystickRef = useRef(onJoystick);
+  const onSprintRef = useRef(onSprint);
+  onJoystickRef.current = onJoystick;
+  onSprintRef.current = onSprint;
+
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
   const [sprinting, setSprinting] = useState(false);
 
   const maxRadius = 38;
+
+  useEffect(() => {
+    return () => {
+      onJoystickRef.current(0, 0);
+      onSprintRef.current(false);
+    };
+  }, []);
+
+  const resetStick = () => {
+    pointerIdRef.current = null;
+    setDragging(false);
+    setKnob({ x: 0, y: 0 });
+    onJoystick(0, 0);
+  };
 
   const updateStick = (clientX: number, clientY: number) => {
     const el = baseRef.current;
@@ -48,7 +68,12 @@ export function TouchControls({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     pointerIdRef.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Some Android WebViews/browsers throw if pointer capture is unsupported
+    }
     updateStick(e.clientX, e.clientY);
   };
 
@@ -60,9 +85,20 @@ export function TouchControls({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointerIdRef.current !== e.pointerId) return;
-    pointerIdRef.current = null;
-    setKnob({ x: 0, y: 0 });
-    onJoystick(0, 0);
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+    resetStick();
+  };
+
+  const handleLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    resetStick();
   };
 
   return (
@@ -74,18 +110,24 @@ export function TouchControls({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="pointer-events-auto relative flex h-[112px] w-[112px] items-center justify-center rounded-full border border-white/20 bg-[#161b22]/70 touch-none"
+        onLostPointerCapture={handleLostPointerCapture}
+        className="pointer-events-auto relative flex h-[112px] w-[112px] select-none items-center justify-center rounded-full border border-white/20 bg-[#161b22]/70 touch-none"
         aria-label="Joystick gerak"
       >
-        <div className="h-14 w-14 rounded-full border border-white/10" />
+        <div className="pointer-events-none h-14 w-14 rounded-full border border-white/10" />
         <div
           style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
-          className="absolute h-12 w-12 rounded-full border border-white/30 bg-[#f4f6f8]/90 shadow-md transition-transform duration-75"
+          className={`pointer-events-none absolute h-12 w-12 rounded-full border border-white/30 bg-[#f4f6f8]/90 shadow-md ${
+            dragging ? '' : 'transition-transform duration-75'
+          }`}
         />
       </div>
 
       {/* Right Thumb: HP, Action & Sprint */}
-      <div className="pointer-events-auto flex flex-col items-end gap-2.5">
+      <div
+        className="pointer-events-auto flex flex-col items-end gap-2.5"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={onOpenPhone}
@@ -107,11 +149,13 @@ export function TouchControls({
         <div className="flex items-end gap-2.5">
           <button
             type="button"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
+              e.stopPropagation();
               setSprinting(true);
               onSprint(true);
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              e.stopPropagation();
               setSprinting(false);
               onSprint(false);
             }}
@@ -123,7 +167,7 @@ export function TouchControls({
               setSprinting(false);
               onSprint(false);
             }}
-            className={`flex h-[52px] w-[52px] flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-95 touch-none ${
+            className={`flex h-[52px] w-[52px] select-none flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-95 touch-none ${
               sprinting
                 ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
                 : 'border-white/20 bg-[#161b22]/88 text-[#e5e9f0]'

@@ -18,10 +18,13 @@ import {
   buildBuildingLabelSprite,
   buildCat,
   buildCharacterRig,
+  buildDomeLandmark,
   buildExtrudedHouse,
   buildGapura,
   buildGotSpot,
   buildJemuran,
+  buildLandmarkZone,
+  buildMallLandmark,
   buildMinimarket,
   buildMotorMatic,
   buildMusala,
@@ -204,6 +207,7 @@ export class KampungEngine {
 
   private colliders: WorldCollider[] = [];
   private buildingObjects: THREE.Object3D[] = [];
+  private occlusionMeshes: THREE.Mesh[] = [];
   private occluders: Array<{
     root: THREE.Object3D;
     mats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }>;
@@ -290,13 +294,13 @@ export class KampungEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7eb8da');
-    this.scene.fog = new THREE.Fog('#7eb8da', 34, 88);
+    this.scene.fog = new THREE.Fog('#7eb8da', 110, 520);
 
     this.camera = new THREE.PerspectiveCamera(
       52,
       (container.clientWidth || 390) / (container.clientHeight || 720),
       0.2,
-      160
+      900
     );
 
     // Studio RoomEnvironment reflection on every device
@@ -407,6 +411,7 @@ export class KampungEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
 
     this.tick();
   }
@@ -438,6 +443,9 @@ export class KampungEngine {
       return;
     }
     const k = e.key.toLowerCase();
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      e.preventDefault();
+    }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
       this.keys.add(k);
     }
@@ -445,6 +453,13 @@ export class KampungEngine {
 
   private handleKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.key.toLowerCase());
+  };
+
+  private handleWindowBlur = () => {
+    this.keys.clear();
+    this.joyX = 0;
+    this.joyY = 0;
+    this.sprintHeld = false;
   };
 
   public setJoystick(x: number, y: number) {
@@ -516,13 +531,14 @@ export class KampungEngine {
     const buildings = raw.buildings.map((b) => {
       const cx = b.cx * scale;
       const cz = b.cz * scale;
+      const fpScale = b.landmarkType ? 1.0 : footprintScale;
       return {
         ...b,
         cx,
         cz,
         polygon: b.polygon.map((p) => ({
-          x: cx + (p.x - b.cx) * footprintScale,
-          z: cz + (p.z - b.cz) * footprintScale,
+          x: cx + (p.x - b.cx) * fpScale,
+          z: cz + (p.z - b.cz) * fpScale,
         })),
       };
     });
@@ -580,6 +596,12 @@ export class KampungEngine {
 
   public syncState(next: EngineStateSync) {
     const roleChanged = next.role !== this.playerRole;
+    const nowFrozen = next.screen !== 'playing' || next.dialogueNpcId !== null || next.phoneOpen;
+    if (nowFrozen) {
+      this.joyX = 0;
+      this.joyY = 0;
+      this.sprintHeld = false;
+    }
     this.state = { ...next };
     if (roleChanged) {
       this.playerRole = next.role;
@@ -632,6 +654,7 @@ export class KampungEngine {
     this.clearGroup(this.worldGroup);
     this.colliders = [];
     this.buildingObjects = [];
+    this.occlusionMeshes = [];
     this.occluders = [];
     this.blockedSet.clear();
     this.npcRigs = [];
@@ -644,7 +667,7 @@ export class KampungEngine {
 
     // Ground plane extending beyond playable zone to horizon fog
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(520, 520),
+      new THREE.PlaneGeometry(1500, 1500),
       new THREE.MeshStandardMaterial({ map: this.textures.grass, roughness: 0.96 })
     );
     ground.rotation.x = -Math.PI / 2;
@@ -811,9 +834,10 @@ export class KampungEngine {
       if (ov && ov.kind !== 'house') overriddenKinds.add(ov.kind);
     }
 
-    // Extruded kampung houses from OSM / fallback — transformed live by Admin overrides!
+    // Extruded kampung houses from OSM / fallback — transformed live by Admin overrides & recorded place kinds!
     for (const b of this.map.buildings) {
       const ov = this.overrides[b.id];
+      const effectiveKind = ov?.kind ?? b.suggestedKind;
       let minX = Infinity;
       let maxX = -Infinity;
       let minZ = Infinity;
@@ -829,6 +853,8 @@ export class KampungEngine {
 
       let obj: THREE.Group;
       let badgeColor = '#f2b705';
+      let isWorldOriginMesh = false;
+      let isWalkableZone = false;
 
       if (ov?.kind === 'poskamling') {
         const pk = buildPoskamling(this.textures, this.facilityLevels.poskamling);
@@ -856,18 +882,57 @@ export class KampungEngine {
         this.nightLights.push(wLight);
         obj = w.group;
         badgeColor = '#fb923c';
-      } else if (ov?.kind === 'musala') {
-        obj = buildMusala(this.textures, this.facilityLevels.musala);
+      } else if (effectiveKind === 'musala' || (!ov && b.landmarkType === 'masjid')) {
+        const isBigMasjid = Math.max(bw, bd) >= 22;
+        obj = buildMusala(this.textures, Math.max(this.facilityLevels.musala, isBigMasjid ? 3 : 2));
+        if (isBigMasjid) {
+          const s = Math.min(2.4, Math.max(1.25, Math.min(bw, bd) / 15));
+          obj.scale.set(s, s * 0.9, s);
+        }
         obj.position.set(b.cx, 0, b.cz);
         badgeColor = '#34d399';
+      } else if (!ov && b.landmarkType === 'dome') {
+        obj = buildDomeLandmark(b, this.textures);
+        isWorldOriginMesh = true;
+        badgeColor = '#0ea5e9';
+      } else if (!ov && b.landmarkType === 'mall') {
+        obj = buildMallLandmark(b, 0xf1f5f9, 0xf59e0b, this.textures, this.windowMats);
+        isWorldOriginMesh = true;
+        badgeColor = '#f59e0b';
+      } else if (!ov && b.landmarkType === 'pasar') {
+        obj = buildMallLandmark(b, 0xf7efe4, 0xf97316, this.textures, this.windowMats);
+        isWorldOriginMesh = true;
+        badgeColor = '#fb923c';
+      } else if (!ov && b.landmarkType === 'kampus') {
+        if (b.height < 1) {
+          obj = buildLandmarkZone(b, 0x0d9488, 0x14b8a6);
+          isWalkableZone = true;
+        } else {
+          obj = buildMallLandmark(b, 0xeef5f4, 0x0f766e, this.textures, this.windowMats);
+        }
+        isWorldOriginMesh = true;
+        badgeColor = '#14b8a6';
+      } else if (!ov && b.landmarkType === 'sekolah') {
+        if (b.height < 1) {
+          obj = buildLandmarkZone(b, 0x6366f1, 0x818cf8);
+          isWalkableZone = true;
+        } else {
+          obj = buildMallLandmark(b, 0xf4f4f8, 0x6366f1, this.textures, this.windowMats);
+        }
+        isWorldOriginMesh = true;
+        badgeColor = '#818cf8';
+      } else if (!ov && b.landmarkType === 'ibadah') {
+        obj = buildMallLandmark(b, 0xf5f3ff, 0x9333ea, this.textures, this.windowMats);
+        isWorldOriginMesh = true;
+        badgeColor = '#c084fc';
       } else if (ov?.kind === 'rumah_pemain') {
         obj = buildRumahPemain(this.textures);
         obj.position.set(b.cx, 0, b.cz);
         badgeColor = '#4ade80';
-      } else if (ov?.kind === 'ruko') {
+      } else if (effectiveKind === 'ruko' || (effectiveKind === 'warung' && !ov)) {
         obj = buildRuko(bw, bd, b.height, this.textures);
         obj.position.set(b.cx, 0, b.cz);
-        badgeColor = '#38bdf8';
+        badgeColor = effectiveKind === 'warung' ? '#fb923c' : '#38bdf8';
       } else if (ov?.kind === 'gapura') {
         const p0 = b.polygon[0];
         const p1 = b.polygon[1];
@@ -881,7 +946,7 @@ export class KampungEngine {
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = rotY;
         badgeColor = '#ef4444';
-      } else if (ov?.kind === 'minimarket') {
+      } else if (effectiveKind === 'minimarket') {
         const p0 = b.polygon[0];
         const p1 = b.polygon[1];
         const p2 = b.polygon[2];
@@ -892,7 +957,7 @@ export class KampungEngine {
           edgeW,
           edgeD,
           b.height,
-          ov.label || b.name || 'INDOMARET',
+          ov?.label || b.name || 'INDOMARET',
           this.textures,
           this.renderer.capabilities.getMaxAnisotropy()
         );
@@ -926,53 +991,74 @@ export class KampungEngine {
         badgeColor = '#f59e0b';
       } else {
         obj = buildExtrudedHouse(b, this.textures, this.windowMats);
+        isWorldOriginMesh = true;
       }
 
       const displayLabel = ov?.label || b.name;
       if (
         displayLabel &&
-        ov?.kind !== 'gapura' &&
-        ov?.kind !== 'minimarket' &&
-        ov?.kind !== 'billboard'
+        effectiveKind !== 'gapura' &&
+        effectiveKind !== 'minimarket' &&
+        effectiveKind !== 'billboard'
       ) {
         const sprite = buildBuildingLabelSprite(displayLabel, badgeColor);
-        sprite.position.set(0, Math.max(5.8, b.height + 2.8), 0);
-        // Offset relative to object origin
-        if (ov && ov.kind !== 'house') {
+        const isMajorLandmark = Boolean(b.landmarkType && !ov);
+        const labelScale = isMajorLandmark ? (isWalkableZone ? 3.2 : 2.35) : 1.0;
+        sprite.scale.multiplyScalar(labelScale);
+        const labelY = isWalkableZone
+          ? 24
+          : isMajorLandmark
+            ? Math.max(18, b.height + 11)
+            : Math.max(5.8, b.height + 2.8);
+        sprite.position.set(0, labelY, 0);
+        if (!isWorldOriginMesh) {
           obj.add(sprite);
         } else {
-          sprite.position.set(b.cx, Math.max(5.8, b.height + 2.8), b.cz);
+          sprite.position.set(b.cx, labelY, b.cz);
           this.worldGroup.add(sprite);
         }
       }
 
       obj.userData.buildingId = b.id;
       this.worldGroup.add(obj);
-      this.buildingObjects.push(obj);
-
-      // Register unique opaque materials so walls fade see-through when blocking the camera in narrow alleys
-      const seenMats = new Set<THREE.Material>();
-      const recMats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }> = [];
-      obj.traverse((child) => {
-        if (child instanceof THREE.Mesh && !(child instanceof THREE.Sprite)) {
-          const list = Array.isArray(child.material) ? child.material : [child.material];
-          for (const m of list) {
-            if (!m || seenMats.has(m)) continue;
-            seenMats.add(m);
-            recMats.push({
-              mat: m,
-              baseOpacity: m.opacity ?? 1,
-              baseTransparent: m.transparent,
-            });
-          }
-        }
-      });
-      if (recMats.length > 0) {
-        this.occluders.push({ root: obj, mats: recMats, opacity: 1 });
+      if (!isWalkableZone) {
+        this.buildingObjects.push(obj);
       }
 
-      // Exact polygon collision (respects angled Dinoyo alleys!) — never trap player in Poskamling or Gapura
-      if (ov?.kind !== 'poskamling' && ov?.kind !== 'gapura') {
+      // Register unique opaque materials so walls fade see-through when blocking the camera in narrow alleys
+      if (!isWalkableZone) {
+        const seenMats = new Set<THREE.Material>();
+        const recMats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }> = [];
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh && !(child instanceof THREE.Sprite)) {
+            this.occlusionMeshes.push(child);
+            const list = Array.isArray(child.material) ? child.material : [child.material];
+            for (const m of list) {
+              if (!m || seenMats.has(m)) continue;
+              seenMats.add(m);
+              recMats.push({
+                mat: m,
+                baseOpacity: m.opacity ?? 1,
+                baseTransparent: m.transparent,
+              });
+            }
+          }
+        });
+        if (recMats.length > 0) {
+          this.occluders.push({ root: obj, mats: recMats, opacity: 1 });
+        }
+      }
+
+      const validBounds =
+        Number.isFinite(minX) &&
+        Number.isFinite(maxX) &&
+        Number.isFinite(minZ) &&
+        Number.isFinite(maxZ) &&
+        Number.isFinite(b.cx) &&
+        Number.isFinite(b.cz);
+
+      // Exact polygon collision — never block players inside walkable campus/school zones, Poskamling, or Gapura
+      if (validBounds && !isWalkableZone && ov?.kind !== 'poskamling' && ov?.kind !== 'gapura') {
         if (ov?.kind === 'billboard') {
           // Narrow concrete monopole footing so players can walk smoothly past roadside billboards
           this.colliders.push({
@@ -1450,7 +1536,7 @@ export class KampungEngine {
     this.blockedSet.clear();
     let centerBlocked = false;
 
-    if (active && this.buildingObjects.length > 0) {
+    if (active && this.occlusionMeshes.length > 0) {
       this.rayOrigin.set(this.playerX, 1.35, this.playerZ);
       this.rayDir.copy(this.camera.position).sub(this.rayOrigin);
       const dist = this.rayDir.length();
@@ -1460,6 +1546,7 @@ export class KampungEngine {
         this.raySide.crossVectors(this.rayDir, this.rayUp).normalize();
         const maxDist = Math.max(0.5, dist - 0.35);
 
+        this.raycaster.camera = this.camera;
         const offsets = [0, -0.55, 0.55];
         for (let i = 0; i < offsets.length; i++) {
           const orig =
@@ -1469,7 +1556,7 @@ export class KampungEngine {
           this.raycaster.set(orig, this.rayDir);
           this.raycaster.near = 0.25;
           this.raycaster.far = maxDist;
-          const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
+          const hits = this.raycaster.intersectObjects(this.occlusionMeshes, false);
           for (let h = 0; h < hits.length; h++) {
             const root = this.findBuildingRoot(hits[h].object);
             if (root) {
@@ -1774,10 +1861,17 @@ export class KampungEngine {
 
   private tick = () => {
     if (this.disposed) return;
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.getElapsedTime();
+    try {
+      const dt = Math.min(this.clock.getDelta(), 0.05);
+      const elapsed = this.clock.getElapsedTime();
 
-    this.updateLighting(dt);
+      if (!Number.isFinite(this.playerX) || !Number.isFinite(this.playerZ)) {
+        this.playerX = 0;
+        this.playerZ = 4.5;
+        this.ensurePlayerUnstuck(true);
+      }
+
+      this.updateLighting(dt);
 
     // Update NPC idle animations & markers
     for (let i = 0; i < this.npcRigs.length; i++) {
@@ -1819,15 +1913,29 @@ export class KampungEngine {
         const swing = Math.sin(entry.walkTime) * 0.55;
         entry.rig.leftLeg.rotation.x = swing;
         entry.rig.rightLeg.rotation.x = -swing;
-        entry.rig.leftArm.rotation.x = -swing * 0.7;
-        entry.rig.rightArm.rotation.x = swing * 0.7;
-        entry.rig.bodyPivot.position.y = Math.abs(Math.sin(entry.walkTime)) * 0.06;
+        if (entry.rig.leftLowerLeg) {
+          entry.rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(entry.walkTime + 0.5)) * 0.72;
+        }
+        if (entry.rig.rightLowerLeg) {
+          entry.rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(entry.walkTime + 0.5)) * 0.72;
+        }
+        entry.rig.leftArm.rotation.x = -swing * 0.75;
+        entry.rig.rightArm.rotation.x = swing * 0.75;
+        if (entry.rig.leftForearm) entry.rig.leftForearm.rotation.x = -0.35 - Math.max(0, swing) * 0.35;
+        if (entry.rig.rightForearm) entry.rig.rightForearm.rotation.x = -0.35 - Math.max(0, -swing) * 0.35;
+        entry.rig.bodyPivot.position.y = Math.abs(Math.cos(entry.walkTime)) * 0.055;
+        entry.rig.bodyPivot.rotation.y = swing * 0.14;
       } else {
         entry.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.leftLeg.rotation.x, 0, dt * 8);
         entry.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.rightLeg.rotation.x, 0, dt * 8);
+        if (entry.rig.leftLowerLeg) entry.rig.leftLowerLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.leftLowerLeg.rotation.x, 0, dt * 8);
+        if (entry.rig.rightLowerLeg) entry.rig.rightLowerLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.rightLowerLeg.rotation.x, 0, dt * 8);
         entry.rig.leftArm.rotation.x = THREE.MathUtils.lerp(entry.rig.leftArm.rotation.x, 0, dt * 8);
         entry.rig.rightArm.rotation.x = THREE.MathUtils.lerp(entry.rig.rightArm.rotation.x, 0, dt * 8);
+        if (entry.rig.leftForearm) entry.rig.leftForearm.rotation.x = THREE.MathUtils.lerp(entry.rig.leftForearm.rotation.x, -0.22, dt * 8);
+        if (entry.rig.rightForearm) entry.rig.rightForearm.rotation.x = THREE.MathUtils.lerp(entry.rig.rightForearm.rotation.x, -0.22, dt * 8);
         entry.rig.bodyPivot.position.y = THREE.MathUtils.lerp(entry.rig.bodyPivot.position.y, 0, dt * 8);
+        entry.rig.bodyPivot.rotation.y = THREE.MathUtils.lerp(entry.rig.bodyPivot.rotation.y, 0, dt * 8);
       }
     }
 
@@ -1928,7 +2036,7 @@ export class KampungEngine {
 
         // Guaranteed escape if player ever starts overlapping a building after map update
         if (this.collidersCheckSlide(this.playerX, this.playerZ)) {
-          this.ensurePlayerUnstuck(false);
+          this.ensurePlayerUnstuck(true);
         }
 
         const prof = ROLES_BY_ID[this.playerRole];
@@ -1961,19 +2069,47 @@ export class KampungEngine {
         const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
         rig.leftLeg.rotation.x = swing;
         rig.rightLeg.rotation.x = -swing;
+        if (rig.leftLowerLeg) {
+          rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
+        }
+        if (rig.rightLowerLeg) {
+          rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
+        }
         rig.leftArm.rotation.x = -swing * 0.85;
-        rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * 0.08;
+        if (rig.leftForearm) {
+          rig.leftForearm.rotation.x = isSprinting
+            ? -0.95 - Math.max(0, swing) * 0.25
+            : -0.35 - Math.max(0, swing) * 0.35;
+        }
+        rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * (isSprinting ? 0.08 : 0.055);
+        rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, swing * 0.14, 12, dt);
+        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, isSprinting ? 0.11 : 0.03, 10, dt);
+        if (rig.headGroup) {
+          rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -swing * 0.1, 10, dt);
+        }
       } else {
         rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
         rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
+        if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = THREE.MathUtils.damp(rig.leftLowerLeg.rotation.x, 0, 10, dt);
+        if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = THREE.MathUtils.damp(rig.rightLowerLeg.rotation.x, 0, 10, dt);
         rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0, 10, dt);
-        rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.025;
+        if (rig.leftForearm) rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.22, 10, dt);
+        rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.02;
+        rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, 0, 10, dt);
+        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0, 10, dt);
+        if (rig.headGroup) {
+          rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, Math.sin(elapsed * 0.9) * 0.06, 6, dt);
+        }
       }
 
       // Signature In-Hand 3D Smartphone pose & glowing WA alert!
       const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
-      const targetArmX = raisingPhone ? -1.15 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.45;
+      const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
+      const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
       rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
+      if (rig.rightForearm) {
+        rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
+      }
       if (rig.phoneScreenMat) {
         const glow = this.state.phoneAlertPulse
           ? 2.4 + Math.sin(elapsed * 14) * 0.8
@@ -2051,12 +2187,17 @@ export class KampungEngine {
       });
     }
 
-    this.renderer.render(this.scene, this.camera);
-
-    if (this.isSoftwareGl) {
-      this.afterDraw(this.tick);
-    } else {
-      this.frameId = requestAnimationFrame(this.tick);
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.error('[KampungEngine] tick error:', err);
+    } finally {
+      if (!this.disposed) {
+        if (this.isSoftwareGl) {
+          this.afterDraw(this.tick);
+        } else {
+          this.frameId = requestAnimationFrame(this.tick);
+        }
+      }
     }
   };
 
@@ -2088,8 +2229,10 @@ export class KampungEngine {
       }
     }
 
-    // 2. Spiral search outward to guarantee player never stays trapped inside any building
-    for (let radius = 0.8; radius <= 28; radius += 0.9) {
+    // 2. Spiral search outward to guarantee player never stays trapped even inside huge landmarks
+    const maxSearchRadius = Math.min(180, Math.max(40, this.map.radius * 0.6));
+    let radius = 0.8;
+    while (radius <= maxSearchRadius) {
       const steps = 16;
       for (let i = 0; i < steps; i++) {
         const ang = (i / steps) * Math.PI * 2;
@@ -2101,6 +2244,7 @@ export class KampungEngine {
           return;
         }
       }
+      radius += radius < 28 ? 1.0 : 3.5;
     }
   }
 
@@ -2151,6 +2295,7 @@ export class KampungEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     for (const entry of this.peerMeshes.values()) {
