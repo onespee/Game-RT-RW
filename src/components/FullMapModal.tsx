@@ -530,13 +530,13 @@ export function FullMapModal({
       return;
     }
     if (modeRef.current === 'edit_boundary') {
-      setDraftBoundary((prev) => {
-        if (prev.length >= MAX_BOUNDARY_POINTS) {
-          setFormError(`Maksimal ${MAX_BOUNDARY_POINTS} titik sudut batas.`);
-          return prev;
-        }
-        return [...prev, { lat, lon }];
-      });
+      if (draftBoundary.length >= MAX_BOUNDARY_POINTS) {
+        setFormError(`Maksimal ${MAX_BOUNDARY_POINTS} titik sudut batas.`);
+        return;
+      }
+      setDraftBoundary((prev) =>
+        prev.length >= MAX_BOUNDARY_POINTS ? prev : [...prev, { lat, lon }]
+      );
       return;
     }
     const activeBounds = boundaryRef.current;
@@ -982,8 +982,10 @@ export function FullMapModal({
         zIndexOffset: 1200,
       }).addTo(draftGroup);
 
+      let dragStartDraft: DraftBuilding | null = null;
       moveMarker.on('dragstart', () => {
         isDraggingDraftRef.current = true;
+        dragStartDraft = draftBuildingRef.current ? { ...draftBuildingRef.current } : null;
       });
       moveMarker.on('drag', (ev) => {
         const cur = draftBuildingRef.current;
@@ -1011,16 +1013,19 @@ export function FullMapModal({
           setFormError(
             'Bangunan tidak boleh keluar dari garis batas wilayah! Geser kembali ke dalam.'
           );
-          const prev = draftBuildingRef.current;
-          if (prev) {
-            moveMarker.setLatLng([prev.lat, prev.lon]);
-            updateVisuals(prev);
+          const restore = dragStartDraft;
+          if (restore) {
+            draftBuildingRef.current = restore;
+            moveMarker.setLatLng([restore.lat, restore.lon]);
+            updateVisuals(restore);
             draftRotateMarkerRef.current?.setLatLng(
-              getFrontHandleLatLng(prev.lat, prev.lon, prev.depth, prev.rotDeg)
+              getFrontHandleLatLng(restore.lat, restore.lon, restore.depth, restore.rotDeg)
             );
           }
+          dragStartDraft = null;
           return;
         }
+        dragStartDraft = null;
         setFormError(null);
         setDraftBuilding((prev) => (prev ? { ...prev, lat: nextLat, lon: nextLon } : null));
       });

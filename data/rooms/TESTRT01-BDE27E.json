@@ -1,0 +1,50 @@
+{
+  "displayName": "Test RT 01",
+  "createdBy": "Warga",
+  "createdById": "p_my7a7oye_69m1w6",
+  "center": {
+    "lat": -7.954985,
+    "lon": 112.624969
+  },
+  "boundary": [
+    {
+      "lat": -7.954311,
+      "lon": 112.624289
+    },
+    {
+      "lat": -7.954311,
+      "lon": 112.625649
+    },
+    {
+      "lat": -7.955659,
+      "lon": 112.625649
+    },
+    {
+      "lat": -7.955659,
+      "lon": 112.624289
+    }
+  ],
+  "roads": [],
+  "buildings": [
+    {
+      "id": "cb_balai_1798462654123_208247",
+      "label": "Balai RT Test RT 01",
+      "kind": "balai_rt",
+      "lat": -7.954985,
+      "lon": 112.624969,
+      "width": 8.5,
+      "depth": 6.5,
+      "height": 4.5,
+      "rotDeg": 0,
+      "createdAt": 1798462654123
+    }
+  ],
+  "facilityLevels": {
+    "musala": 1,
+    "poskamling": 1,
+    "jalan": 1,
+    "penerangan": 1,
+    "gapura": 1
+  },
+  "updatedAt": 1798462654124
+}

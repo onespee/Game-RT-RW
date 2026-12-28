@@ -46,15 +46,24 @@ export function saveRoomCode(code: string): string {
   return clean;
 }
 
+let cachedPlayerId: string | null = null;
+
 export function getOrCreatePlayerId(): string {
+  if (cachedPlayerId) return cachedPlayerId;
   try {
     const existing = localStorage.getItem(PLAYER_ID_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{4,40}$/.test(existing)) return existing;
+    if (existing && /^[a-zA-Z0-9_-]{4,40}$/.test(existing)) {
+      cachedPlayerId = existing;
+      return existing;
+    }
     const generated = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     localStorage.setItem(PLAYER_ID_STORAGE_KEY, generated);
+    cachedPlayerId = generated;
     return generated;
   } catch {
-    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const generated = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    cachedPlayerId = generated;
+    return generated;
   }
 }
 

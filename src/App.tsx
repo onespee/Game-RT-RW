@@ -373,6 +373,7 @@ export default function App() {
     RoomLocalAnnouncement | undefined
   >(undefined);
   const adminTokenRef = useRef<string | null>(null);
+  const pendingFounderBonusRef = useRef<number>(0);
   const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
   const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
@@ -1007,12 +1008,11 @@ export default function App() {
               roomFounderRef.current.id === clientIdRef.current
             ) {
               claimFounderCommission(ev.room).then((res) => {
-                const earned = res.ok && res.claimed > 0 ? res.claimed : ev.amount;
-                if (earned > 0) {
+                if (res.ok && res.claimed > 0) {
                   audio.playCoin();
-                  applyDelta({ dompet: earned });
+                  applyDelta({ dompet: res.claimed });
                   showToast({
-                    title: `Komisi Pendiri +${formatRupiah(earned)}`,
+                    title: `Komisi Pendiri +${formatRupiah(res.claimed)}`,
                     body: ev.itemLabel
                       ? `Warga baru membangun "${ev.itemLabel}" di wilayahmu.`
                       : 'Komisi 10% pembangunan warga di wilayahmu.',
@@ -2039,7 +2039,10 @@ export default function App() {
       setMinutes(getDinoyoNow().minutes);
       setGuyub(keepProgress ? keepProgress.guyub : 55);
       setGhibah(keepProgress ? keepProgress.ghibah : 15);
-      setDompet(keepProgress ? keepProgress.dompet : prof.startWallet);
+      const founderBonus = pendingFounderBonusRef.current;
+      pendingFounderBonusRef.current = 0;
+      const startWalletAmount = (keepProgress ? keepProgress.dompet : prof.startWallet) + founderBonus;
+      setDompet(startWalletAmount);
       setKasRT01(keepProgress ? keepProgress.kasRT01 : 85000);
       setStamina(100);
       setGotCleaned([false, false, false]);
@@ -2095,10 +2098,9 @@ export default function App() {
         setFullMapOpen(false);
       }
       const selectedRoomInfo = rooms.find((r) => r.code === cleanRoom);
-      const startWalletDisplay = keepProgress ? keepProgress.dompet : prof.startWallet;
       showToast({
         title: `Hari ${startDayNum} · ${displayName}`,
-        body: `Modal uang saku ${formatRupiah(startWalletDisplay)} · ${getRoomDisplayName(cleanRoom, selectedRoomInfo?.displayName)}`,
+        body: `Modal uang saku ${formatRupiah(startWalletAmount)} · ${getRoomDisplayName(cleanRoom, selectedRoomInfo?.displayName)}`,
         tone: 'info',
       });
     },
@@ -2369,7 +2371,11 @@ export default function App() {
         );
       });
       audio.playCoin();
-      applyDelta({ dompet: FOUNDER_STARTER_BONUS_RP });
+      if (screen === 'title') {
+        pendingFounderBonusRef.current += FOUNDER_STARTER_BONUS_RP;
+      } else {
+        applyDelta({ dompet: FOUNDER_STARTER_BONUS_RP });
+      }
       showToast({
         title: `Lokasi dibuka! Bonus Pendiri +${formatRupiah(FOUNDER_STARTER_BONUS_RP)}`,
         body: 'Lencana Pendiri aktif, Balai RT sudah berdiri & kamu berhak mengatur batas wilayah.',
@@ -2377,7 +2383,7 @@ export default function App() {
       });
       return null;
     },
-    [showToast, applyDelta]
+    [screen, showToast, applyDelta]
   );
 
   const handleUpdateBoundary = useCallback(
