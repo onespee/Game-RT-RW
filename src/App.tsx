@@ -63,6 +63,7 @@ import {
   RoomDeleteRequest,
   RoomListItem,
   SavedProgress,
+  TerritoryPoint,
   ToastNotice,
   WeatherInfo,
   formatClock,
@@ -140,6 +141,7 @@ import {
   saveLocalFacilityLevels,
   submitBuildingProposal,
   updateCustomBuilding,
+  updateRoomBoundary,
   updateRoomCenter,
 } from './game/dinoyoMap';
 import {
@@ -352,6 +354,11 @@ export default function App() {
   useEffect(() => {
     activeRoomDisplayNameRef.current = activeRoomDisplayName;
   }, [activeRoomDisplayName]);
+  const [roomBoundary, setRoomBoundary] = useState<TerritoryPoint[] | undefined>(undefined);
+  const roomBoundaryRef = useRef<TerritoryPoint[] | undefined>(undefined);
+  useEffect(() => {
+    roomBoundaryRef.current = roomBoundary;
+  }, [roomBoundary]);
   const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
   const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
@@ -803,6 +810,11 @@ export default function App() {
               saveLocalFacilityLevels(ev.facilityLevels, ev.room);
               engineRef.current?.updateFacilityLevels(ev.facilityLevels);
             }
+            const nextBoundary =
+              Array.isArray(ev.boundary) && ev.boundary.length >= 3 ? ev.boundary : undefined;
+            roomBoundaryRef.current = nextBoundary;
+            setRoomBoundary(nextBoundary);
+            engineRef.current?.updateBoundary(nextBoundary ?? null);
             applyWorld(nextBase, ev.roads, ev.buildings, overridesRef.current);
             if (!sameCenter || nextBase.roads.length === 0) {
               loadRealRoadsBase(ev.center).then((roadBase) => {
@@ -922,6 +934,17 @@ export default function App() {
             });
             break;
           }
+          case 'world:boundary': {
+            const nextBoundary =
+              Array.isArray(ev.boundary) && ev.boundary.length >= 3 ? ev.boundary : undefined;
+            roomBoundaryRef.current = nextBoundary;
+            setRoomBoundary(nextBoundary);
+            setRooms((prev) =>
+              prev.map((r) => (r.code === ev.room ? { ...r, boundary: nextBoundary } : r))
+            );
+            engineRef.current?.updateBoundary(nextBoundary ?? null);
+            break;
+          }
           case 'world:reset': {
             customRoadsRef.current = [];
             customBuildingsRef.current = [];
@@ -938,6 +961,9 @@ export default function App() {
             customBuildingsRef.current = [];
             setCustomRoads([]);
             setCustomBuildings([]);
+            roomBoundaryRef.current = undefined;
+            setRoomBoundary(undefined);
+            engineRef.current?.updateBoundary(null);
             setRoomCode('');
             setScreen('title');
             setFullMapOpen(false);
@@ -1103,6 +1129,7 @@ export default function App() {
       createdEngine = engine;
       engineRef.current = engine;
       engine.updateFacilityLevels(facilityLevelsRef.current);
+      engine.updateBoundary(roomBoundaryRef.current ?? null);
       applyWorld(
         rawMapDataRef.current,
         customRoadsRef.current,
@@ -2137,6 +2164,10 @@ export default function App() {
       setRoomCode(clean);
       saveRoomCode(clean);
       const selectedMeta = rooms.find((r) => r.code === clean);
+      const initialBoundary = selectedMeta?.boundary;
+      roomBoundaryRef.current = initialBoundary;
+      setRoomBoundary(initialBoundary);
+      engineRef.current?.updateBoundary(initialBoundary ?? null);
       Promise.all([
         selectedMeta?.center
           ? loadRealRoadsBase(selectedMeta.center)
@@ -2155,6 +2186,7 @@ export default function App() {
         const eng = engineRef.current;
         if (eng) {
           eng.updateFacilityLevels(nextLevels);
+          eng.updateBoundary(roomBoundaryRef.current ?? null);
           const mergedOv = {
             ...overridesRef.current,
             ...deriveOverridesFromCustomBuildings(nextBuildings),
@@ -2179,33 +2211,89 @@ export default function App() {
       lat: number;
       lon: number;
       createdBy: string;
+      boundary?: TerritoryPoint[];
     }): Promise<string | null> => {
       const res = await createNewRoom(input);
       if (!res.ok) return res.error;
       const newRoom = res.room;
+      const initialBuildings = res.buildings ?? [];
+      const nextBoundary =
+        Array.isArray(newRoom.boundary) && newRoom.boundary.length >= 3
+          ? newRoom.boundary
+          : undefined;
       setRooms((prev) => [newRoom, ...prev.filter((r) => r.code !== newRoom.code)]);
       setRoomCode(newRoom.code);
       saveRoomCode(newRoom.code);
+      roomBoundaryRef.current = nextBoundary;
+      setRoomBoundary(nextBoundary);
       customRoadsRef.current = [];
-      customBuildingsRef.current = [];
+      customBuildingsRef.current = initialBuildings;
       setCustomRoads([]);
-      setCustomBuildings([]);
+      setCustomBuildings(initialBuildings);
       saveLocalCustomRoads([], newRoom.code);
-      saveLocalCustomBuildings([], newRoom.code);
+      saveLocalCustomBuildings(initialBuildings, newRoom.code);
       setFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
       const freshBase = createEmptyMapDataset(newRoom.center);
       rawMapDataRef.current = freshBase;
       setRawMapData(freshBase);
+      const pushWorldToEngine = (
+        base: MapDataset,
+        roads: CustomRoad[],
+        buildings: CustomBuilding[]
+      ) => {
+        const eng = engineRef.current;
+        if (!eng) return;
+        const mergedOv = {
+          ...overridesRef.current,
+          ...deriveOverridesFromCustomBuildings(buildings),
+        };
+        const merged = mergeCustomBuildingsIntoMap(
+          mergeCustomRoadsIntoMap(base, roads),
+          buildings
+        );
+        eng.updateMap(
+          { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+          mergedOv
+        );
+      };
       engineRef.current?.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
-      engineRef.current?.updateMap(freshBase, overridesRef.current);
+      engineRef.current?.updateBoundary(nextBoundary ?? null);
+      pushWorldToEngine(freshBase, [], initialBuildings);
       loadRealRoadsBase(newRoom.center).then((roadsBase) => {
         rawMapDataRef.current = roadsBase;
         setRawMapData(roadsBase);
-        engineRef.current?.updateMap(roadsBase, overridesRef.current);
+        pushWorldToEngine(
+          roadsBase,
+          customRoadsRef.current,
+          customBuildingsRef.current
+        );
       });
       showToast({
         title: `Lokasi baru dibuat: ${newRoom.displayName ?? newRoom.code}`,
-        body: 'Kondisi awal masih kosong — siap kamu bangun dari nol!',
+        body: 'Balai RT sudah berdiri di titik pilihanmu & garis batas siap dipakai!',
+        tone: 'good',
+      });
+      return null;
+    },
+    [showToast]
+  );
+
+  const handleUpdateBoundary = useCallback(
+    async (nextBoundary: TerritoryPoint[] | null): Promise<string | null> => {
+      const code = sanitizeRoomCode(roomCodeRef.current);
+      const res = await updateRoomBoundary(nextBoundary, code);
+      if (!res.ok) return res.error;
+      const saved =
+        Array.isArray(res.boundary) && res.boundary.length >= 3 ? res.boundary : undefined;
+      roomBoundaryRef.current = saved;
+      setRoomBoundary(saved);
+      setRooms((prev) => prev.map((r) => (r.code === code ? { ...r, boundary: saved } : r)));
+      engineRef.current?.updateBoundary(saved ?? null);
+      showToast({
+        title: saved ? 'Garis batas diperbarui' : 'Garis batas dihapus',
+        body: saved
+          ? `Pembangunan baru kini mengikuti batas wilayah (${saved.length} titik).`
+          : 'Wilayah ini sekarang bebas tanpa garis batas.',
         tone: 'good',
       });
       return null;
@@ -4539,6 +4627,8 @@ export default function App() {
                   setEditingBuilding(b);
                 }}
                 onChangeCenter={handleRefreshOsm}
+                boundary={roomBoundary}
+                onUpdateBoundary={handleUpdateBoundary}
                 onCreateCustomRoad={handleCreateCustomRoad}
                 onDeleteCustomRoad={handleDeleteCustomRoad}
                 onCreateCustomBuilding={handleCreateCustomBuilding}

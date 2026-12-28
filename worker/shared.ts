@@ -151,10 +151,16 @@ export const DEFAULT_FACILITY_LEVELS: FacilityLevels = {
   gapura: 1,
 };
 
+export type TerritoryPoint = {
+  lat: number;
+  lon: number;
+};
+
 export type RoomData = {
   displayName?: string;
   createdBy?: string;
   center: { lat: number; lon: number };
+  boundary?: TerritoryPoint[];
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels: FacilityLevels;
@@ -245,6 +251,65 @@ export function sanitizeFacilityLevels(raw: unknown): FacilityLevels {
     penerangan: clampLvl(src.penerangan),
     gapura: clampLvl(src.gapura),
   };
+}
+
+export function sanitizeBoundary(raw: unknown): TerritoryPoint[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 3) return undefined;
+  const out: TerritoryPoint[] = [];
+  for (const pt of raw.slice(0, 40)) {
+    if (!pt || typeof pt !== 'object') return undefined;
+    const p = pt as { lat?: unknown; lon?: unknown };
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
+    if (
+      !Number.isFinite(lat) ||
+      lat < -85 ||
+      lat > 85 ||
+      !Number.isFinite(lon) ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      return undefined;
+    }
+    out.push({
+      lat: Math.round(lat * 1000000) / 1000000,
+      lon: Math.round(lon * 1000000) / 1000000,
+    });
+  }
+  return out.length >= 3 ? out : undefined;
+}
+
+export function isPointInsideBoundary(pt: TerritoryPoint, boundary?: TerritoryPoint[]): boolean {
+  if (!boundary || boundary.length < 3) return true;
+  const origin = boundary[0];
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((origin.lat * Math.PI) / 180);
+  const toLocal = (p: TerritoryPoint) => ({
+    x: (p.lon - origin.lon) * lonScale,
+    z: -(p.lat - origin.lat) * latScale,
+  });
+  const target = toLocal(pt);
+  const poly = boundary.map(toLocal);
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const zi = poly[i].z;
+    const xj = poly[j].x;
+    const zj = poly[j].z;
+    const intersect =
+      zi > target.z !== zj > target.z &&
+      target.x < ((xj - xi) * (target.z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function arePointsInsideBoundary(
+  points: TerritoryPoint[],
+  boundary?: TerritoryPoint[]
+): boolean {
+  if (!boundary || boundary.length < 3) return true;
+  return points.every((pt) => isPointInsideBoundary(pt, boundary));
 }
 
 export function sanitizeRoomCode(raw: unknown): string {

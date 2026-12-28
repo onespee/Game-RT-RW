@@ -25,8 +25,10 @@ import {
   MapDataset,
   PeerPlayer,
   RoleId,
+  TerritoryPoint,
   WeatherCondition,
 } from './types';
+import { latLonToLocalMeters, MIN_BOUNDARY_POINTS } from './territory';
 import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
 import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
@@ -263,6 +265,8 @@ export class KampungEngine {
   private roadWetness = 0;
 
   private worldGroup = new THREE.Group();
+  private boundaryGroup = new THREE.Group();
+  private boundary: TerritoryPoint[] = [];
   private peerGroup = new THREE.Group();
   private playerRig: CharacterRig | null = null;
   private playerRole: RoleId = 'bapak';
@@ -581,6 +585,7 @@ export class KampungEngine {
     }
 
     this.scene.add(this.worldGroup);
+    this.scene.add(this.boundaryGroup);
     this.scene.add(this.peerGroup);
     this.scene.add(this.threatGroup);
     this.scene.add(this.trafficGroup);
@@ -978,7 +983,103 @@ export class KampungEngine {
     this.map = this.expandMapForPlayability(nextMap);
     if (nextOverrides) this.overrides = { ...nextOverrides };
     this.buildWorld();
+    this.rebuildBoundaryVisuals();
     this.rebuildPlayer(this.playerRole);
+  }
+
+  public updateBoundary(boundary?: TerritoryPoint[] | null) {
+    this.boundary =
+      Array.isArray(boundary) && boundary.length >= MIN_BOUNDARY_POINTS
+        ? boundary.map((p) => ({ lat: p.lat, lon: p.lon }))
+        : [];
+    this.rebuildBoundaryVisuals();
+  }
+
+  private rebuildBoundaryVisuals() {
+    const disposedGeo = new Set<THREE.BufferGeometry>();
+    const disposedMat = new Set<THREE.Material>();
+    this.boundaryGroup.traverse((obj) => {
+      const m = obj as THREE.Mesh | THREE.Line;
+      if (m.geometry && !disposedGeo.has(m.geometry)) {
+        disposedGeo.add(m.geometry);
+        m.geometry.dispose();
+      }
+      if (m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (!disposedMat.has(mat)) {
+            disposedMat.add(mat);
+            mat.dispose();
+          }
+        }
+      }
+    });
+    this.clearGroup(this.boundaryGroup);
+    if (this.boundary.length < MIN_BOUNDARY_POINTS) return;
+
+    const scale = this.worldScale || 1;
+    const origin = this.map.center;
+    const pts = this.boundary.map((pt) => {
+      const local = latLonToLocalMeters(pt, origin);
+      return new THREE.Vector3(local.x * scale, 0.11, local.z * scale);
+    });
+
+    // Subtle glowing gold ground border line
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: 0xf2b705,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const loop = new THREE.LineLoop(lineGeo, lineMat);
+    this.boundaryGroup.add(loop);
+
+    // Thin translucent ground ribbon along each edge for readability from street angle
+    const ribbonMat = new THREE.MeshBasicMaterial({
+      color: 0xf2b705,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const len = a.distanceTo(b);
+      if (len < 0.2) continue;
+      const stripGeo = new THREE.PlaneGeometry(len, 0.24);
+      const strip = new THREE.Mesh(stripGeo, ribbonMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = -Math.atan2(b.z - a.z, b.x - a.x);
+      strip.position.set((a.x + b.x) / 2, 0.045, (a.z + b.z) / 2);
+      this.boundaryGroup.add(strip);
+    }
+
+    // Corner stakes (patok batas)
+    const postGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.9, 10);
+    const capGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.18, 10);
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.7,
+      metalness: 0.15,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xf2b705,
+      emissive: 0x6b4e00,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      metalness: 0.3,
+    });
+    for (const p of pts) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(p.x, 0.45, p.z);
+      post.castShadow = false;
+      this.boundaryGroup.add(post);
+
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(p.x, 0.92, p.z);
+      this.boundaryGroup.add(cap);
+    }
   }
 
   public setBuildingOverrides(nextOverrides: Record<string, BuildingOverride>) {

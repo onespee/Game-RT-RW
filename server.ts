@@ -151,15 +151,80 @@ function sanitizeFacilityLevels(raw: unknown): FacilityLevels {
   };
 }
 
+type TerritoryPoint = {
+  lat: number;
+  lon: number;
+};
+
 type RoomData = {
   displayName?: string;
   createdBy?: string;
   center: { lat: number; lon: number };
+  boundary?: TerritoryPoint[];
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels?: FacilityLevels;
   updatedAt: number;
 };
+
+function sanitizeBoundaryServer(raw: unknown): TerritoryPoint[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 3) return undefined;
+  const out: TerritoryPoint[] = [];
+  for (const pt of raw.slice(0, 40)) {
+    if (!pt || typeof pt !== 'object') return undefined;
+    const p = pt as { lat?: unknown; lon?: unknown };
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
+    if (
+      !Number.isFinite(lat) ||
+      lat < -85 ||
+      lat > 85 ||
+      !Number.isFinite(lon) ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      return undefined;
+    }
+    out.push({
+      lat: Math.round(lat * 1000000) / 1000000,
+      lon: Math.round(lon * 1000000) / 1000000,
+    });
+  }
+  return out.length >= 3 ? out : undefined;
+}
+
+function isPointInsideBoundaryServer(pt: TerritoryPoint, boundary?: TerritoryPoint[]): boolean {
+  if (!boundary || boundary.length < 3) return true;
+  const origin = boundary[0];
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((origin.lat * Math.PI) / 180);
+  const toLocal = (p: TerritoryPoint) => ({
+    x: (p.lon - origin.lon) * lonScale,
+    z: -(p.lat - origin.lat) * latScale,
+  });
+  const target = toLocal(pt);
+  const poly = boundary.map(toLocal);
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const zi = poly[i].z;
+    const xj = poly[j].x;
+    const zj = poly[j].z;
+    const intersect =
+      zi > target.z !== zj > target.z &&
+      target.x < ((xj - xi) * (target.z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function arePointsInsideBoundaryServer(
+  points: TerritoryPoint[],
+  boundary?: TerritoryPoint[]
+): boolean {
+  if (!boundary || boundary.length < 3) return true;
+  return points.every((pt) => isPointInsideBoundaryServer(pt, boundary));
+}
 
 type StoredRoomDeleteRequest = {
   id: string;
@@ -912,12 +977,14 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
       Number.isFinite(parsed.center.lon)
         ? { lat: parsed.center.lat, lon: parsed.center.lon }
         : { ...DEFAULT_DINOYO_CENTER };
+    const boundary = sanitizeBoundaryServer(parsed.boundary);
     return {
       code,
       data: {
         displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
         createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
         center,
+        ...(boundary ? { boundary } : {}),
         roads: Array.isArray(parsed.roads) ? parsed.roads : [],
         buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
         facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
@@ -941,10 +1008,12 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
   function writeRoomData(rawCode: unknown, data: RoomData): string {
     const code = sanitizeRoomCode(rawCode);
     const filePath = safeRoomFile(code);
+    const boundary = sanitizeBoundaryServer(data.boundary);
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
       center: data.center,
+      ...(boundary ? { boundary } : {}),
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
@@ -1896,6 +1965,7 @@ async function startServer() {
           roadCount: data.roads.length,
           buildingCount: data.buildings.length,
           center: data.center,
+          ...(data.boundary ? { boundary: data.boundary } : {}),
           updatedAt: data.updatedAt,
         };
       });
@@ -1903,7 +1973,7 @@ async function startServer() {
     res.json({ rooms });
   });
 
-  // Public: Create a brand-new empty location with chosen name & coordinates
+  // Public: Create a brand-new empty location with chosen name, Balai RT pin & optional boundary
   app.post('/api/rooms', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = String(body.name ?? '')
@@ -1934,15 +2004,31 @@ async function startServer() {
       .slice(0, 14);
     const base = slug.length >= 3 ? slug : 'LOKASI';
     const roomCode = `${base}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`.slice(0, 24);
+    const centerLat = Math.round(lat * 1000000) / 1000000;
+    const centerLon = Math.round(lon * 1000000) / 1000000;
+    const boundary = sanitizeBoundaryServer(body.boundary);
+    const balaiBuilding: StoredCustomBuilding = {
+      id: `cb_balai_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      label: `Balai RT ${name}`.slice(0, 48),
+      kind: 'balai_rt',
+      lat: centerLat,
+      lon: centerLon,
+      width: 8.5,
+      depth: 6.5,
+      height: 4.5,
+      rotDeg: 0,
+      createdAt: Date.now(),
+    };
     const fresh: RoomData = {
       displayName: name,
       createdBy,
       center: {
-        lat: Math.round(lat * 1000000) / 1000000,
-        lon: Math.round(lon * 1000000) / 1000000,
+        lat: centerLat,
+        lon: centerLon,
       },
+      ...(boundary ? { boundary } : {}),
       roads: [],
-      buildings: [],
+      buildings: [balaiBuilding],
       facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
       updatedAt: Date.now(),
     };
@@ -1955,10 +2041,12 @@ async function startServer() {
         createdBy: fresh.createdBy,
         onlineCount: 0,
         roadCount: 0,
-        buildingCount: 0,
+        buildingCount: fresh.buildings.length,
         center: fresh.center,
+        ...(fresh.boundary ? { boundary: fresh.boundary } : {}),
         updatedAt: fresh.updatedAt,
       },
+      buildings: fresh.buildings,
     });
   });
 
@@ -2197,6 +2285,31 @@ async function startServer() {
     res.json({ ok: true, room: code, center: nextCenter });
   });
 
+  // Public: Update or clear room territory boundary polygon and broadcast to peers
+  app.post('/api/rooms/boundary', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawBoundary = body.boundary;
+    let nextBoundary: TerritoryPoint[] | undefined;
+    if (rawBoundary === null || (Array.isArray(rawBoundary) && rawBoundary.length === 0)) {
+      nextBoundary = undefined;
+    } else {
+      const cleaned = sanitizeBoundaryServer(rawBoundary);
+      if (!cleaned) {
+        res.status(400).json({ error: 'Garis batas wilayah minimal 3 titik koordinat valid.' });
+        return;
+      }
+      nextBoundary = cleaned;
+    }
+    const { code, data } = readRoomData(body.room);
+    writeRoomData(code, { ...data, boundary: nextBoundary, updatedAt: Date.now() });
+    broadcastRoom(code, {
+      type: 'world:boundary',
+      room: code,
+      boundary: nextBoundary ?? null,
+    });
+    res.json({ ok: true, room: code, boundary: nextBoundary ?? null });
+  });
+
   // Public: List all custom-drawn roads/alleys for an RT room
   app.get('/api/osm/custom-roads', (req, res) => {
     const { code, data } = readRoomData(req.query.room);
@@ -2251,6 +2364,12 @@ async function startServer() {
     };
 
     const { code, data } = readRoomData(body.room ?? req.query.room);
+    if (!arePointsInsideBoundaryServer(points, data.boundary)) {
+      res.status(400).json({
+        error: 'Jalur melewati garis batas wilayah! Gambar di dalam batas atau revisi garis di Peta.',
+      });
+      return;
+    }
     const nextRoads = [road, ...data.roads].slice(0, 200);
     writeRoomData(code, { ...data, roads: nextRoads, updatedAt: Date.now() });
     broadcastRoom(code, { type: 'road:created', room: code, road });
@@ -2323,6 +2442,12 @@ async function startServer() {
     };
 
     const { code, data } = readRoomData(body.room ?? req.query.room);
+    if (!isPointInsideBoundaryServer({ lat: building.lat, lon: building.lon }, data.boundary)) {
+      res.status(400).json({
+        error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
+      });
+      return;
+    }
     const nextBuildings = [building, ...data.buildings].slice(0, 300);
     writeRoomData(code, { ...data, buildings: nextBuildings, updatedAt: Date.now() });
     broadcastRoom(code, { type: 'building:created', room: code, building });
@@ -2382,6 +2507,12 @@ async function startServer() {
       rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
       imageUrl: nextImageUrl,
     };
+    if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
+      res.status(400).json({
+        error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
+      });
+      return;
+    }
     current[idx] = updated;
     writeRoomData(code, { ...data, buildings: current, updatedAt: Date.now() });
     broadcastRoom(code, { type: 'building:updated', room: code, building: updated });
@@ -2887,6 +3018,7 @@ async function startServer() {
               peers,
               chat: roomState.chat,
               center: data.center,
+              boundary: data.boundary ?? null,
               roads: data.roads,
               buildings: data.buildings,
               facilityLevels: sanitizeFacilityLevels(data.facilityLevels),

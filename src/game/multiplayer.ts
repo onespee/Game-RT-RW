@@ -9,6 +9,7 @@ import {
   FacilityLevels,
   PeerPlayer,
   RoleId,
+  TerritoryPoint,
 } from './types';
 import { appearanceSignature } from './appearance';
 
@@ -77,6 +78,7 @@ export type MultiplayerServerEvent =
       buildings: CustomBuilding[];
       facilityLevels?: FacilityLevels;
       center: { lat: number; lon: number };
+      boundary?: TerritoryPoint[] | null;
       chat: ChatMessage[];
     }
   | { type: 'peer:joined'; room: string; peer: PeerPlayer }
@@ -89,6 +91,7 @@ export type MultiplayerServerEvent =
   | { type: 'building:deleted'; room: string; id: string }
   | { type: 'facilities:updated'; room: string; facilityLevels: FacilityLevels }
   | { type: 'world:center'; room: string; center: { lat: number; lon: number } }
+  | { type: 'world:boundary'; room: string; boundary: TerritoryPoint[] | null }
   | { type: 'world:reset'; room: string }
   | { type: 'room:deleted'; room: string }
   | {

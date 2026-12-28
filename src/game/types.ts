@@ -326,6 +326,11 @@ export interface CharacterAppearance {
   footwearColor: number;
 }
 
+export interface TerritoryPoint {
+  lat: number;
+  lon: number;
+}
+
 export interface RoomListItem {
   code: string;
   displayName?: string;
@@ -334,6 +339,7 @@ export interface RoomListItem {
   roadCount: number;
   buildingCount: number;
   center: { lat: number; lon: number };
+  boundary?: TerritoryPoint[];
   updatedAt: number;
 }
 

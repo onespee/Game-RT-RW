@@ -13,12 +13,15 @@ import {
   RoomData,
   StoredCustomBuilding,
   StoredCustomRoad,
+  arePointsInsideBoundary,
+  isPointInsideBoundary,
   jsonError,
   jsonResponse,
   randomHex,
   readJsonBody,
   sanitizeAppearance,
   sanitizeBillboardImageUrl,
+  sanitizeBoundary,
   sanitizeFacilityLevels,
   sanitizeName,
   sanitizeRole,
@@ -117,10 +120,12 @@ export class RoomDO extends DurableObject {
           Number.isFinite(parsed.center.lon)
             ? { lat: parsed.center.lat, lon: parsed.center.lon }
             : { ...DEFAULT_DINOYO_CENTER };
+        const boundary = sanitizeBoundary(parsed.boundary);
         return {
           displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
           createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
           center,
+          ...(boundary ? { boundary } : {}),
           roads: Array.isArray(parsed.roads) ? parsed.roads : [],
           buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
           facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
@@ -140,10 +145,12 @@ export class RoomDO extends DurableObject {
   }
 
   private writeRoomData(data: RoomData) {
+    const boundary = sanitizeBoundary(data.boundary);
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
       center: data.center,
+      ...(boundary ? { boundary } : {}),
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
@@ -289,6 +296,7 @@ export class RoomDO extends DurableObject {
         roadCount: data.roads.length,
         buildingCount: data.buildings.length,
         center: data.center,
+        ...(data.boundary ? { boundary: data.boundary } : {}),
         updatedAt: data.updatedAt,
       });
     }
@@ -303,15 +311,31 @@ export class RoomDO extends DurableObject {
       }
       const displayName = String(parsed.data.displayName ?? '').trim().slice(0, 48);
       const createdBy = String(parsed.data.createdBy ?? '').trim().slice(0, 32);
+      const centerLat = Math.round(lat * 1000000) / 1000000;
+      const centerLon = Math.round(lon * 1000000) / 1000000;
+      const boundary = sanitizeBoundary(parsed.data.boundary);
+      const balaiBuilding: StoredCustomBuilding = {
+        id: `cb_balai_${Date.now()}_${randomHex(3)}`,
+        label: `Balai RT ${displayName || roomCode}`.slice(0, 48),
+        kind: 'balai_rt',
+        lat: centerLat,
+        lon: centerLon,
+        width: 8.5,
+        depth: 6.5,
+        height: 4.5,
+        rotDeg: 0,
+        createdAt: Date.now(),
+      };
       const fresh: RoomData = {
         displayName: displayName || roomCode,
         ...(createdBy ? { createdBy } : {}),
         center: {
-          lat: Math.round(lat * 1000000) / 1000000,
-          lon: Math.round(lon * 1000000) / 1000000,
+          lat: centerLat,
+          lon: centerLon,
         },
+        ...(boundary ? { boundary } : {}),
         roads: [],
-        buildings: [],
+        buildings: [balaiBuilding],
         facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
         updatedAt: Date.now(),
       };
@@ -326,10 +350,12 @@ export class RoomDO extends DurableObject {
             ...(fresh.createdBy ? { createdBy: fresh.createdBy } : {}),
             onlineCount: 0,
             roadCount: 0,
-            buildingCount: 0,
+            buildingCount: fresh.buildings.length,
             center: fresh.center,
+            ...(fresh.boundary ? { boundary: fresh.boundary } : {}),
             updatedAt: fresh.updatedAt,
           },
+          buildings: fresh.buildings,
         },
         201
       );
@@ -364,9 +390,42 @@ export class RoomDO extends DurableObject {
         displayName:
           data.displayName || (roomCode === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : roomCode),
         center: data.center,
+        ...(data.boundary ? { boundary: data.boundary } : {}),
         roads: data.roads,
         buildings: data.buildings,
         facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+      });
+    }
+
+    if (url.pathname === '/boundary' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const rawBoundary = parsed.data.boundary;
+      let nextBoundary: Array<{ lat: number; lon: number }> | undefined;
+      if (rawBoundary === null || (Array.isArray(rawBoundary) && rawBoundary.length === 0)) {
+        nextBoundary = undefined;
+      } else {
+        const cleaned = sanitizeBoundary(rawBoundary);
+        if (!cleaned) {
+          return jsonError('Garis batas wilayah minimal 3 titik koordinat valid.', 400);
+        }
+        nextBoundary = cleaned;
+      }
+      const data = this.readRoomData();
+      this.writeRoomData({
+        ...data,
+        boundary: nextBoundary,
+        updatedAt: Date.now(),
+      });
+      this.broadcast({
+        type: 'world:boundary',
+        room: roomCode,
+        boundary: nextBoundary ?? null,
+      });
+      return jsonResponse({
+        ok: true,
+        room: roomCode,
+        boundary: nextBoundary ?? null,
       });
     }
 
@@ -432,6 +491,9 @@ export class RoomDO extends DurableObject {
         createdAt: Date.now(),
       };
       const data = this.readRoomData();
+      if (!arePointsInsideBoundary(points, data.boundary)) {
+        return jsonError('Jalur melewati garis batas wilayah! Gambar di dalam batas atau revisi garis di Peta.', 400);
+      }
       const nextRoads = [road, ...data.roads].slice(0, 200);
       this.writeRoomData({ ...data, roads: nextRoads, updatedAt: Date.now() });
       this.broadcast({ type: 'road:created', room: roomCode, road });
@@ -492,6 +554,9 @@ export class RoomDO extends DurableObject {
       };
 
       const data = this.readRoomData();
+      if (!isPointInsideBoundary({ lat: building.lat, lon: building.lon }, data.boundary)) {
+        return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+      }
       const nextBuildings = [building, ...data.buildings].slice(0, 300);
       this.writeRoomData({ ...data, buildings: nextBuildings, updatedAt: Date.now() });
       this.broadcast({ type: 'building:created', room: roomCode, building });
@@ -550,6 +615,9 @@ export class RoomDO extends DurableObject {
         rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
         imageUrl: nextImageUrl,
       };
+      if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
+        return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+      }
       current[idx] = updated;
       this.writeRoomData({ ...data, buildings: current, updatedAt: Date.now() });
       this.broadcast({ type: 'building:updated', room: roomCode, building: updated });
@@ -659,6 +727,7 @@ export class RoomDO extends DurableObject {
             peers,
             chat,
             center: data.center,
+            boundary: data.boundary ?? null,
             roads: data.roads,
             buildings: data.buildings,
             facilityLevels: sanitizeFacilityLevels(data.facilityLevels),

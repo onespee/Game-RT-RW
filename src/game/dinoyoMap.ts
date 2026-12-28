@@ -11,8 +11,10 @@ import {
   MapBuilding,
   MapDataset,
   MapRoad,
+  TerritoryPoint,
   Vec2,
 } from './types';
+import { sanitizeBoundary } from './territory';
 import { DINOYO_REAL_ROADS_SNAPSHOT } from './dinoyoRoadsSnapshot';
 import { DINOYO_REAL_BUILDINGS_SNAPSHOT } from './dinoyoPlacesSnapshot';
 
@@ -1031,6 +1033,7 @@ export async function fetchRooms(): Promise<
     roadCount: number;
     buildingCount: number;
     center: { lat: number; lon: number };
+    boundary?: TerritoryPoint[];
     updatedAt: number;
   }>
 > {
@@ -1046,31 +1049,36 @@ export async function fetchRooms(): Promise<
           roadCount?: unknown;
           buildingCount?: unknown;
           center?: { lat?: unknown; lon?: unknown };
+          boundary?: unknown;
           updatedAt?: unknown;
         }>;
       };
       if (Array.isArray(json.rooms)) {
         return json.rooms
           .filter((r) => typeof r.code === 'string' && r.code.trim().length >= 3)
-          .map((r) => ({
-            code: String(r.code).toUpperCase(),
-            ...(typeof r.displayName === 'string' && r.displayName.trim()
-              ? { displayName: r.displayName.trim() }
-              : {}),
-            ...(typeof r.createdBy === 'string' && r.createdBy.trim()
-              ? { createdBy: r.createdBy.trim() }
-              : {}),
-            onlineCount: Number.isFinite(Number(r.onlineCount)) ? Number(r.onlineCount) : 0,
-            roadCount: Number.isFinite(Number(r.roadCount)) ? Number(r.roadCount) : 0,
-            buildingCount: Number.isFinite(Number(r.buildingCount)) ? Number(r.buildingCount) : 0,
-            center:
-              r.center &&
-              Number.isFinite(Number(r.center.lat)) &&
-              Number.isFinite(Number(r.center.lon))
-                ? { lat: Number(r.center.lat), lon: Number(r.center.lon) }
-                : { ...DINOYO_CENTER_DEFAULT },
-            updatedAt: Number.isFinite(Number(r.updatedAt)) ? Number(r.updatedAt) : Date.now(),
-          }));
+          .map((r) => {
+            const boundary = sanitizeBoundary(r.boundary);
+            return {
+              code: String(r.code).toUpperCase(),
+              ...(typeof r.displayName === 'string' && r.displayName.trim()
+                ? { displayName: r.displayName.trim() }
+                : {}),
+              ...(typeof r.createdBy === 'string' && r.createdBy.trim()
+                ? { createdBy: r.createdBy.trim() }
+                : {}),
+              onlineCount: Number.isFinite(Number(r.onlineCount)) ? Number(r.onlineCount) : 0,
+              roadCount: Number.isFinite(Number(r.roadCount)) ? Number(r.roadCount) : 0,
+              buildingCount: Number.isFinite(Number(r.buildingCount)) ? Number(r.buildingCount) : 0,
+              center:
+                r.center &&
+                Number.isFinite(Number(r.center.lat)) &&
+                Number.isFinite(Number(r.center.lon))
+                  ? { lat: Number(r.center.lat), lon: Number(r.center.lon) }
+                  : { ...DINOYO_CENTER_DEFAULT },
+              ...(boundary ? { boundary } : {}),
+              updatedAt: Number.isFinite(Number(r.updatedAt)) ? Number(r.updatedAt) : Date.now(),
+            };
+          });
       }
     }
   } catch {
@@ -1084,6 +1092,7 @@ export async function createNewRoom(input: {
   lat: number;
   lon: number;
   createdBy: string;
+  boundary?: TerritoryPoint[];
 }): Promise<
   | {
       ok: true;
@@ -1095,8 +1104,10 @@ export async function createNewRoom(input: {
         roadCount: number;
         buildingCount: number;
         center: { lat: number; lon: number };
+        boundary?: TerritoryPoint[];
         updatedAt: number;
       };
+      buildings?: CustomBuilding[];
     }
   | { ok: false; error: string }
 > {
@@ -1117,13 +1128,23 @@ export async function createNewRoom(input: {
         roadCount: number;
         buildingCount: number;
         center: { lat: number; lon: number };
+        boundary?: unknown;
         updatedAt: number;
       };
+      buildings?: CustomBuilding[];
     };
     if (!res.ok || !json.room) {
       return { ok: false, error: json.error || 'Gagal membuat lokasi baru.' };
     }
-    return { ok: true, room: json.room };
+    const boundary = sanitizeBoundary(json.room.boundary);
+    return {
+      ok: true,
+      room: {
+        ...json.room,
+        ...(boundary ? { boundary } : { boundary: undefined }),
+      },
+      buildings: Array.isArray(json.buildings) ? json.buildings : undefined,
+    };
   } catch {
     return { ok: false, error: 'Tidak bisa terhubung ke server.' };
   }
@@ -1348,6 +1369,30 @@ export async function updateRoomCenter(
     });
     if (!res.ok) return { ok: false, error: 'Gagal memindahkan pusat ruang RT.' };
     return { ok: true };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function updateRoomBoundary(
+  boundary: TerritoryPoint[] | null,
+  room?: string
+): Promise<{ ok: true; boundary: TerritoryPoint[] | null } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/rooms/boundary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, boundary }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      boundary?: unknown;
+      error?: string;
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal menyimpan garis batas wilayah.' };
+    }
+    return { ok: true, boundary: sanitizeBoundary(json.boundary) ?? null };
   } catch {
     return { ok: false, error: 'Tidak bisa terhubung ke server.' };
   }

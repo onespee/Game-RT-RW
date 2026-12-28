@@ -12,6 +12,7 @@ import {
   LocateFixed,
   MapPin,
   Move,
+  Pentagon,
   RotateCcw,
   RotateCw,
   Route,
@@ -32,9 +33,19 @@ import {
   MapDataset,
   PJU_POWER_PRESETS,
   PjuPower,
+  TerritoryPoint,
   formatRupiah,
   getPjuPowerFromHeight,
 } from '../game/types';
+import {
+  arePointsInsideBoundary,
+  computeBoundaryAreaM2,
+  createDefaultBoundaryAround,
+  formatAreaLabel,
+  isPointInsideBoundary,
+  MAX_BOUNDARY_POINTS,
+  MIN_BOUNDARY_POINTS,
+} from '../game/territory';
 import { BUILDING_REWARDS, ROAD_KIND_META } from '../game/roles';
 import { uploadBillboardImage } from '../game/dinoyoMap';
 
@@ -47,6 +58,8 @@ interface FullMapModalProps {
   loadingOsm: boolean;
   onSelectBuilding: (building: MapBuilding) => void;
   onChangeCenter: (lat: number, lon: number) => void;
+  boundary?: TerritoryPoint[];
+  onUpdateBoundary?: (boundary: TerritoryPoint[] | null) => Promise<string | null>;
   onCreateCustomRoad: (input: {
     name: string;
     kind?: CustomRoadKind;
@@ -96,7 +109,7 @@ interface FullMapModalProps {
   onClose: () => void;
 }
 
-type BuilderMode = 'none' | 'pick_center' | 'draw_road' | 'place_building';
+type BuilderMode = 'none' | 'pick_center' | 'draw_road' | 'place_building' | 'edit_boundary';
 
 const KIND_COLOR: Record<string, string> = {
   poskamling: '#84cc16',
@@ -367,6 +380,8 @@ export function FullMapModal({
   loadingOsm,
   onSelectBuilding,
   onChangeCenter,
+  boundary,
+  onUpdateBoundary,
   onCreateCustomRoad,
   onDeleteCustomRoad,
   onCreateCustomBuilding,
@@ -393,6 +408,7 @@ export function FullMapModal({
   const leafletRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+  const boundaryGroupRef = useRef<L.LayerGroup | null>(null);
   const draftLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const draftPolyRef = useRef<L.Polygon | null>(null);
   const draftGuideLineRef = useRef<L.Polyline | null>(null);
@@ -419,6 +435,7 @@ export function FullMapModal({
 
   // Road / Trotoar / Sungai drawing state
   const [draftPoints, setDraftPoints] = useState<Array<{ lat: number; lon: number }>>([]);
+  const [draftBoundary, setDraftBoundary] = useState<TerritoryPoint[]>([]);
   const [draftRoadKind, setDraftRoadKind] = useState<CustomRoadKind>('gang_sedang');
   const [draftRoadName, setDraftRoadName] = useState('');
   const [draftRoadWidth, setDraftRoadWidth] = useState(5.2);
@@ -457,6 +474,8 @@ export function FullMapModal({
 
   const modeRef = useRef<BuilderMode>(mode);
   modeRef.current = mode;
+  const boundaryRef = useRef<TerritoryPoint[] | undefined>(boundary);
+  boundaryRef.current = boundary;
   const onSelectRef = useRef(onSelectBuilding);
   onSelectRef.current = onSelectBuilding;
   const onChangeCenterRef = useRef(onChangeCenter);
@@ -491,6 +510,28 @@ export function FullMapModal({
     if (modeRef.current === 'pick_center') {
       setMode('none');
       onChangeCenterRef.current(lat, lon);
+      return;
+    }
+    if (modeRef.current === 'edit_boundary') {
+      setDraftBoundary((prev) => {
+        if (prev.length >= MAX_BOUNDARY_POINTS) {
+          setFormError(`Maksimal ${MAX_BOUNDARY_POINTS} titik sudut batas.`);
+          return prev;
+        }
+        return [...prev, { lat, lon }];
+      });
+      return;
+    }
+    const activeBounds = boundaryRef.current;
+    if (
+      (modeRef.current === 'draw_road' || modeRef.current === 'place_building') &&
+      activeBounds &&
+      activeBounds.length >= MIN_BOUNDARY_POINTS &&
+      !isPointInsideBoundary({ lat, lon }, activeBounds)
+    ) {
+      setFormError(
+        'Di luar garis batas wilayah! Pilih titik di dalam garis atau revisi lewat tombol Batas.'
+      );
       return;
     }
     if (modeRef.current === 'draw_road') {
@@ -554,6 +595,9 @@ export function FullMapModal({
     const group = L.layerGroup().addTo(lmap);
     overlayGroupRef.current = group;
 
+    const bGroup = L.layerGroup().addTo(lmap);
+    boundaryGroupRef.current = bGroup;
+
     const draftGroup = L.layerGroup().addTo(lmap);
     draftLayerGroupRef.current = draftGroup;
 
@@ -576,6 +620,7 @@ export function FullMapModal({
       leafletRef.current = null;
       tileLayerRef.current = null;
       overlayGroupRef.current = null;
+      boundaryGroupRef.current = null;
       draftLayerGroupRef.current = null;
       draftPolyRef.current = null;
       draftGuideLineRef.current = null;
@@ -765,6 +810,77 @@ export function FullMapModal({
     }
   }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding?.editingId, beaconTarget, playerX, playerZ]);
 
+  // Dedicated territory boundary polygon & live draggable editor layer
+  useEffect(() => {
+    const bGroup = boundaryGroupRef.current;
+    if (!bGroup) return;
+    bGroup.clearLayers();
+
+    if (mode === 'edit_boundary') {
+      if (draftBoundary.length >= 3) {
+        L.polygon(
+          draftBoundary.map((p) => [p.lat, p.lon] as [number, number]),
+          {
+            color: '#f2b705',
+            weight: 3,
+            dashArray: '8 5',
+            fillColor: '#f2b705',
+            fillOpacity: 0.14,
+            interactive: false,
+          }
+        ).addTo(bGroup);
+      } else if (draftBoundary.length === 2) {
+        L.polyline(
+          draftBoundary.map((p) => [p.lat, p.lon] as [number, number]),
+          { color: '#f2b705', weight: 3, dashArray: '6 5', interactive: false }
+        ).addTo(bGroup);
+      }
+
+      draftBoundary.forEach((pt, idx) => {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:22px;height:22px;border-radius:9999px;background:#12161c;border:2.5px solid #f2b705;color:#fcd34d;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.65);cursor:grab;">${idx + 1}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        });
+        const m = L.marker([pt.lat, pt.lon], {
+          icon,
+          draggable: true,
+          zIndexOffset: 1150,
+        }).addTo(bGroup);
+        m.on('dragstart', () => {
+          isDraggingDraftRef.current = true;
+        });
+        m.on('dragend', () => {
+          isDraggingDraftRef.current = false;
+          const ll = m.getLatLng();
+          const lat = Math.round(ll.lat * 1000000) / 1000000;
+          const lon = Math.round(ll.lng * 1000000) / 1000000;
+          setDraftBoundary((prev) => prev.map((item, i) => (i === idx ? { lat, lon } : item)));
+          setFormError(null);
+        });
+        m.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+        });
+      });
+      return;
+    }
+
+    if (boundary && boundary.length >= MIN_BOUNDARY_POINTS) {
+      L.polygon(
+        boundary.map((p) => [p.lat, p.lon] as [number, number]),
+        {
+          color: '#f2b705',
+          weight: 2.5,
+          dashArray: '8 6',
+          fillColor: '#f2b705',
+          fillOpacity: 0.06,
+          interactive: false,
+        }
+      ).addTo(bGroup);
+    }
+  }, [boundary, mode, draftBoundary]);
+
   // Dedicated interactive draft building layer with live draggable Move & Rotate handles
   useEffect(() => {
     const draftGroup = draftLayerGroupRef.current;
@@ -869,6 +985,26 @@ export function FullMapModal({
         const ll = moveMarker.getLatLng();
         const nextLat = Math.round(ll.lat * 1000000) / 1000000;
         const nextLon = Math.round(ll.lng * 1000000) / 1000000;
+        const activeBounds = boundaryRef.current;
+        if (
+          activeBounds &&
+          activeBounds.length >= MIN_BOUNDARY_POINTS &&
+          !isPointInsideBoundary({ lat: nextLat, lon: nextLon }, activeBounds)
+        ) {
+          setFormError(
+            'Bangunan tidak boleh keluar dari garis batas wilayah! Geser kembali ke dalam.'
+          );
+          const prev = draftBuildingRef.current;
+          if (prev) {
+            moveMarker.setLatLng([prev.lat, prev.lon]);
+            updateVisuals(prev);
+            draftRotateMarkerRef.current?.setLatLng(
+              getFrontHandleLatLng(prev.lat, prev.lon, prev.depth, prev.rotDeg)
+            );
+          }
+          return;
+        }
+        setFormError(null);
         setDraftBuilding((prev) => (prev ? { ...prev, lat: nextLat, lon: nextLon } : null));
       });
       moveMarker.on('click', (ev) => {
@@ -999,7 +1135,13 @@ export function FullMapModal({
 
   const toggleMode = (target: BuilderMode) => {
     clearDrafts();
-    setMode((prev) => (prev === target ? 'none' : target));
+    setMode((prev) => {
+      const next = prev === target ? 'none' : target;
+      if (next === 'edit_boundary') {
+        setDraftBoundary(boundary ? boundary.map((p) => ({ ...p })) : []);
+      }
+      return next;
+    });
   };
 
   const handleRecenter = () => {
@@ -1023,6 +1165,10 @@ export function FullMapModal({
       setFormError('Ketuk minimal 2 titik di peta untuk membentuk garis.');
       return;
     }
+    if (boundary && boundary.length >= MIN_BOUNDARY_POINTS && !arePointsInsideBoundary(draftPoints, boundary)) {
+      setFormError('Semua titik jalur harus berada di dalam garis batas wilayah.');
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -1043,9 +1189,40 @@ export function FullMapModal({
     }
   };
 
+  const handleSaveBoundary = async (nextBoundary: TerritoryPoint[] | null) => {
+    if (!onUpdateBoundary) return;
+    if (nextBoundary && nextBoundary.length < MIN_BOUNDARY_POINTS) {
+      setFormError(`Garis batas butuh minimal ${MIN_BOUNDARY_POINTS} titik sudut.`);
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      const err = await onUpdateBoundary(nextBoundary);
+      if (err) {
+        setFormError(err);
+        return;
+      }
+      clearDrafts();
+      setMode('none');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveDraftBuilding = async () => {
     if (!draftBuilding) {
       setFormError('Ketuk lokasi bangunan di peta terlebih dahulu.');
+      return;
+    }
+    if (
+      boundary &&
+      boundary.length >= MIN_BOUNDARY_POINTS &&
+      !isPointInsideBoundary({ lat: draftBuilding.lat, lon: draftBuilding.lon }, boundary)
+    ) {
+      setFormError(
+        'Bangunan tidak boleh di luar garis batas wilayah! Geser ke dalam atau revisi Batas.'
+      );
       return;
     }
     setSaving(true);
@@ -1206,6 +1383,20 @@ export function FullMapModal({
               <MapPin className="h-3.5 w-3.5" />
               {mode === 'pick_center' ? 'Batal' : 'Titik RT'}
             </button>
+            {onUpdateBoundary && (
+              <button
+                type="button"
+                onClick={() => toggleMode('edit_boundary')}
+                className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 ${
+                  mode === 'edit_boundary'
+                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                    : 'border-white/20 bg-[#151b23]/92 text-[#fde68a]'
+                }`}
+              >
+                <Pentagon className="h-3.5 w-3.5" />
+                {mode === 'edit_boundary' ? 'Batal' : 'Batas'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => toggleMode('draw_road')}
@@ -1235,7 +1426,63 @@ export function FullMapModal({
 
         {/* Bottom Contextual Builder Panel */}
         <div className="thin-scroll max-h-[48%] space-y-2 overflow-y-auto border-t border-white/10 p-3 text-xs">
-          {mode === 'draw_road' ? (
+          {mode === 'edit_boundary' ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-[#fcd34d]">
+                  Revisi Garis Batas ({draftBoundary.length} titik)
+                </span>
+                {draftBoundary.length >= MIN_BOUNDARY_POINTS && (
+                  <span className="font-mono text-[10px] text-[#bbf7d0]">
+                    Luas ± {formatAreaLabel(computeBoundaryAreaM2(draftBoundary))}
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] text-white/65">
+                Ketuk peta untuk menambah titik sudut, atau geser bulatan angka kuning untuk
+                mengubah bentuk garis wilayah.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={draftBoundary.length === 0 || saving}
+                  onClick={() => setDraftBoundary((prev) => prev.slice(0, -1))}
+                  className="flex h-8 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-[10px] font-bold text-white/85 disabled:opacity-40"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    setDraftBoundary(createDefaultBoundaryAround(map.center.lat, map.center.lon, 75))
+                  }
+                  className="flex h-8 items-center gap-1 rounded-xl border border-[#f2b705]/40 bg-[#f2b705]/10 px-2.5 text-[10px] font-bold text-[#fcd34d] disabled:opacity-40"
+                >
+                  <span>Otomatis</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || (!boundary?.length && draftBoundary.length === 0)}
+                  onClick={() => void handleSaveBoundary(null)}
+                  className="flex h-8 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-950/45 px-2.5 text-[10px] font-bold text-rose-200 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus Batas</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || draftBoundary.length < MIN_BOUNDARY_POINTS}
+                  onClick={() => void handleSaveBoundary(draftBoundary)}
+                  className="ml-auto h-8 rounded-xl bg-[#f2b705] px-3 text-[11px] font-extrabold text-[#12161c] disabled:opacity-40"
+                >
+                  {saving ? '...' : 'Simpan Batas'}
+                </button>
+              </div>
+              {formError && <p className="text-[11px] font-semibold text-[#fca5a5]">{formError}</p>}
+            </div>
+          ) : mode === 'draw_road' ? (
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-1">
                 {ROAD_KIND_ORDER.map((rk) => {
@@ -1631,12 +1878,23 @@ export function FullMapModal({
                                 if (!prev) return null;
                                 const latScale = 111320;
                                 const lonScale = 111320 * Math.cos((prev.lat * Math.PI) / 180);
+                                const nextLat =
+                                  Math.round((prev.lat - south / latScale) * 1000000) / 1000000;
+                                const nextLon =
+                                  Math.round((prev.lon + east / lonScale) * 1000000) / 1000000;
+                                if (
+                                  boundary &&
+                                  boundary.length >= MIN_BOUNDARY_POINTS &&
+                                  !isPointInsideBoundary({ lat: nextLat, lon: nextLon }, boundary)
+                                ) {
+                                  setFormError('Bangunan tidak boleh keluar dari garis batas!');
+                                  return prev;
+                                }
+                                setFormError(null);
                                 return {
                                   ...prev,
-                                  lat:
-                                    Math.round((prev.lat - south / latScale) * 1000000) / 1000000,
-                                  lon:
-                                    Math.round((prev.lon + east / lonScale) * 1000000) / 1000000,
+                                  lat: nextLat,
+                                  lon: nextLon,
                                 };
                               })
                             }

@@ -199,6 +199,7 @@ export default {
               roadCount: number;
               buildingCount: number;
               center: { lat: number; lon: number };
+              boundary?: Array<{ lat: number; lon: number }>;
               updatedAt: number;
             };
           } catch {
@@ -240,19 +241,32 @@ export default {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Room-Code': roomCode },
-          body: JSON.stringify({ displayName: name, createdBy, lat, lon }),
+          body: JSON.stringify({
+            displayName: name,
+            createdBy,
+            lat,
+            lon,
+            ...(parsed.data.boundary !== undefined ? { boundary: parsed.data.boundary } : {}),
+          }),
         }
       );
       if (!initRes.ok) {
         return initRes;
       }
-      const initJson = (await initRes.json()) as { ok?: boolean; room?: unknown };
+      const initJson = (await initRes.json()) as {
+        ok?: boolean;
+        room?: unknown;
+        buildings?: unknown;
+      };
       await getGlobalStub(env).fetch('https://global/rooms/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: roomCode }),
       });
-      return jsonResponse({ ok: true, room: initJson.room }, 201);
+      return jsonResponse(
+        { ok: true, room: initJson.room, buildings: initJson.buildings ?? [] },
+        201
+      );
     }
 
     if (
@@ -356,6 +370,15 @@ export default {
       );
       registerRoomAsync(env, ctx, roomCode);
       return forwardToRoom(env, roomCode, '/center', request, forwardBody);
+    }
+
+    if (pathname === '/api/rooms/boundary' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/boundary', request, forwardBody);
     }
 
     if (pathname === '/api/osm/custom-roads' && request.method === 'GET') {
