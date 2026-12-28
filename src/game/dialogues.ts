@@ -21,6 +21,8 @@ import {
   buildPakHasanArcs,
   buildPakJaiArcs,
   buildPakRtBanterNodes,
+  formatPlayerAddress,
+  getGreeting,
   pickNextArc,
 } from './malanganDialogues';
 
@@ -234,7 +236,9 @@ function getNextBuildSuggestion(w: WorldFacilities): string {
 
 export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): DialogueSession {
   const npc = NPC_MAP[npcId];
-  const pName = ctx.playerName.trim() || 'Warga';
+  const rawName = ctx.playerName.trim();
+  const pAddr = formatPlayerAddress(ctx.role, rawName);
+  const sapaan = getGreeting(ctx.role);
   const tier = getJulidTier(ctx.ghibah);
   const w = ctx.world ?? EMPTY_WORLD;
   const isEmpty = w.roadCount === 0 && w.buildingCount === 0;
@@ -263,12 +267,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
 
     const opening =
       tier === 'julid'
-        ? `Assalamualaikum ${pName}! Kebetulan ketemu — grup WA kita lagi agak panas gosipnya nih. Yuk kita rapikan kampung biar warga kembali guyub!`
+        ? `Assalamualaikum ${pAddr}! Kebetulan ketemu — grup WA kita lagi agak panas gosipnya nih. Yuk kita rapikan kampung biar warga kembali guyub!`
         : isEmpty
-          ? `Assalamualaikum ${pName}! Selamat datang di Dinoyo RT 1 / RW 5. Saya Pak RT — semua tugas pembangunan & ronda saya atur dari sini. Kita mulai dari mana dulu?`
-          : `Assalamualaikum ${pName}! Gimana perkembangan kampung kita hari ini? Butuh tugas pembangunan baru atau cek jadwal ronda?`;
+          ? `Assalamualaikum ${pAddr}! Selamat datang di Dinoyo RT 1 / RW 5. Saya Pak RT — semua tugas pembangunan & ronda saya atur dari sini. Kita mulai dari mana dulu?`
+          : `Assalamualaikum ${pAddr}! Gimana perkembangan kampung kita hari ini? Butuh tugas pembangunan baru atau cek jadwal ronda?`;
 
-    const rtArcs = buildPakRtBanterNodes({ playerName: pName, role: ctx.role, world: w });
+    const rtArcs = buildPakRtBanterNodes({ playerName: rawName, role: ctx.role, world: w });
     const pickedRtArc = rtArcs[0];
     const rtRootChoices: DialogueChoice[] = [
           {
@@ -276,7 +280,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
             tone: 'Canda',
             label: 'Curhat santai & obrolan kocak Pak RT',
             playerLine: 'Pak RT lagi santai gak? Mau denger cerita lucu grup WA nih!',
-            responseLine: 'Wah pas banget! Duduk sik ker, tak ceritain.',
+            responseLine: `Wah pas banget! Duduk sik ${sapaan}, tak ceritain.`,
             npcMoodAfter: 'senang',
             delta: { guyub: 4, ghibah: -3 },
             nextNodeId: pickedRtArc.startNodeId,
@@ -356,7 +360,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       },
       hub: {
         id: 'hub',
-        npcLine: 'Oyi ker! Masih ada urusan atau mau lanjut ngobrol sama Pak RT?',
+        npcLine: `Oyi ${sapaan}! Masih ada urusan atau mau lanjut ngobrol sama Pak RT?`,
         choices: rtRootChoices,
       },
       bangun_branch: {
@@ -455,21 +459,21 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
   if (npcId === 'mba_sri') {
     const opening = isEmpty
       ? tier === 'julid'
-        ? `Waduh ${pName}, gosipnya lahan kita masih kosong melompong nih. Saya sampai jualan kopi pakai termos doang di tengah lapangan!`
+        ? `Waduh ${pAddr}, gosipnya lahan kita masih kosong melompong nih. Saya sampai jualan kopi pakai termos doang di tengah lapangan!`
         : tier === 'nyinyir'
-          ? `Eh ${pName}, kopinya masih di termos ya soalnya warungnya belum dibangun-bangun nih hehe.`
-          : `Halo ${pName}! Lahan RT kita masih kosong nih, sementara saya bawa termos kopi dulu. Yuk bangun warung bareng!`
+          ? `Eh ${pAddr}, kopinya masih di termos ya soalnya warungnya belum dibangun-bangun nih hehe.`
+          : `Halo ${pAddr}! Lahan RT kita masih kosong nih, sementara saya bawa termos kopi dulu. Yuk bangun warung bareng!`
       : !w.hasWarung
         ? tier === 'julid'
-          ? `Itu lho ${pName}, di grup WA katanya mau bangun warung buat LPG sama kecap, tapi sampai sekarang belum berdiri juga!`
-          : `Belum ada warung nih ${pName}, makanya stok gas LPG & kecap manis belum bisa saya pajang. Dibangun dulu yuk!`
+          ? `Itu lho ${pAddr}, di grup WA katanya mau bangun warung buat LPG sama kecap, tapi sampai sekarang belum berdiri juga!`
+          : `Belum ada warung nih ${pAddr}, makanya stok gas LPG & kecap manis belum bisa saya pajang. Dibangun dulu yuk!`
         : tier === 'julid'
-          ? `Sini ${pName}, duduk bentar. Tadi nama kamu rame banget lho disebut di warung gara-gara gosip grup WA!`
+          ? `Sini ${pAddr}, duduk bentar. Tadi nama kamu rame banget lho disebut di warung gara-gara gosip grup WA!`
           : tier === 'nyinyir'
-            ? `Monggo ${pName}! Tumben mampir, tadi Bu Loloh sempat nyebut-nyebut nama kamu lho.`
+            ? `Monggo ${pAddr}! Tumben mampir, tadi Bu Loloh sempat nyebut-nyebut nama kamu lho.`
             : ctx.phase === 'malam'
-              ? `Malem-malem masih muter gang aja ${pName}? Kopi item sama gorengan hangat masih ada nih!`
-              : `Monggo ${pName}! Mau ngopi, beli gorengan, atau denger kabar terbaru sekitar gang kita?`;
+              ? `Malem-malem masih muter gang aja ${pAddr}? Kopi item sama gorengan hangat masih ada nih!`
+              : `Monggo ${pAddr}! Mau ngopi, beli gorengan, atau denger kabar terbaru sekitar gang kita?`;
 
     const rootChoices: DialogueChoice[] = w.hasWarung
       ? [
@@ -534,14 +538,14 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
           },
         ];
 
-    const sriArcs = buildMbaSriBanterNodes({ playerName: pName, role: ctx.role, world: w });
+    const sriArcs = buildMbaSriBanterNodes({ playerName: rawName, role: ctx.role, world: w });
     const pickedSriArc = pickNextArc('mba_sri', sriArcs);
     rootChoices.push({
       id: 'sri_ngobrol_lucu',
       tone: 'Canda',
       label: `Ngobrol kocak: ${pickedSriArc.title}`,
-      playerLine: 'Sambil nunggu, cerita lucu warung dong Mba Sri!',
-      responseLine: 'Siap ker! Duduk sik, tak ceritain sing paling kocak!',
+      playerLine: 'Sambil nunggu, cerita lucu warung dong Mbak Sri!',
+      responseLine: `Siap ${sapaan}! Duduk sik, tak ceritain sing paling kocak!`,
       npcMoodAfter: 'senang',
       delta: { guyub: 4, ghibah: -3 },
       nextNodeId: pickedSriArc.startNodeId,
@@ -556,15 +560,15 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       },
       hub: {
         id: 'hub',
-        npcLine: 'Oyi ker! Masih betah nang warung? Mau pesen atau denger cerita liyane?',
+        npcLine: `Oyi ${sapaan}! Masih betah nang warung? Mau pesen atau denger cerita liyane?`,
         choices: [
           ...rootChoices.filter((c) => c.id !== 'sri_ngobrol_lucu'),
           ...sriArcs.map((arc) => ({
             id: `sri_arc_${arc.id}`,
             tone: 'Canda' as const,
             label: arc.title,
-            playerLine: `Ceritain "${arc.title}" dong Mba!`,
-            responseLine: 'Wkwk oyi ker, siap tak ceritain!',
+            playerLine: `Ceritain "${arc.title}" dong Mbak!`,
+            responseLine: `Wkwk oyi ${sapaan}, siap tak ceritain!`,
             npcMoodAfter: 'senang' as const,
             delta: { guyub: 2 },
             nextNodeId: arc.startNodeId,
@@ -731,21 +735,21 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     const opening =
       tier === 'julid'
         ? isEmpty
-          ? `Astaga ${pName}! Di grup WA katanya kamu semangat banget mau bangun kampung, kok lahannya masih rumput doang gini?`
-          : `Wah ini nih artis grup WA RT 01! ${pName}, udah siap denger komentar ibu-ibu soal gerak-gerik kamu hari ini?`
+          ? `Astaga ${pAddr}! Di grup WA katanya kamu semangat banget mau bangun kampung, kok lahannya masih rumput doang gini?`
+          : `Wah ini nih artis grup WA RT 01! ${pAddr}, udah siap denger komentar ibu-ibu soal gerak-gerik kamu hari ini?`
         : tier === 'nyinyir'
           ? isEmpty
-            ? `Eh ${pName}, ini gangnya masih rencana doang ya? Ibu sampai bingung mau nyapu sebelah mana.`
+            ? `Eh ${pAddr}, ini gangnya masih rencana doang ya? Ibu sampai bingung mau nyapu sebelah mana.`
             : ctx.role === 'mbak'
-              ? `Lho ${pName}, lewat terus nih! Paketnya udah nyampai? Ngomong-ngomong kapan nyusul nikah?`
-              : `Lho ${pName}, tumben kelihatan santai! Tadi ibu-ibu sempat bahas kamu lho di teras.`
+              ? `Lho ${pAddr}, lewat terus nih! Paketnya udah nyampai? Ngomong-ngomong kapan nyusul nikah?`
+              : `Lho ${pAddr}, tumben kelihatan santai! Tadi ibu-ibu sempat bahas kamu lho di teras.`
           : isEmpty
-            ? `Assalamualaikum ${pName}! Wah seru ya kita mulai dari nol. Nanti jangan lupa sisain lahan buat teras ibu ya!`
+            ? `Assalamualaikum ${pAddr}! Wah seru ya kita mulai dari nol. Nanti jangan lupa sisain lahan buat teras ibu ya!`
             : ctx.role === 'mahasiswa'
-              ? `Eh anak kost ${pName}, jangan lupa senyum & lapor Pak RT biar makin akrab ya!`
+              ? `Eh anak kost ${pAddr}, jangan lupa senyum & lapor Pak RT biar makin akrab ya!`
               : ctx.role === 'pak_rt'
-                ? `Assalamualaikum Pak RT ${pName}! Senang lihat kampung kita pelan-pelan tertata rapi.`
-                : `Assalamualaikum ${pName}! Adem banget hari ini lihat warga kompak bangun Dinoyo.`;
+                ? `Assalamualaikum ${pAddr}! Senang lihat kampung kita pelan-pelan tertata rapi.`
+                : `Assalamualaikum ${pAddr}! Adem banget hari ini lihat warga kompak bangun Dinoyo.`;
 
     const rootChoices: DialogueChoice[] = [
       {
@@ -793,7 +797,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const lolohArcs = buildBuLolohArcs({ playerName: pName, role: ctx.role, world: w });
+    const lolohArcs = buildBuLolohArcs({ playerName: rawName, role: ctx.role, world: w });
     const pickedLoloh = pickNextArc('bu_loloh', lolohArcs);
     const lolohExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -802,7 +806,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         tone: 'Canda',
         label: `Cerita kocak: ${pickedLoloh.title}`,
         playerLine: `Ada cerita seru soal "${pickedLoloh.title}" ya Bu?`,
-        responseLine: 'Wah kupingmu tajem pol ker! Sini tak ceritain dari awal!',
+        responseLine: `Wah kupingmu tajem pol ${sapaan}! Sini tak ceritain dari awal!`,
         npcMoodAfter: 'senang',
         delta: { guyub: 4, ghibah: -3 },
         nextNodeId: pickedLoloh.startNodeId,
@@ -814,7 +818,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         tone: 'Canda' as const,
         label: arc.title,
         playerLine: `Bu, ceritain "${arc.title}" dong!`,
-        responseLine: 'Oyi ker! Siapkan gorengan, iki ceritane!',
+        responseLine: `Oyi ${sapaan}! Siapkan gorengan, iki ceritane!`,
         npcMoodAfter: 'senang' as const,
         delta: { guyub: 2 },
         nextNodeId: arc.startNodeId,
@@ -830,7 +834,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       },
       hub: {
         id: 'hub',
-        npcLine: 'Mau lanjut ngobrol cerita teras sing mana maneh ker?',
+        npcLine: `Mau lanjut ngobrol cerita teras sing mana maneh ${sapaan}?`,
         choices: lolohHubChoices,
       },
       rumor_branch: {
@@ -930,18 +934,18 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
   if (julidId === 'bu_nora') {
     const opening =
       tier === 'julid'
-        ? `Eh ${pName}, denger-denger di grup sebelah lagi heboh banget soal kamu. Kok tampilannya kurang estetik sih dibanding ponakan saya?`
+        ? `Eh ${pAddr}, denger-denger di grup sebelah lagi heboh banget soal kamu. Kok tampilannya kurang estetik sih dibanding ponakan saya?`
         : tier === 'nyinyir'
           ? isEmpty
-            ? `Halo ${pName}, kapan nih lahan ini jadi estetik? Ponakan saya nanya kok belum ada kafe atau minimarket.`
+            ? `Halo ${pAddr}, kapan nih lahan ini jadi estetik? Ponakan saya nanya kok belum ada kafe atau minimarket.`
             : ctx.role === 'kurir'
-              ? 'Mas Kurir, paket tetangga sebelah kok datang terus ya? Isinya mahal-mahal nggak tuh?'
-              : `Mbak/Mas ${pName}, lumayan rapi sih... tapi ponakan saya kemarin baru beli mobil baru lho.`
+              ? 'Sam Kurir, paket tetangga sebelah kok datang terus ya? Isinya mahal-mahal nggak tuh?'
+              : `${pAddr}, lumayan rapi sih... tapi ponakan saya kemarin baru beli mobil baru lho.`
           : w.hasBillboard
-            ? `Halo ${pName}! Keren banget itu billboard di pinggir jalan, berasa tinggal di kota besar!`
+            ? `Halo ${pAddr}! Keren banget itu billboard di pinggir jalan, berasa tinggal di kota besar!`
             : w.hasMinimarket
-              ? `Halo ${pName}! Seneng banget ada Indomaret di kampung, jadi rapi & estetik!`
-              : `Halo ${pName}! Yuk pelan-pelan kita bikin Dinoyo RT 1 nggak kalah rapi sama perumahan estetik sebelah.`;
+              ? `Halo ${pAddr}! Seneng banget ada Indomaret di kampung, jadi rapi & estetik!`
+              : `Halo ${pAddr}! Yuk pelan-pelan kita bikin Dinoyo RT 1 nggak kalah rapi sama perumahan estetik sebelah.`;
 
     const rootChoices: DialogueChoice[] = [
       {
@@ -985,7 +989,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const noraArcs = buildBuNoraArcs({ playerName: pName, role: ctx.role, world: w });
+    const noraArcs = buildBuNoraArcs({ playerName: rawName, role: ctx.role, world: w });
     const pickedNora = pickNextArc('bu_nora', noraArcs);
     const noraExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -994,7 +998,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         tone: 'Canda',
         label: `Obrolan kocak: ${pickedNora.title}`,
         playerLine: `Ceritain "${pickedNora.title}" dong Bu Nora!`,
-        responseLine: 'Oyi ker, duduk manis dulu biar estetik!',
+        responseLine: `Oyi ${sapaan}, duduk manis dulu biar estetik!`,
         npcMoodAfter: 'senang',
         delta: { guyub: 4, ghibah: -3 },
         nextNodeId: pickedNora.startNodeId,
@@ -1006,7 +1010,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         tone: 'Canda' as const,
         label: arc.title,
         playerLine: `Bu Nora, lanjut cerita "${arc.title}" yuk!`,
-        responseLine: 'Siap ker, iki episode terbarune!',
+        responseLine: `Siap ${sapaan}, iki episode terbarune!`,
         npcMoodAfter: 'senang' as const,
         delta: { guyub: 2 },
         nextNodeId: arc.startNodeId,
@@ -1063,15 +1067,15 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     const opening =
       !w.hasPoskamling
         ? tier === 'julid'
-          ? `Hadeh ${pName}, warga pada rame di grup WA bahas ronda, tapi Poskamlingnya aja belum ada! Bapak mau nyantolin kentongan di pohon pisang?`
-          : `Wah ${pName}, kita butuh Poskamling nih! Tanpa pos, ronda malam nggak punya tempat kumpul & kopi.`
+          ? `Hadeh ${pAddr}, warga pada rame di grup WA bahas ronda, tapi Poskamlingnya aja belum ada! Bapak mau nyantolin kentongan di pohon pisang?`
+          : `Wah ${pAddr}, kita butuh Poskamling nih! Tanpa pos, ronda malam nggak punya tempat kumpul & kopi.`
         : tier === 'julid'
-          ? `Akhirnya muncul juga ${pName}! Katanya di grup WA kamu cuma absen doang ya pas jadwal ronda?`
+          ? `Akhirnya muncul juga ${pAddr}! Katanya di grup WA kamu cuma absen doang ya pas jadwal ronda?`
           : tier === 'nyinyir'
-            ? `Eh ${pName}, muka masih seger nih. Jangan sampai pas malam ronda malah ngilang duluan ya.`
+            ? `Eh ${pAddr}, muka masih seger nih. Jangan sampai pas malam ronda malah ngilang duluan ya.`
             : ctx.phase === 'malam'
-              ? `Mantap ${pName}, semangat ronda malam! Dulu zaman bapak ronda cuma pakai senter sama kopi item.`
-              : `Mantap ${pName}, udah lihat poskamling gang kita? Guyub warga itu kunci keamanan kampung!`;
+              ? `Mantap ${pAddr}, semangat ronda malam! Dulu zaman bapak ronda cuma pakai senter sama kopi item.`
+              : `Mantap ${pAddr}, udah lihat poskamling gang kita? Guyub warga itu kunci keamanan kampung!`;
 
     const rootChoices: DialogueChoice[] = [
       {
@@ -1107,7 +1111,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const jaiArcs = buildPakJaiArcs({ playerName: pName, role: ctx.role, world: w });
+    const jaiArcs = buildPakJaiArcs({ playerName: rawName, role: ctx.role, world: w });
     const pickedJai = pickNextArc('pak_jai', jaiArcs);
     const jaiExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -1115,8 +1119,8 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         id: `jai_arc_${pickedJai.id}`,
         tone: 'Canda',
         label: `Kisah ronda: ${pickedJai.title}`,
-        playerLine: `Pak Ja'i, ceritain "${pickedJai.title}" dong!`,
-        responseLine: 'Oyi sam! Sruput kopi dulu, iki cerita legendaris!',
+        playerLine: `Bes, ceritain "${pickedJai.title}" dong!`,
+        responseLine: `Oyi ${sapaan}! Sruput kopi dulu, iki cerita legendaris!`,
         npcMoodAfter: 'senang',
         delta: { guyub: 4, ghibah: -3 },
         nextNodeId: pickedJai.startNodeId,
@@ -1127,8 +1131,8 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         id: `jai_hub_${arc.id}`,
         tone: 'Canda' as const,
         label: arc.title,
-        playerLine: `Ceritain "${arc.title}" dong Pak!`,
-        responseLine: 'Siap sam! Dengerke baik-baik!',
+        playerLine: `Ceritain "${arc.title}" dong Bes!`,
+        responseLine: `Siap ${sapaan}! Dengerke baik-baik!`,
         npcMoodAfter: 'senang' as const,
         delta: { guyub: 2 },
         nextNodeId: arc.startNodeId,
@@ -1144,7 +1148,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       },
       hub: {
         id: 'hub',
-        npcLine: 'Masih betah nongkrong sam? Pilih cerita poskamling liyane!',
+        npcLine: `Masih betah nongkrong ${sapaan}? Pilih cerita poskamling liyane!`,
         choices: jaiHubChoices,
       },
       ronda_branch: {
@@ -1186,7 +1190,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
   // pak_hasan
   const opening =
     tier === 'julid'
-      ? `Secara statistik, tingkat ghibah grup WA kita sudah kritis lho ${pName}! Dan nama kamu muncul di urutan tiga besar.`
+      ? `Secara statistik, tingkat ghibah grup WA kita sudah kritis lho ${pAddr}! Dan nama kamu muncul di urutan tiga besar.`
       : isEmpty
         ? `Nah kebetulan ketemu! Menurut analisa teknis saya, lahan kosong ini paling ideal dimulai dari Gang Masjid atau Gang 18 dulu.`
         : `Nah kebetulan lewat! Menurut analisa tata ruang saya, kondisi RT 1 sekarang sudah bagus — tinggal sedikit sentuhan lagi.`;
@@ -1225,7 +1229,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
   ];
   if (counterChoice) rootChoices.unshift(counterChoice);
 
-  const hasanArcs = buildPakHasanArcs({ playerName: pName, role: ctx.role, world: w });
+  const hasanArcs = buildPakHasanArcs({ playerName: rawName, role: ctx.role, world: w });
   const pickedHasan = pickNextArc('pak_hasan', hasanArcs);
   const hasanExtraChoices: DialogueChoice[] = [
     ...rootChoices,
@@ -1233,7 +1237,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       id: `hasan_arc_${pickedHasan.id}`,
       tone: 'Canda',
       label: `Teori kocak: ${pickedHasan.title}`,
-      playerLine: `Pak Hasan, bahas "${pickedHasan.title}" dong!`,
+      playerLine: `Bes, bahas "${pickedHasan.title}" dong!`,
       responseLine: 'Ah, pertanyaan cerdas! Mari kita bedah secara ilmiah ala Dinoyo!',
       npcMoodAfter: 'senang',
       delta: { guyub: 4, ghibah: -3 },
@@ -1245,8 +1249,8 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       id: `hasan_hub_${arc.id}`,
       tone: 'Canda' as const,
       label: arc.title,
-      playerLine: `Pak, presentasiin "${arc.title}" dong!`,
-      responseLine: 'Oyi ker! Slide imajiner sudah siap!',
+      playerLine: `Bes, presentasiin "${arc.title}" dong!`,
+      responseLine: `Oyi ${sapaan}! Slide imajiner sudah siap!`,
       npcMoodAfter: 'senang' as const,
       delta: { guyub: 2 },
       nextNodeId: arc.startNodeId,
@@ -1262,7 +1266,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     },
     hub: {
       id: 'hub',
-      npcLine: 'Mau dengar hasil riset kocak yang mana lagi ker?',
+      npcLine: `Mau dengar hasil riset kocak yang mana lagi ${sapaan}?`,
       choices: hasanHubChoices,
     },
     teori_branch: {
@@ -1306,7 +1310,7 @@ export function createInitialGroupWa(timeText: string): PhoneMessage[] {
       sender: 'Pak RT 01',
       senderRole: 'Grup WA RT 01',
       channel: 'grup_rt',
-      text: 'Oyi ker warga Dinoyo RT 1 / RW 5! Tahes hebak? Ajak ngobrol tetangga di gang — obrolannya seru & kocak pol!',
+      text: 'Oyi rek, warga Dinoyo RT 1 / RW 5! Tahes hebak? Ajak ngobrol tetangga di gang — obrolannya seru & kocak pol!',
       timeText,
       unread: false,
     },

@@ -25,13 +25,41 @@ export function pickNextArc(npcId: AnyNpcId, arcs: MalanganArc[]): MalanganArc {
   return arcs[next];
 }
 
-function hubOption(label = 'Ngobrol topik liyane, yuk!'): DialogueChoice {
+/**
+ * Sapaan/awalan khas Malangan sesuai peran:
+ * - Bapak-bapak: "Bes" (dari kata Ebes), cukup "Bes" tanpa ditambah nama.
+ * - Laki-laki muda: "Sam" (boleh diikuti nama, mis. "Sam Ijal").
+ * - Perempuan: tidak pakai Ker/Sam/Bes, cukup "Buk" atau "Mbak".
+ */
+export function getGreeting(role: RoleId): string {
+  if (role === 'bapak' || role === 'pak_rt') return 'Bes';
+  if (role === 'ibu') return 'Buk';
+  if (role === 'mbak') return 'Mbak';
+  return 'Sam';
+}
+
+export function formatPlayerAddress(role: RoleId, playerName: string): string {
+  const clean = playerName.trim();
+  if (role === 'bapak' || role === 'pak_rt') {
+    return 'Bes';
+  }
+  if (role === 'ibu') {
+    return clean ? `Buk ${clean}` : 'Buk';
+  }
+  if (role === 'mbak') {
+    return clean ? `Mbak ${clean}` : 'Mbak';
+  }
+  return clean ? `Sam ${clean}` : 'Sam';
+}
+
+function hubOption(label = 'Ngobrol topik liyane, yuk!', sapaan = ''): DialogueChoice {
+  const greet = sapaan ? `Oyi ${sapaan}!` : 'Oyi!';
   return {
     id: `to_hub_${Math.random().toString(36).slice(2, 6)}`,
     tone: 'Tanya',
     label,
     playerLine: 'Eh, masih seru nih! Ngobrol topik liyane yuk?',
-    responseLine: 'Oyi ker! Mumpung durung ladub, pilih topik berikutnya!',
+    responseLine: `${greet} Mumpung durung ladub, pilih topik berikutnya!`,
     npcMoodAfter: 'senang',
     delta: { guyub: 2 },
     nextNodeId: 'hub',
@@ -51,7 +79,8 @@ function pamitOption(npcName: string, replyLine: string): DialogueChoice {
 }
 
 export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Nawak';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'loloh_oskab',
@@ -60,7 +89,7 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
       nodes: {
         l1_open: {
           id: 'l1_open',
-          npcLine: `Oyi ker ${p}! Tahes? Sini-sini mendekat, tak kasih info hangat dari teras... Kemarin sore ada sing tuku oskab nang prapatan, pesennya aneh pol!`,
+          npcLine: `Oyi ${p}! Tahes? Sini-sini mendekat, tak kasih info hangat dari teras... Kemarin sore ada sing tuku oskab nang prapatan, pesennya aneh pol!`,
           choices: [
             {
               id: 'l1_c1',
@@ -139,7 +168,7 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Canda',
               label: '"Kucingnya mbois pol, makanane oskab!"',
               playerLine: 'Waduh kucing kampung Dinoyo derajatnya naik, makane wes kuah oskab!',
-              responseLine: 'Oyi ker! Besok kucingku tak suruh antri nang prapatan juga ah, mbois tenan!',
+              responseLine: `Oyi ${s}! Besok kucingku tak suruh antri nang prapatan juga ah, mbois tenan!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -5 },
               nextNodeId: 'l1_end',
@@ -150,8 +179,8 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
           id: 'l1_end',
           npcLine: 'Wes ngono ae laporan investigasi teras hari ini. Ojo lali mampir lagi nek pengen update berita terhangat se-RT 01!',
           choices: [
-            hubOption('Ada gosip konyol liyane gak Bu?'),
-            pamitOption('Bu Loloh', 'Oyi ker, hati-hati di gang! Ojo sampe sandale kebalik maneh!'),
+            hubOption('Ada gosip konyol liyane gak Bu?', s),
+            pamitOption('Bu Loloh', `Oyi ${s}, hati-hati di gang! Ojo sampe sandale kebalik maneh!`),
           ],
         },
       },
@@ -163,7 +192,7 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
       nodes: {
         l2_open: {
           id: 'l2_open',
-          npcLine: `Nawak ${p}, pernah gak sampeyan ngalami tragedi nasional versi teras? Pagi ini aku wes siap-siap mbois mau belanja... sampe prapatan baru sadar sandalku beda warna!`,
+          npcLine: `${p}, pernah gak sampeyan ngalami tragedi nasional versi teras? Pagi ini aku wes siap-siap mbois mau belanja... sampe prapatan baru sadar sandalku beda warna!`,
           choices: [
             {
               id: 'l2_c1',
@@ -215,10 +244,10 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
         },
         l2_end: {
           id: 'l2_end',
-          npcLine: 'Besok nek kamu lihat aku pake sandal kembar lagi, tepuk tangan ya ker — itu berarti nyawaku wes ngumpul 100%!',
+          npcLine: `Besok nek kamu lihat aku pake sandal kembar lagi, tepuk tangan ya ${s} — itu berarti nyawaku wes ngumpul 100%!`,
           choices: [
-            hubOption('Cerita lucu liyane dong Bu!'),
-            pamitOption('Bu Loloh', 'Siap ker! Tahes ulales ya!'),
+            hubOption('Cerita lucu liyane dong Bu!', s),
+            pamitOption('Bu Loloh', `Siap ${s}! Tahes ulales ya!`),
           ],
         },
       },
@@ -237,7 +266,7 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Tanya',
               label: 'Mau banget! Apa tuh syaratnya Bu?',
               playerLine: 'Ajarin dong Bu, biar langkahku selalu mulus di gang ini!',
-              responseLine: 'Pertama: nek lewat teras wajib senyum 2 detik + sapa "oyi ker!". Ojo jalan nunduk kayak nyari koin seribuan!',
+              responseLine: `Pertama: nek lewat teras wajib senyum 2 detik + sapa "oyi ${s}!". Ojo jalan nunduk kayak nyari koin seribuan!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 5, ghibah: -4 },
               nextNodeId: 'l3_step2',
@@ -247,7 +276,7 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Satir',
               label: '"Syarat keempat pasti bawa gorengan ya?"',
               playerLine: 'Jangan-jangan syarat utamanya bawa tahu isi hangat Bu?',
-              responseLine: 'SSST! Itu jalur VIP ker, gak ditulis di brosur resmi! Wkwk.',
+              responseLine: `SSST! Itu jalur VIP ${s}, gak ditulis di brosur resmi! Wkwk.`,
               npcMoodAfter: 'kaget',
               delta: { guyub: 9, ghibah: -6 },
               nextNodeId: 'l3_step2',
@@ -284,8 +313,8 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
           id: 'l3_end',
           npcLine: 'Sertifikate besok tak cetak di kertas bungkus gorengan ya biar wangi! Wkwk.',
           choices: [
-            hubOption('Balik ke obrolan tadi yuk Bu'),
-            pamitOption('Bu Loloh', 'Oyi ker, semangat terus!'),
+            hubOption('Balik ke obrolan tadi yuk Bu', s),
+            pamitOption('Bu Loloh', `Oyi ${s}, semangat terus!`),
           ],
         },
       },
@@ -294,7 +323,8 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Nawak';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'nora_ponakan',
@@ -329,14 +359,14 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
         },
         n1_mid: {
           id: 'n1_mid',
-          npcLine: 'Jujur ya ker, sebenernya ponakanku itu kangen berat sama suasana gang Dinoyo! Katanya di sana mau nyari udara adem & tetangga ramah itu susah, beda pol sama Ngalam.',
+          npcLine: `Jujur ya ${s}, sebenernya ponakanku itu kangen berat sama suasana gang Dinoyo! Katanya di sana mau nyari udara adem & tetangga ramah itu susah, beda pol sama Ngalam.`,
           choices: [
             {
               id: 'n1_m1',
               tone: 'Sopan',
               label: 'Ajakin ngalup (pulang) ke Dinoyo Bu!',
               playerLine: 'Suruh ngalup ke Dinoyo aja Bu, di sini hawanya tahes & kopine kane!',
-              responseLine: 'Oyi ker! Katanya bulan depan mau pulang, aku sampai siapin kursi plastik paling estetik buat foto-foto!',
+              responseLine: `Oyi ${s}! Katanya bulan depan mau pulang, aku sampai siapin kursi plastik paling estetik buat foto-foto!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -7 },
               nextNodeId: 'n1_twist',
@@ -383,8 +413,8 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
           id: 'n1_end',
           npcLine: 'Suer deh, ngobrol sama kamu bikin aku lupa mau flexing! Kipa ulales!',
           choices: [
-            hubOption('Ada cerita ponakan / paket lagi gak Bu?'),
-            pamitOption('Bu Nora', 'Monggo ker! Ojo lupa tetep mbois ya!'),
+            hubOption('Ada cerita ponakan / paket lagi gak Bu?', s),
+            pamitOption('Bu Nora', `Monggo ${s}! Ojo lupa tetep mbois ya!`),
           ],
         },
       },
@@ -413,7 +443,7 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Canda',
               label: '"Jangan-jangan Ibu salah checkout pas ngantuk?"',
               playerLine: 'Hayo Bu, itu hasil scroll belanja tengah malem sambil merem ya?',
-              responseLine: 'Lho kok sampeyan tahu?! Jam 23:45 iku diskon-e menggoda pol ker, jariku jalan sendiri tanpa ijin otak!',
+              responseLine: `Lho kok sampeyan tahu?! Jam 23:45 iku diskon-e menggoda pol ${s}, jariku jalan sendiri tanpa ijin otak!`,
               npcMoodAfter: 'kaget',
               delta: { guyub: 9, ghibah: -5 },
               nextNodeId: 'n2_mid',
@@ -439,7 +469,7 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Kardusnya bisa buat tempat mainan anak-anak"',
               playerLine: 'Lumayan kan Bu, gak rugi — kardus & bubble wrap-nya bikin anak-anak seneng.',
-              responseLine: 'Oyi ker! Hati adem, dompet tetap waras. Bulan depan aku janji puasa checkout tengah malem!',
+              responseLine: `Oyi ${s}! Hati adem, dompet tetap waras. Bulan depan aku janji puasa checkout tengah malem!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -7 },
               nextNodeId: 'n2_end',
@@ -450,8 +480,8 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
           id: 'n2_end',
           npcLine: 'Kalau nanti kurir teriak "Pakeeet!", tolong tahan aku biar gak langsung lari bawa gunting ya!',
           choices: [
-            hubOption('Ngobrol topik liyane yuk Bu!'),
-            pamitOption('Bu Nora', 'Sip ker, salam mbois!'),
+            hubOption('Ngobrol topik liyane yuk Bu!', s),
+            pamitOption('Bu Nora', `Sip ${s}, salam mbois!`),
           ],
         },
       },
@@ -463,7 +493,7 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
       nodes: {
         n3_open: {
           id: 'n3_open',
-          npcLine: `Nawak ${p}, aku lagi punya ide brilian nih! Gimana kalau gang kita punya pojok kafe estetik… tapi menunya tetep gorengan sama wedang jahe?`,
+          npcLine: `${p}, aku lagi punya ide brilian nih! Gimana kalau gang kita punya pojok kafe estetik… tapi menunya tetep gorengan sama wedang jahe?`,
           choices: [
             {
               id: 'n3_c1',
@@ -495,7 +525,7 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
               id: 'n3_m1',
               tone: 'Canda',
               label: '"Mba Sri langsung balas: adanya tahu isi!"',
-              playerLine: 'Bisa-bisa Mba Sri jawab: "Tahu isi tok ker, botanical-nya masih di pasar Dinoyo!"',
+              playerLine: 'Bisa-bisa Mbak Sri jawab: "Tahu isi tok, botanical-nya masih di pasar Dinoyo!"',
               responseLine: 'Ngakak brutal aku! Bener pol, tetep bahasa khas Malang paling jujur & kane!',
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -6 },
@@ -506,7 +536,7 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Yang penting nyaman buat kumpul warga"',
               playerLine: 'Mau nama mewah atau sederhana, sing penting warga bisa nongkrong guyub di sini.',
-              responseLine: 'Setuju pol ker! Itu esensi kafe sejati: murmer, adem, dan rame tawa!',
+              responseLine: `Setuju pol ${s}! Itu esensi kafe sejati: murmer, adem, dan rame tawa!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -7 },
               nextNodeId: 'n3_end',
@@ -517,8 +547,8 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
           id: 'n3_end',
           npcLine: 'Kapan-kapan kita grand opening pakai gunting pita rafia ya! Wkwk.',
           choices: [
-            hubOption('Pilih topik obrolan liyane Bu!'),
-            pamitOption('Bu Nora', 'Dadah ker, ojo lupa senyum estetik!'),
+            hubOption('Pilih topik obrolan liyane Bu!', s),
+            pamitOption('Bu Nora', `Dadah ${s}, ojo lupa senyum estetik!`),
           ],
         },
       },
@@ -527,7 +557,8 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Sam';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'jai_kresek',
@@ -536,13 +567,13 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
       nodes: {
         j1_open: {
           id: 'j1_open',
-          npcLine: `Oyi sam ${p}! Tahes? Bapak mau cerita pengalaman ronda paling bikin merinding sepanjang sejarah RT 01. Jam 01:30 malam, lampu agak kedip… tiba-tiba terdengar suara *kresek… kresek…*!`,
+          npcLine: `Oyi ${p}! Tahes? Bapak mau cerita pengalaman ronda paling bikin merinding sepanjang sejarah RT 01. Jam 01:30 malam, lampu agak kedip… tiba-tiba terdengar suara *kresek… kresek…*!`,
           choices: [
             {
               id: 'j1_c1',
               tone: 'Tanya',
               label: 'Waduh! Terus Bapak langsung bunyikan kentongan?',
-              playerLine: 'Serem pol Pak! Bapak langsung siap siaga bawa senter?',
+              playerLine: 'Serem pol Bes! Langsung siap siaga bawa senter?',
               responseLine: 'Bapak langsung pegang senter, kuda-kuda silat tingkat 3, napas ditahan... tak sorot pelan ke bawah meja!',
               npcMoodAfter: 'kaget',
               delta: { guyub: 5 },
@@ -553,7 +584,7 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Canda',
               label: '"Palingan perut Bapak dewe laper jam segitu!"',
               playerLine: 'Jangan-jangan itu suara cacing perut Bapak minta mie goreng?',
-              responseLine: 'Heh! Perutku bunyinya "krucuk", gak "kresek" sam! Ini lebih misterius!',
+              responseLine: `Heh! Perutku bunyinya "krucuk", gak "kresek" ${s}! Ini lebih misterius!`,
               npcMoodAfter: 'kaget',
               delta: { guyub: 7, ghibah: -4 },
               nextNodeId: 'j1_mid',
@@ -567,9 +598,9 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
             {
               id: 'j1_m1',
               tone: 'Canda',
-              label: '"Kucingnya maling gorengan profesional Pak!"',
+              label: '"Kucingnya maling gorengan profesional Bes!"',
               playerLine: 'Wkwk plot twist terbaik se-Ngalam! Terus tempenya berhasil diselamatkan?',
-              responseLine: 'Gak osi sam! Dia lari zig-zag kayak pemain bola, sempat noleh sekali seolah bilang "maturnuwun ya Pak, kane pol!".',
+              responseLine: `Gak osi ${s}! Dia lari zig-zag kayak pemain bola, sempat noleh sekali seolah bilang "maturnuwun ya Bes, kane pol!".`,
               npcMoodAfter: 'senang',
               delta: { guyub: 10, ghibah: -6 },
               nextNodeId: 'j1_twist',
@@ -578,8 +609,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
               id: 'j1_m2',
               tone: 'Sopan',
               label: '"Untung cuma kucing, kampung tetap aman"',
-              playerLine: 'Syukurlah Pak, berarti keamanan Dinoyo masih terjaga 100%!',
-              responseLine: 'Oyi sam! Cuma gorengan Bapak doang yang jadi korban perjuangan.',
+              playerLine: 'Syukurlah Bes, berarti keamanan Dinoyo masih terjaga 100%!',
+              responseLine: `Oyi ${s}! Cuma gorengan Bapak doang yang jadi korban perjuangan.`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -7 },
               nextNodeId: 'j1_twist',
@@ -593,9 +624,9 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
             {
               id: 'j1_t1',
               tone: 'Canda',
-              label: '"Jangan lupa didaftarin di grup WA RT Pak!"',
-              playerLine: 'Mantap pol! Kasih jabatan Ketua Divisi Pengaman Tempe ya Pak!',
-              responseLine: 'Wkwk oyi ker! Namanya tak kasih "Si Oren Ongis"! Ulales setia di pos!',
+              label: '"Jangan lupa didaftarin di grup WA RT Bes!"',
+              playerLine: 'Mantap pol! Kasih jabatan Ketua Divisi Pengaman Tempe ya Bes!',
+              responseLine: `Wkwk oyi ${s}! Namanya tak kasih "Si Oren Ongis"! Ulales setia di pos!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -6 },
               nextNodeId: 'j1_end',
@@ -604,7 +635,7 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
               id: 'j1_t2',
               tone: 'Sopan',
               label: '"Mulai besok gorengannya dibungkus rapat"',
-              playerLine: 'Sip Pak, berarti habis ini aman — kucing ikut jaga, warga makin tenang.',
+              playerLine: 'Sip Bes, berarti habis ini aman — kucing ikut jaga, warga makin tenang.',
               responseLine: 'Jos gandos! Nanti malem mampir ya, kopi ireng nunggu!',
               npcMoodAfter: 'senang',
               delta: { guyub: 7, ghibah: -6 },
@@ -616,8 +647,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
           id: 'j1_end',
           npcLine: 'Begitulah kisah ronda Bapak. Seram di awal, bikin laper di akhir!',
           choices: [
-            hubOption('Cerita poskamling liyane dong Pak!'),
-            pamitOption("Pak Ja'i", 'Oyi sam! Salam satu jiwa, jaga kesehatan!'),
+            hubOption('Cerita poskamling liyane dong Bes!', s),
+            pamitOption('Bes', `Oyi ${s}! Salam satu jiwa, jaga kesehatan!`),
           ],
         },
       },
@@ -645,7 +676,7 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
               id: 'j2_c2',
               tone: 'Satir',
               label: '"Lah semalem bukannya kalah sama anak kost?"',
-              playerLine: 'Kata Mba Sri semalem Bapak skakmat gara-gara ngantuk sam?',
+              playerLine: 'Kata Mbak Sri semalem skakmat gara-gara ngantuk, Bes?',
               responseLine: 'SSST! Ojo keras-keras! Itu namanya taktik mengalah demi mempererat persaudaraan dengan mahasiswa baru!',
               npcMoodAfter: 'kaget',
               delta: { guyub: 10, ghibah: -6 },
@@ -660,9 +691,9 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
             {
               id: 'j2_m1',
               tone: 'Canda',
-              label: '"Itu mah jurus pengalih perhatian Pak!"',
+              label: '"Itu mah jurus pengalih perhatian Bes!"',
               playerLine: 'Wkwk bukan gambit menteri, itu namanya Gambit Tahu Isi!',
-              responseLine: 'Oyi ker! Di Balai RT kita, Gambit Tahu Isi selalu lebih ampuh daripada strategi Eropa!',
+              responseLine: `Oyi ${s}! Di Balai RT kita, Gambit Tahu Isi selalu lebih ampuh daripada strategi Eropa!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -5 },
               nextNodeId: 'j2_end',
@@ -670,8 +701,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
             {
               id: 'j2_m2',
               tone: 'Sopan',
-              label: '"Nanti tak tantang main di Balai RT Pak!"',
-              playerLine: 'Kapan-kapan kita tanding sehat di Balai RT ya Pak, sambil ngopi!',
+              label: '"Nanti tak tantang main di Balai RT Bes!"',
+              playerLine: 'Kapan-kapan kita tanding sehat di Balai RT ya Bes, sambil ngopi!',
               responseLine: 'Siap ladub! Tapi ojo bawa tempe mendoan dulu, nanti Bapak malah fokus makan!',
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -6 },
@@ -683,8 +714,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
           id: 'j2_end',
           npcLine: 'Catur boleh kalah, sing penting kopi tetap penuh & nawak tetap guyub!',
           choices: [
-            hubOption('Ngobrol topik liyane yuk Pak!'),
-            pamitOption("Pak Ja'i", 'Sip sam! Tahes selalu ya!'),
+            hubOption('Ngobrol topik liyane yuk Bes!', s),
+            pamitOption('Bes', `Sip ${s}! Tahes selalu ya!`),
           ],
         },
       },
@@ -729,7 +760,7 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Wah puitis pol Bapak malam ini!"',
               playerLine: 'Beh dalem tenan filosofine Pak! Layak ditulis nang gapura!',
-              responseLine: 'Wkwk bisa ae kamu sam! Itu efek minum dua gelas kopi sebelum jam sembilan!',
+              responseLine: `Wkwk bisa ae kamu ${s}! Itu efek minum dua gelas kopi sebelum jam sembilan!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -8 },
               nextNodeId: 'j3_end',
@@ -737,8 +768,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
             {
               id: 'j3_m2',
               tone: 'Canda',
-              label: '"Atau gara-gara gulanya lupa dimasukin Pak?"',
-              playerLine: 'Hayo jujur Pak, pahit itu karena filosofi atau Mba Sri lupa ngasih gula?',
+              label: '"Atau gara-gara gulanya lupa dimasukin Bes?"',
+              playerLine: 'Hayo jujur Bes, pahit itu karena filosofi atau Mbak Sri lupa ngasih gula?',
               responseLine: 'Aduh ketahuan! Tadi sore aku bilang "gula tipis", dikasih cuma tiga butir pasir doang!',
               npcMoodAfter: 'kaget',
               delta: { guyub: 8, ghibah: -4 },
@@ -750,8 +781,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
           id: 'j3_end',
           npcLine: 'Wes pokoke kampung aman, kopi kane, warga tahes! Mantap!',
           choices: [
-            hubOption('Pilih topik liyane Pak!'),
-            pamitOption("Pak Ja'i", 'Oyi sam, ati-ati nang gang!'),
+            hubOption('Pilih topik liyane Bes!', s),
+            pamitOption('Bes', `Oyi ${s}, ati-ati nang gang!`),
           ],
         },
       },
@@ -760,7 +791,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Saudara';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'hasan_kerupuk',
@@ -823,8 +855,8 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
           id: 'h1_end',
           npcLine: 'Besok kalau risetnya terbit di Jurnal Dinding Balai RT, kamu saya cantumkan sebagai kontributor kehormatan!',
           choices: [
-            hubOption('Denger teori kocak Bapak liyane!'),
-            pamitOption('Pak Hasan', 'Oyi ker! Tetap kritis dan tahes selalu!'),
+            hubOption('Denger teori kocak lainnya Bes!', s),
+            pamitOption('Bes', `Oyi ${s}! Tetap kritis dan tahes selalu!`),
           ],
         },
       },
@@ -879,7 +911,7 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Kapan-kapan praktik langsung di warung Pak!"',
               playerLine: 'Siap Pak, ilmunya langsung saya praktekkan waktu mampir warung Mba Sri!',
-              responseLine: 'Oyi ker! Praktik lapangan adalah inti dari pembelajaran sejati!',
+              responseLine: `Oyi ${s}! Praktik lapangan adalah inti dari pembelajaran sejati!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -6 },
               nextNodeId: 'h2_end',
@@ -890,8 +922,8 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
           id: 'h2_end',
           npcLine: 'Ingat: ilmu boleh tinggi, tapi tempe mendoan tetap jangan sampai hangus!',
           choices: [
-            hubOption('Ada analisa lucu liyane Pak?'),
-            pamitOption('Pak Hasan', 'Sip ker! Selamat beraktivitas!'),
+            hubOption('Ada analisa lucu liyane Bes?', s),
+            pamitOption('Bes', `Sip ${s}! Selamat beraktivitas!`),
           ],
         },
       },
@@ -957,8 +989,8 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
           id: 'h3_end',
           npcLine: 'Sinergi jalan terus, kampung makin kipa ulales!',
           choices: [
-            hubOption('Ngobrol topik liyane Pak!'),
-            pamitOption('Pak Hasan', 'Oyi ker, lanjut keliling ya!'),
+            hubOption('Ngobrol topik liyane Bes!', s),
+            pamitOption('Bes', `Oyi ${s}, lanjut keliling ya!`),
           ],
         },
       },
@@ -967,7 +999,8 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Ker';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'sri_pesanan',
@@ -1002,12 +1035,12 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
         },
         s1_mid: {
           id: 's1_mid',
-          npcLine: 'Untung jualan di Dinoyo itu rame & seru ker! Mau secapek apa pun, denger lawakan warga pas sore langsung ilang pegelnya!',
+          npcLine: `Untung jualan di Dinoyo itu rame & seru ${s}! Mau secapek apa pun, denger lawakan warga pas sore langsung ilang pegelnya!`,
           choices: [
             {
               id: 's1_m1',
               tone: 'Sopan',
-              label: '"Warung Mba Sri memang paling kane!"',
+              label: '"Warung Mbak Sri memang paling kane!"',
               playerLine: 'Kopi enak, cerita seru, pantesan hebak warga betah di sini!',
               responseLine: 'Alhamdulillah, maturnuwun rek! Kamu emang nawak paling manis — gak usah nambah gula lagi!',
               npcMoodAfter: 'senang',
@@ -1018,8 +1051,8 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
               id: 's1_m2',
               tone: 'Canda',
               label: '"Bikin promo: pesan aneh bonus senyuman!"',
-              playerLine: 'Pasang papan Mba: "Pesanan nyeleneh bebas, harga tetap harga nawak!"',
-              responseLine: 'Wkwk oyi ker! Nanti tak tambah syarat: dilarang pesen es teh rasa nasi pecel!',
+              playerLine: 'Pasang papan Mbak: "Pesanan nyeleneh bebas, harga tetap harga nawak!"',
+              responseLine: `Wkwk oyi ${s}! Nanti tak tambah syarat: dilarang pesen es teh rasa nasi pecel!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -5 },
               nextNodeId: 's1_end',
@@ -1030,8 +1063,8 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
           id: 's1_end',
           npcLine: 'Mau lanjut ngobrol atau sekalian pesen minum hangat dulu nih?',
           choices: [
-            hubOption('Balik ke menu & obrolan warung!'),
-            pamitOption('Mba Sri', 'Oyi ker, mampir lagi nek haus atau bosen ya!'),
+            hubOption('Balik ke menu & obrolan warung!', s),
+            pamitOption('Mbak Sri', `Oyi ${s}, mampir lagi nek haus atau bosen ya!`),
           ],
         },
       },
@@ -1060,7 +1093,7 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
               tone: 'Tanya',
               label: 'Pake biji kopi khusus dari gunung ya Mba?',
               playerLine: 'Kopi pilihan khas Malang apa nih Mba?',
-              responseLine: 'Oyi ker, kopi lokal Malang asli! Ditambah sejumput garam tipis biar rasanya makin mantap & gak bikin eneg.',
+              responseLine: `Oyi ${s}, kopi lokal Malang asli! Ditambah sejumput garam tipis biar rasanya makin mantap & gak bikin eneg.`,
               npcMoodAfter: 'senang',
               delta: { guyub: 6, ghibah: -3 },
               nextNodeId: 's2_mid',
@@ -1086,7 +1119,7 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Yang penting rasanya juara se-RT 01!"',
               playerLine: 'Nama opo wae tetep laris Mba, warga wes hafal enaknya!',
-              responseLine: 'Aamiin, sehat selalu ya ker! Semoga rezekimu juga lancar!',
+              responseLine: `Aamiin, sehat selalu ya ${s}! Semoga rezekimu juga lancar!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 8, ghibah: -7 },
               nextNodeId: 's2_end',
@@ -1097,8 +1130,8 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
           id: 's2_end',
           npcLine: 'Nah, balik ke obrolan warung atau mau pamit dulu?',
           choices: [
-            hubOption('Balik ke menu & obrolan warung!'),
-            pamitOption('Mba Sri', 'Monggo ker, ati-ati nang gang!'),
+            hubOption('Balik ke menu & obrolan warung!', s),
+            pamitOption('Mbak Sri', `Monggo ${s}, ati-ati nang gang!`),
           ],
         },
       },
@@ -1107,7 +1140,8 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
-  const p = ctx.playerName || 'Nawak';
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
   return [
     {
       id: 'rt_santai',
@@ -1116,7 +1150,7 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
       nodes: {
         r1_open: {
           id: 'r1_open',
-          npcLine: `Oyi ker ${p}! Duduk bentar yuk, Pak RT mau curhat tipis. Pagi tadi di grup WA RT ada 147 pesan belum terbaca — kirain darurat… ternyata warga debat serius!`,
+          npcLine: `Oyi ${p}! Duduk bentar yuk, Pak RT mau curhat tipis. Pagi tadi di grup WA RT ada 147 pesan belum terbaca — kirain darurat… ternyata warga debat serius!`,
           choices: [
             {
               id: 'r1_c1',
@@ -1149,7 +1183,7 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
               tone: 'Canda',
               label: '"Langsung kasih hadiah Nobel Perdamaian Bubur!"',
               playerLine: 'Beh bijak pol Pak RT! Layak jadi Walikota Jalur Kuliner!',
-              responseLine: 'Wkwk bisa ae kamu ker! Untung warga langsung kirim stiker jempol semua, grup kembali adem!',
+              responseLine: `Wkwk bisa ae kamu ${s}! Untung warga langsung kirim stiker jempol semua, grup kembali adem!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 10, ghibah: -8 },
               nextNodeId: 'r1_end',
@@ -1159,7 +1193,7 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
               tone: 'Sopan',
               label: '"Pak RT memang sabar luar biasa!"',
               playerLine: 'Salute Pak RT, ngurus warga se-kocak ini tetap tenang & guyub!',
-              responseLine: 'Maturnuwun ker! Justru karena warga hebak ceria gini, jadi Pak RT gak pernah bosen!',
+              responseLine: `Maturnuwun ${s}! Justru karena warga hebak ceria gini, jadi Pak RT gak pernah bosen!`,
               npcMoodAfter: 'senang',
               delta: { guyub: 9, ghibah: -9 },
               nextNodeId: 'r1_end',
@@ -1168,10 +1202,10 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
         },
         r1_end: {
           id: 'r1_end',
-          npcLine: 'Gimana ker, mau cek tugas kampung atau lanjut jalan?',
+          npcLine: `Gimana ${s}, mau cek tugas kampung atau lanjut jalan?`,
           choices: [
-            hubOption('Balik ke menu Pak RT'),
-            pamitOption('Pak RT 01', 'Oyi ker, tahes ulales ya! Kalau butuh tugas langsung sapa aku!'),
+            hubOption('Balik ke menu Pak RT', s),
+            pamitOption('Bes', `Oyi ${s}, tahes ulales ya! Kalau butuh tugas langsung sapa aku!`),
           ],
         },
       },
