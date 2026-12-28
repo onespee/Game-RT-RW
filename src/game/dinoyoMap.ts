@@ -603,15 +603,23 @@ export async function saveBuildingOverrideDirect(input: {
   buildingId: string;
   label: string;
   kind: BuildingKind;
+  demolished?: boolean;
+  token?: string | null;
 }): Promise<
   | { ok: true; override: BuildingOverride; overrides: Record<string, BuildingOverride> }
-  | { ok: false; error: string }
+  | { ok: false; error: string; unauthorized?: boolean }
 > {
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (input.token) headers.Authorization = `Bearer ${input.token}`;
     const res = await fetch(`/api/osm/overrides/${encodeURIComponent(input.buildingId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: input.label, kind: input.kind }),
+      headers,
+      body: JSON.stringify({
+        label: input.label,
+        kind: input.kind,
+        ...(input.demolished ? { demolished: true } : {}),
+      }),
     });
     const json = (await res.json()) as {
       ok?: boolean;
@@ -620,7 +628,11 @@ export async function saveBuildingOverrideDirect(input: {
       overrides?: Record<string, BuildingOverride>;
     };
     if (!res.ok || !json.override || !json.overrides) {
-      return { ok: false, error: json.error || 'Gagal menyimpan label bangunan.' };
+      return {
+        ok: false,
+        error: json.error || 'Gagal menyimpan label bangunan.',
+        unauthorized: res.status === 401,
+      };
     }
     saveLocalOverridesCache(json.overrides);
     return { ok: true, override: json.override, overrides: json.overrides };

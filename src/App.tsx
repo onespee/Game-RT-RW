@@ -13,6 +13,9 @@ import {
   Eye,
   Building2,
   ShieldCheck,
+  ShieldAlert,
+  Trash2,
+  X,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -148,6 +151,7 @@ import { DaySummaryModal } from './components/DaySummaryModal';
 import { FullMapModal } from './components/FullMapModal';
 import { AdminBuildingModal } from './components/AdminBuildingModal';
 import { AdminReviewModal } from './components/AdminReviewModal';
+import { DemolishRequestModal } from './components/DemolishRequestModal';
 import { BalaiRtModal } from './components/BalaiRtModal';
 import { KarambolGame } from './components/KarambolGame';
 import { CaturGame } from './components/CaturGame';
@@ -297,6 +301,13 @@ export default function App() {
   const [prayerSchedule, setPrayerSchedule] = useState<PrayerSchedule>(FALLBACK_PRAYER_SCHEDULE);
   const [adzanBanner, setAdzanBanner] = useState<{ name: PrayerName; timeStr: string } | null>(null);
   const [damagedFacilities, setDamagedFacilities] = useState<FacilityDamage[]>(() => loadSavedDamages());
+  const [threatNeglectStreak, setThreatNeglectStreak] = useState(0);
+  const [stolenProps, setStolenProps] = useState<
+    Array<'paket_cod' | 'jemuran' | 'motor_1' | 'motor_2'>
+  >([]);
+  const [warungClosedUntil, setWarungClosedUntil] = useState<number | null>(null);
+  const [showSecurityInfo, setShowSecurityInfo] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [guyub, setGuyub] = useState(55);
   const [ghibah, setGhibah] = useState(15);
   const [dompet, setDompet] = useState(ROLES_BY_ID.bapak.startWallet);
@@ -322,6 +333,12 @@ export default function App() {
   const [mapInitialEditId, setMapInitialEditId] = useState<string | null>(null);
   const [duesPaidMonth, setDuesPaidMonth] = useState<number>(() => loadSave()?.duesPaidMonth ?? 0);
   const [proposeMode, setProposeMode] = useState(false);
+  const [demolishMode, setDemolishMode] = useState(false);
+  const [demolishTarget, setDemolishTarget] = useState<{
+    id: string;
+    label: string;
+    kind: BuildingKind;
+  } | null>(null);
   const [alleyCamMode, setAlleyCamMode] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [editingBuilding, setEditingBuilding] = useState<MapBuilding | null>(null);
@@ -532,6 +549,8 @@ export default function App() {
         needRolePickup: !flags.roleTaskDone,
         weatherCondition: weather.condition,
         damagedFacilities,
+        stolenProps,
+        isRawan: threatNeglectStreak >= 2,
       },
       {
         onPromptChange: setActivePrompt,
@@ -896,10 +915,14 @@ export default function App() {
         fullMapOpen ||
         reviewOpen ||
         Boolean(editingBuilding) ||
+        Boolean(demolishTarget) ||
+        showSecurityInfo ||
         balaiOpen ||
         Boolean(activeBoardGame),
       weatherCondition: weather.condition,
       damagedFacilities,
+      stolenProps,
+      isRawan: threatNeglectStreak >= 2,
     });
   }, [
     screen,
@@ -920,10 +943,14 @@ export default function App() {
     fullMapOpen,
     reviewOpen,
     editingBuilding,
+    demolishTarget,
+    showSecurityInfo,
     balaiOpen,
     activeBoardGame,
     weather.condition,
     damagedFacilities,
+    stolenProps,
+    threatNeglectStreak,
   ]);
 
   const finishDay = useCallback(() => {
@@ -1008,6 +1035,32 @@ export default function App() {
     }
   }, [damagedFacilities]);
 
+  // Countdown timer to automatically reopen Warung Mba Sri once closure expires
+  useEffect(() => {
+    if (warungClosedUntil === null) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowTick(now);
+      if (now >= warungClosedUntil) {
+        setWarungClosedUntil(null);
+        showToast({
+          title: 'Warung Mba Sri buka lagi',
+          body: 'Situasi sudah agak tenang, warga bisa belanja lagi.',
+          tone: 'good',
+        });
+      }
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [warungClosedUntil, showToast]);
+
+  const isRawan = threatNeglectStreak >= 2;
+  const warungClosed = warungClosedUntil !== null && nowTick < warungClosedUntil;
+  const warungRemainingSec = warungClosedUntil
+    ? Math.max(0, Math.ceil((warungClosedUntil - nowTick) / 1000))
+    : 0;
+  const hasSecurityAlert = isRawan || warungClosed || stolenProps.length > 0;
+
   // Real Dinoyo (Kota Malang, WIB / Asia/Jakarta) clock, live prayer schedule & weather sync
   useEffect(() => {
     let active = true;
@@ -1081,7 +1134,7 @@ export default function App() {
 
   // Trigger realistic public facility damage helper
   const triggerRandomFacilityDamage = useCallback(
-    (forcedCause?: string) => {
+    (forcedCause?: string, preferredId?: DamageableFacilityId, maxCap = 2) => {
       const pool: Array<{
         id: DamageableFacilityId;
         label: string;
@@ -1134,11 +1187,14 @@ export default function App() {
       ];
 
       setDamagedFacilities((prev) => {
-        if (prev.length >= 2) return prev;
+        if (prev.length >= maxCap) return prev;
         const already = new Set(prev.map((d) => d.id));
         const eligible = pool.filter((p) => p.available && !already.has(p.id));
         if (eligible.length === 0) return prev;
-        const picked = eligible[Math.floor(Math.random() * eligible.length)];
+        const preferred = preferredId
+          ? eligible.find((p) => p.id === preferredId)
+          : undefined;
+        const picked = preferred ?? eligible[Math.floor(Math.random() * eligible.length)];
         const isRain = weather.condition === 'hujan' || weather.condition === 'deras';
         const cause =
           forcedCause ||
@@ -1292,16 +1348,24 @@ export default function App() {
 
   // Keep latest threat & traffic event handlers on refs so mounted Three.js engine never holds stale closures
   useEffect(() => {
+    const stolenLabels: Record<'paket_cod' | 'jemuran' | 'motor_1' | 'motor_2', string> = {
+      paket_cod: 'Paket COD',
+      jemuran: 'Jemuran Baju',
+      motor_1: 'Motor Matic Merah',
+      motor_2: 'Motor Matic Biru',
+    };
+
     onThreatEventRef.current = (ev: ThreatEventPayload) => {
       const timeStr = formatClock(minutes);
       const isMaling = ev.kind === 'maling';
       if (ev.type === 'spawned') {
         audio.playWaNotification();
+        setPhoneAlertPulse(true);
         showToast({
           title: isMaling ? 'Waspada Maling!' : 'Preman Berulah!',
           body: isMaling
-            ? 'Kejar pakai Pukul atau Sleeding sebelum kabur!'
-            : 'Preman bikin gaduh di jalan! Pukul atau Sleeding untuk mengamankan.',
+            ? 'Kejar pakai Pukul/Sleeding! Jika lolos: uang, Kas RT, atau barang warga bisa raib.'
+            : 'Amankan pakai Pukul/Sleeding! Jika dibiarkan: Julid naik & Warung Mba Sri tutup sementara.',
           tone: 'warn',
         });
         setMessages((prev) => [
@@ -1312,8 +1376,8 @@ export default function App() {
             channel: 'grup_rt',
             timeText: timeStr,
             text: isMaling
-              ? 'Darurat! Ada maling berkeliaran di sekitar RT 1/RW 5. Warga siap siaga, pakai tombol Pukul atau Sleeding!'
-              : 'Info ronda! Ada preman berulah di kampung. Mohon dibantu amankan pakai Pukul atau Sleeding!',
+              ? 'Darurat! Ada maling berkeliaran di RT 1/RW 5. Segera kejar pakai Pukul atau Sleeding agar uang, Kas RT, & barang warga tidak digasak!'
+              : 'Info ronda! Ada preman berulah di kampung. Cepat amankan pakai Pukul atau Sleeding supaya warga tenang & Warung Mba Sri tetap buka!',
             unread: true,
           },
           ...prev,
@@ -1322,11 +1386,17 @@ export default function App() {
         audio.playHit(Boolean(ev.heavy));
       } else if (ev.type === 'defeated') {
         const reward = ev.reward ?? (isMaling ? 25000 : 35000);
+        const hadAlert = threatNeglectStreak >= 2 || stolenProps.length > 0 || warungClosedUntil !== null;
+        setThreatNeglectStreak(0);
+        setStolenProps([]);
+        setWarungClosedUntil(null);
         audio.playCoin();
         applyDelta({ guyub: 10, dompet: reward, kasRT01: 10000 });
         showToast({
           title: isMaling ? 'Mantap! Maling diamankan' : 'Mantap! Preman mundur',
-          body: `Hadiah +${formatRupiah(reward)} · Guyub +10 · Kas RT +Rp 10rb`,
+          body: hadAlert
+            ? `Hadiah +${formatRupiah(reward)} · Status Rawan dicabut, barang warga & Warung Mba Sri pulih!`
+            : `Hadiah +${formatRupiah(reward)} · Guyub +10 · Kas RT +Rp 10rb`,
           tone: 'good',
         });
         setMessages((prev) => [
@@ -1336,22 +1406,123 @@ export default function App() {
             senderRole: 'Ketua Ronda',
             channel: 'grup_rt',
             timeText: timeStr,
-            text: isMaling
-              ? `Terima kasih! Maling berhasil diamankan. Warga dapat apresiasi ${formatRupiah(reward)}.`
-              : `Joss tenan! Preman berhasil dilumpuhkan. Apresiasi ${formatRupiah(reward)} & guyub naik!`,
+            text: hadAlert
+              ? `Mantap pol! ${isMaling ? 'Maling' : 'Preman'} berhasil diamankan. Barang warga kembali, Warung Mba Sri buka lagi, & status RAWAN dicabut. Apresiasi ${formatRupiah(reward)}!`
+              : isMaling
+                ? `Terima kasih! Maling berhasil diamankan. Warga dapat apresiasi ${formatRupiah(reward)}.`
+                : `Joss tenan! Preman berhasil dilumpuhkan. Apresiasi ${formatRupiah(reward)} & guyub naik!`,
             unread: true,
           },
           ...prev,
         ]);
       } else if (ev.type === 'escaped') {
-        applyDelta({ guyub: -4 });
+        const nextStreak = threatNeglectStreak + 1;
+        setThreatNeglectStreak(nextStreak);
+        setPhoneAlertPulse(true);
+
+        const impactParts: string[] = [];
+        const waDetails: string[] = [];
+        const becameRawan = nextStreak >= 2;
+        const gPenalty = isMaling ? (becameRawan ? -6 : -4) : becameRawan ? -7 : -5;
+        let dDelta = 0;
+        let kDelta = 0;
+        let ghDelta = 0;
+
+        if (isMaling) {
+          const lossSteps = [15000, 20000, 25000, 30000];
+          const loss = lossSteps[Math.floor(Math.random() * lossSteps.length)];
+          if (dompet >= loss && Math.random() < 0.55) {
+            dDelta = -loss;
+            impactParts.push(`Dompet -${formatRupiah(loss)}`);
+            waDetails.push(`uang dompet raib ${formatRupiah(loss)}`);
+          } else {
+            const actualKasLoss = Math.min(kasRT01, loss);
+            kDelta = -actualKasLoss;
+            if (actualKasLoss > 0) {
+              impactParts.push(`Kas RT -${formatRupiah(actualKasLoss)}`);
+              waDetails.push(`Kas RT berkurang ${formatRupiah(actualKasLoss)}`);
+            }
+          }
+
+          const propCandidates: Array<'paket_cod' | 'jemuran' | 'motor_1' | 'motor_2'> = [];
+          if (!paketTaken && !overrides.prop_paket_cod?.demolished && !stolenProps.includes('paket_cod')) {
+            propCandidates.push('paket_cod');
+          }
+          if (!jemuranDone && !overrides.prop_jemuran?.demolished && !stolenProps.includes('jemuran')) {
+            propCandidates.push('jemuran');
+          }
+          if (worldFacilities.hasPoskamling && !overrides.prop_motor_1?.demolished && !stolenProps.includes('motor_1')) {
+            propCandidates.push('motor_1');
+          }
+          if (worldFacilities.hasWarung && !overrides.prop_motor_2?.demolished && !stolenProps.includes('motor_2')) {
+            propCandidates.push('motor_2');
+          }
+          if (propCandidates.length > 0) {
+            const pickedProp = propCandidates[Math.floor(Math.random() * propCandidates.length)];
+            setStolenProps((prev) => (prev.includes(pickedProp) ? prev : [...prev, pickedProp]));
+            impactParts.push(`${stolenLabels[pickedProp]} hilang`);
+            waDetails.push(`${stolenLabels[pickedProp]} ikut digasak sementara`);
+          }
+        } else {
+          ghDelta = becameRawan ? 12 : 8;
+          impactParts.push(`Julid +${ghDelta}`);
+          waDetails.push(`warga heboh & Julid naik +${ghDelta}`);
+          if (worldFacilities.hasWarung) {
+            const until = Date.now() + 3 * 60 * 1000;
+            setWarungClosedUntil(until);
+            setNowTick(Date.now());
+            impactParts.push('Warung tutup 3 mnt');
+            waDetails.push('Warung Mba Sri tutup sementara (3 menit) karena takut');
+          }
+        }
+
+        impactParts.push(`Guyub ${gPenalty}`);
+        if (becameRawan) {
+          impactParts.push(`RAWAN x${nextStreak}`);
+        }
+
+        applyDelta({ guyub: gPenalty, ghibah: ghDelta, dompet: dDelta, kasRT01: kDelta });
+
         showToast({
-          title: isMaling ? 'Waduh, maling kabur!' : 'Preman pergi dulu',
-          body: 'Lain kali cepat kejar dengan Sleeding agar lebih efektif.',
+          title: isMaling ? 'Maling kabur! Ada kerugian' : 'Preman pergi! Warga resah',
+          body: `${impactParts.join(' · ')}. Amankan ancaman berikutnya untuk pulih!`,
           tone: 'warn',
         });
-        // Troublemaker who escaped may leave a facility damaged!
-        triggerRandomFacilityDamage(isMaling ? 'dirusak maling saat kabur' : 'dirusak ulah preman');
+
+        const newMsgs: PhoneMessage[] = [
+          {
+            id: `threat_esc_${Date.now()}_${Math.random()}`,
+            sender: isMaling ? 'Pak Jai' : 'Bu Nora',
+            senderRole: isMaling ? 'Ketua Ronda' : 'Warga RT 01',
+            channel: 'grup_rt',
+            timeText: timeStr,
+            text: isMaling
+              ? `Aduh, maling lolos! Dampak: ${waDetails.join(', ')}. Guyub turun ${Math.abs(gPenalty)}. Segera amankan maling/preman berikutnya supaya barang kembali!`
+              : `Gawat rek, preman dibiarkan pergi! ${waDetails.join(', ')}. Tolong lebih sigap ya warga!`,
+            unread: true,
+          },
+        ];
+
+        if (becameRawan) {
+          newMsgs.unshift({
+            id: `rawan_${Date.now()}_${Math.random()}`,
+            sender: 'Pak RT 01',
+            senderRole: 'Teguran Resmi',
+            channel: 'grup_rt',
+            timeText: timeStr,
+            text: `TEGURAN PAK RT: Gangguan keamanan dibiarkan ${nextStreak}x berturut-turut! Status kampung kini RAWAN (ancaman lebih cepat, lampu gang rawan padam, & harga Warung +Rp 5.000 selama Rawan). Tangkap maling/preman untuk memulihkan!`,
+            unread: true,
+          });
+        }
+
+        setMessages((prev) => [...newMsgs, ...prev]);
+
+        // Escalated damage: prioritize Lampu Gang when RAWAN
+        triggerRandomFacilityDamage(
+          isMaling ? 'dirusak maling saat kabur' : 'dirusak ulah preman',
+          becameRawan ? 'lampu_gang' : undefined,
+          becameRawan ? 3 : 2
+        );
       }
     };
 
@@ -1372,7 +1543,22 @@ export default function App() {
         });
       }
     };
-  }, [minutes, applyDelta, showToast, triggerRandomFacilityDamage]);
+  }, [
+    minutes,
+    threatNeglectStreak,
+    stolenProps,
+    warungClosedUntil,
+    dompet,
+    kasRT01,
+    paketTaken,
+    jemuranDone,
+    overrides,
+    worldFacilities.hasPoskamling,
+    worldFacilities.hasWarung,
+    applyDelta,
+    showToast,
+    triggerRandomFacilityDamage,
+  ]);
 
   useEffect(() => {
     if (screen !== 'playing') return;
@@ -1446,6 +1632,10 @@ export default function App() {
       setJemuranDone(false);
       setPaketTaken(false);
       setLampuDone(false);
+      setThreatNeglectStreak(0);
+      setStolenProps([]);
+      setWarungClosedUntil(null);
+      setShowSecurityInfo(false);
       setFlags(initialFlags());
       setDuesPaidMonth(keepProgress?.duesPaidMonth ?? 0);
       sentWaKeysRef.current = new Set();
@@ -1495,6 +1685,7 @@ export default function App() {
   const handleToggleProposeMode = useCallback(() => {
     audio.unlock();
     audio.playTap();
+    setDemolishMode(false);
     setProposeMode((prev) => {
       const next = !prev;
       showToast({
@@ -1503,6 +1694,23 @@ export default function App() {
           ? 'Ketuk bangunan di layar 3D untuk langsung beri label & bentuk baru.'
           : 'Kembali ke mode bermain biasa.',
         tone: next ? 'good' : 'info',
+      });
+      return next;
+    });
+  }, [showToast]);
+
+  const handleToggleDemolishMode = useCallback(() => {
+    audio.unlock();
+    audio.playTap();
+    setProposeMode(false);
+    setDemolishMode((prev) => {
+      const next = !prev;
+      showToast({
+        title: next ? 'Mode Hancurkan aktif' : 'Mode Hancurkan selesai',
+        body: next
+          ? 'Ketuk bangunan, gapura, lampu, pohon, atau benda fisik di 3D untuk diajukan ke Pak RT.'
+          : 'Kembali ke mode bermain biasa.',
+        tone: next ? 'warn' : 'info',
       });
       return next;
     });
@@ -1802,6 +2010,51 @@ export default function App() {
       }
     },
     [showToast]
+  );
+
+  const handleDirectDemolishTarget = useCallback(
+    async (target: { id: string; label: string; kind: BuildingKind }) => {
+      if (customBuildings.some((cb) => cb.id === target.id)) {
+        await handleDeleteCustomBuilding(target.id);
+        return;
+      }
+      const res = await saveBuildingOverrideDirect({
+        buildingId: target.id,
+        label: target.label,
+        kind: target.kind,
+        demolished: true,
+        token: adminToken,
+      });
+      if (!res.ok) {
+        if (res.unauthorized) {
+          setAdminToken(null);
+          setAdminStatus((prev) => ({ ...prev, authenticated: false }));
+        }
+        showToast({
+          title: 'Gagal menghancurkan',
+          body: res.error,
+          tone: 'warn',
+        });
+        return;
+      }
+      audio.playCoin();
+      setOverrides(res.overrides);
+      syncCustomWorld(rawMapData, customRoads, customBuildings, res.overrides);
+      showToast({
+        title: 'Berhasil dihancurkan!',
+        body: `"${target.label}" sudah dihapus dari dunia permainan.`,
+        tone: 'good',
+      });
+    },
+    [
+      adminToken,
+      customBuildings,
+      customRoads,
+      rawMapData,
+      handleDeleteCustomBuilding,
+      syncCustomWorld,
+      showToast,
+    ]
   );
 
   const handleClaimAdmin = useCallback(
@@ -2196,6 +2449,17 @@ export default function App() {
 
     if (activePrompt.kind === 'npc' || activePrompt.kind === 'warung') {
       const npcId = activePrompt.targetId as AnyNpcId;
+      if ((activePrompt.kind === 'warung' || npcId === 'mba_sri') && warungClosed) {
+        const mins = Math.floor(warungRemainingSec / 60);
+        const secs = warungRemainingSec % 60;
+        audio.playTap();
+        showToast({
+          title: 'Warung Mba Sri tutup sementara',
+          body: `Takut ulah preman. Buka lagi ${mins}:${String(secs).padStart(2, '0')} atau setelah maling/preman diamankan.`,
+          tone: 'warn',
+        });
+        return;
+      }
       const session = buildDialogueForNpc(npcId, {
         role,
         playerName: playerName.trim() || ROLES_BY_ID[role].label,
@@ -2333,7 +2597,7 @@ export default function App() {
         sound: 'kentongan',
       });
     }
-  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, balaiOpen, activeBoardGame, damagedFacilities, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
+  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, balaiOpen, activeBoardGame, damagedFacilities, warungClosed, warungRemainingSec, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
 
   const handleMiniGameTap = useCallback(() => {
     if (!miniGame) return;
@@ -2429,16 +2693,28 @@ export default function App() {
   const handleSelectDialogueChoice = useCallback(
     (choice: DialogueChoice) => {
       if (!dialogue) return;
-      applyDelta(choice.delta);
-      const isGood = (choice.delta.guyub ?? 0) >= 6 || (choice.delta.ghibah ?? 0) < 0;
+      const applySurcharge =
+        dialogue.npcId === 'mba_sri' && isRawan && (choice.delta.dompet ?? 0) < 0;
+      const effectiveDelta: MetricDelta = applySurcharge
+        ? { ...choice.delta, dompet: (choice.delta.dompet ?? 0) - 5000 }
+        : choice.delta;
+      applyDelta(effectiveDelta);
+      if (applySurcharge) {
+        showToast({
+          title: 'Harga naik selama status RAWAN',
+          body: 'Biaya keamanan Warung +Rp 5.000. Amankan maling/preman agar normal lagi.',
+          tone: 'warn',
+        });
+      }
+      const isGood = (effectiveDelta.guyub ?? 0) >= 6 || (effectiveDelta.ghibah ?? 0) < 0;
       audio.playJulidSting(isGood);
 
       const nextTotalDelta: MetricDelta = {
-        guyub: (dialogue.totalDelta.guyub ?? 0) + (choice.delta.guyub ?? 0),
-        ghibah: (dialogue.totalDelta.ghibah ?? 0) + (choice.delta.ghibah ?? 0),
-        dompet: (dialogue.totalDelta.dompet ?? 0) + (choice.delta.dompet ?? 0),
-        kasRT01: (dialogue.totalDelta.kasRT01 ?? 0) + (choice.delta.kasRT01 ?? 0),
-        stamina: (dialogue.totalDelta.stamina ?? 0) + (choice.delta.stamina ?? 0),
+        guyub: (dialogue.totalDelta.guyub ?? 0) + (effectiveDelta.guyub ?? 0),
+        ghibah: (dialogue.totalDelta.ghibah ?? 0) + (effectiveDelta.ghibah ?? 0),
+        dompet: (dialogue.totalDelta.dompet ?? 0) + (effectiveDelta.dompet ?? 0),
+        kasRT01: (dialogue.totalDelta.kasRT01 ?? 0) + (effectiveDelta.kasRT01 ?? 0),
+        stamina: (dialogue.totalDelta.stamina ?? 0) + (effectiveDelta.stamina ?? 0),
       };
 
       const nextHistory = [
@@ -2498,7 +2774,7 @@ export default function App() {
         });
       }
     },
-    [dialogue, applyDelta, completeMissionById, showToast]
+    [dialogue, isRawan, applyDelta, completeMissionById, showToast]
   );
 
   // Desktop keyboard shortcuts (E/Space = action, P = phone, M = map, A = admin toggle)
@@ -2520,6 +2796,8 @@ export default function App() {
           !phoneOpen &&
           !fullMapOpen &&
           !editingBuilding &&
+          !demolishTarget &&
+          !showSecurityInfo &&
           !reviewOpen &&
           !balaiOpen &&
           !activeBoardGame
@@ -2532,6 +2810,8 @@ export default function App() {
           !phoneOpen &&
           !fullMapOpen &&
           !editingBuilding &&
+          !demolishTarget &&
+          !showSecurityInfo &&
           !reviewOpen &&
           !balaiOpen &&
           !activeBoardGame
@@ -2546,6 +2826,8 @@ export default function App() {
           !phoneOpen &&
           !fullMapOpen &&
           !editingBuilding &&
+          !demolishTarget &&
+          !showSecurityInfo &&
           !reviewOpen &&
           !balaiOpen &&
           !activeBoardGame
@@ -2594,6 +2876,8 @@ export default function App() {
     fullMapOpen,
     reviewOpen,
     editingBuilding,
+    demolishTarget,
+    showSecurityInfo,
     balaiOpen,
     activeBoardGame,
     handleMiniGameTap,
@@ -2610,6 +2894,8 @@ export default function App() {
       fullMapOpen ||
       reviewOpen ||
       editingBuilding ||
+      demolishTarget ||
+      showSecurityInfo ||
       balaiOpen ||
       activeBoardGame
     ) {
@@ -2670,20 +2956,29 @@ export default function App() {
     if (tap && tap.id === e.pointerId) {
       if (
         !tap.moved &&
-        proposeMode &&
         screen === 'playing' &&
         !phoneOpen &&
         !dialogue &&
         !fullMapOpen &&
         !reviewOpen &&
-        !editingBuilding
+        !editingBuilding &&
+        !demolishTarget &&
+        !showSecurityInfo
       ) {
-        const bId = engineRef.current?.pickBuildingAtClientPoint(e.clientX, e.clientY);
-        if (bId) {
-          const found = mapData.buildings.find((b) => b.id === bId);
-          if (found) {
+        if (demolishMode) {
+          const target = engineRef.current?.pickDemolishTargetAtClientPoint(e.clientX, e.clientY);
+          if (target) {
             audio.playTap();
-            setEditingBuilding(found);
+            setDemolishTarget(target);
+          }
+        } else if (proposeMode) {
+          const bId = engineRef.current?.pickBuildingAtClientPoint(e.clientX, e.clientY);
+          if (bId) {
+            const found = mapData.buildings.find((b) => b.id === bId);
+            if (found) {
+              audio.playTap();
+              setEditingBuilding(found);
+            }
           }
         }
       }
@@ -2691,7 +2986,16 @@ export default function App() {
     }
   };
   const onStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (screen !== 'playing' || phoneOpen || dialogue || fullMapOpen || reviewOpen || editingBuilding) {
+    if (
+      screen !== 'playing' ||
+      phoneOpen ||
+      dialogue ||
+      fullMapOpen ||
+      reviewOpen ||
+      editingBuilding ||
+      demolishTarget ||
+      showSecurityInfo
+    ) {
       return;
     }
     engineRef.current?.zoomCamera(e.deltaY * 0.012);
@@ -2873,8 +3177,33 @@ export default function App() {
                   <span className="text-white whitespace-nowrap">{formatRupiah(dompet)}</span>
                 </div>
 
-                {/* Stamina slim bar */}
+                {/* Stamina slim bar + tappable security/damage status */}
                 <div className="flex items-center gap-1.5">
+                  {hasSecurityAlert && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audio.unlock();
+                        audio.playTap();
+                        setShowSecurityInfo(true);
+                      }}
+                      className={`pointer-events-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold border shadow active:scale-95 ${
+                        isRawan
+                          ? 'bg-red-600/95 text-white border-red-300/70'
+                          : 'bg-amber-900/90 text-amber-100 border-amber-400/55'
+                      }`}
+                    >
+                      <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                      <span>
+                        {isRawan
+                          ? `RAWAN x${threatNeglectStreak}`
+                          : warungClosed
+                            ? 'Warung Tutup'
+                            : `${stolenProps.length} Barang Raib`}
+                      </span>
+                    </button>
+                  )}
                   {damagedFacilities.length > 0 && (
                     <span className="rounded-md bg-red-900/90 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/40">
                       {damagedFacilities.length} Rusak
@@ -2940,14 +3269,16 @@ export default function App() {
               </button>
             )}
 
-            {/* Active Propose Mode compact pill */}
+            {/* Active Propose / Demolish Mode compact pill */}
             {proposeMode &&
               !dialogue &&
               !phoneOpen &&
               !miniGame &&
               !fullMapOpen &&
               !reviewOpen &&
-              !editingBuilding && (
+              !editingBuilding &&
+              !demolishTarget &&
+              !showSecurityInfo && (
                 <div className="pointer-events-auto absolute left-3 top-[102px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
                   <span className="font-semibold">Label: ketuk bangunan 3D</span>
                   <button
@@ -2963,8 +3294,36 @@ export default function App() {
                 </div>
               )}
 
-            {/* Right-edge Zoom In/Out, Label & Admin Review Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
+            {demolishMode &&
+              !dialogue &&
+              !phoneOpen &&
+              !miniGame &&
+              !fullMapOpen &&
+              !reviewOpen &&
+              !editingBuilding &&
+              !demolishTarget &&
+              !showSecurityInfo && (
+                <div
+                  className="pointer-events-auto absolute left-3 top-[102px] z-20 flex items-center gap-2 rounded-xl border border-red-400/70 bg-[#261114]/95 px-3 py-1.5 text-[11px] text-red-100 shadow-lg"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-300" />
+                  <span className="font-semibold">Hancurkan: ketuk objek fisik apa pun di 3D</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleDemolishMode();
+                    }}
+                    className="rounded-lg bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white"
+                  >
+                    Selesai
+                  </button>
+                </div>
+              )}
+
+            {/* Right-edge Zoom In/Out, Label, Hancurkan & Admin Review Controls */}
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div
                 className="pointer-events-auto absolute right-3 top-[120px] z-20 flex flex-col gap-1.5"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -3013,6 +3372,19 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={handleToggleDemolishMode}
+                  aria-label="Hancurkan objek di permainan"
+                  title="Hancurkan bangunan, lampu jalan, atau pohon"
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                    demolishMode
+                      ? 'border-red-400 bg-red-500 text-white shadow-lg shadow-red-500/30'
+                      : 'border-red-400/45 bg-[#151b23]/88 text-red-300'
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={handleOpenReview}
                   aria-label="Panel Pak RT / Admin"
                   title="Masuk Admin / Tinjau Ijin & Usulan Warga"
@@ -3033,7 +3405,7 @@ export default function App() {
             )}
 
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div className="pointer-events-none absolute inset-x-4 bottom-[148px] z-10 flex flex-col items-center gap-1 text-center">
                 {customRoads.length === 0 && customBuildings.length === 0 ? (
                   <button
@@ -3094,7 +3466,7 @@ export default function App() {
             )}
 
             {/* One-Handed Portrait Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !balaiOpen && !activeBoardGame && (
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <TouchControls
                 onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
                 onSprint={(active) => engineRef.current?.setSprint(active)}
@@ -3373,6 +3745,113 @@ export default function App() {
                 }}
                 onClose={() => setEditingBuilding(null)}
               />
+            )}
+
+            {demolishTarget && (
+              <DemolishRequestModal
+                buildingId={demolishTarget.id}
+                buildingLabel={demolishTarget.label}
+                buildingKind={demolishTarget.kind}
+                defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
+                isAdmin={adminStatus.authenticated}
+                onSubmitRequest={handleRequestDemolish}
+                onDirectDemolish={async () => {
+                  const target = demolishTarget;
+                  if (target) {
+                    await handleDirectDemolishTarget(target);
+                  }
+                }}
+                onOpenAdminLogin={() => {
+                  setDemolishTarget(null);
+                  void handleOpenReview();
+                }}
+                onClose={() => setDemolishTarget(null)}
+              />
+            )}
+
+            {showSecurityInfo && (
+              <div
+                className="pointer-events-auto absolute inset-0 z-[65] flex items-center justify-center bg-black/70 p-3"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowSecurityInfo(false);
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div
+                  className="w-full max-w-[350px] rounded-3xl border border-red-400/45 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-300">
+                        <ShieldAlert className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-white">
+                          Info Keamanan Kampung
+                        </h3>
+                        <p className="text-[11px] text-white/65">
+                          {isRawan
+                            ? `Status: RAWAN (${threatNeglectStreak}x pembiaran)`
+                            : 'Status: Waspada'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowSecurityInfo(false)}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white"
+                      aria-label="Tutup"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 space-y-2 text-xs text-white/85">
+                    {isRawan && (
+                      <div className="rounded-xl border border-red-400/40 bg-red-950/50 p-2.5">
+                        <p className="font-bold text-red-200">Status Kampung RAWAN</p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-red-100/85">
+                          Maling/preman muncul lebih cepat, lampu gang rawan padam, dan belanja di Warung Mba Sri naik +Rp 5.000.
+                        </p>
+                      </div>
+                    )}
+                    {warungClosed && (
+                      <div className="rounded-xl border border-amber-400/40 bg-amber-950/45 p-2.5">
+                        <p className="font-bold text-amber-200">Warung Mba Sri Tutup Sementara</p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-amber-100/85">
+                          Mba Sri takut ulah preman. Buka otomatis dalam{' '}
+                          {Math.floor(warungRemainingSec / 60)}:
+                          {String(warungRemainingSec % 60).padStart(2, '0')}.
+                        </p>
+                      </div>
+                    )}
+                    {stolenProps.length > 0 && (
+                      <div className="rounded-xl border border-white/15 bg-white/5 p-2.5">
+                        <p className="font-bold text-white">Barang Warga Raib Sementara</p>
+                        <p className="mt-0.5 text-[11px] text-white/75">
+                          {stolenProps
+                            .map((id) =>
+                              id === 'paket_cod'
+                                ? 'Paket COD'
+                                : id === 'jemuran'
+                                  ? 'Jemuran Baju'
+                                  : id === 'motor_1'
+                                    ? 'Motor Matic Merah'
+                                    : 'Motor Matic Biru'
+                            )
+                            .join(', ')}
+                        </p>
+                      </div>
+                    )}
+                    <p className="rounded-xl border border-[#25a366]/40 bg-[#13291f] p-2.5 text-[11px] leading-snug text-[#bbf7d0]">
+                      Cara memulihkan: kejar & amankan maling atau preman berikutnya pakai tombol{' '}
+                      <span className="font-bold">Pukul</span> atau <span className="font-bold">Sleeding</span>. Semua barang akan kembali, Warung buka lagi, dan status RAWAN dicabut.
+                    </p>
+                  </div>
+                </div>
+              </div>
             )}
 
             {miniGame && (

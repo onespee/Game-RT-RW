@@ -1040,8 +1040,18 @@ async function startServer() {
       return;
     }
 
+    if (body.demolished === true && !isTokenValid(extractBearerToken(req))) {
+      res.status(401).json({ error: 'Akses Admin diperlukan untuk menghancurkan objek.' });
+      return;
+    }
+
     const current = readOverrides();
-    current[buildingId] = { buildingId, label, kind };
+    current[buildingId] = {
+      buildingId,
+      label,
+      kind,
+      ...(body.demolished === true ? { demolished: true } : {}),
+    };
     writeOverrides(current);
     res.json({ ok: true, override: current[buildingId], overrides: current });
   });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   AnyNpcId,
+  BuildingKind,
   BuildingOverride,
   FacilityDamage,
   FacilityLevels,
@@ -97,6 +98,8 @@ export interface EngineStateSync {
   modalOpen?: boolean;
   weatherCondition?: WeatherCondition;
   damagedFacilities?: FacilityDamage[];
+  stolenProps?: string[];
+  isRawan?: boolean;
 }
 
 interface BoxCollider {
@@ -223,6 +226,8 @@ export class KampungEngine {
   private kentonganMesh: THREE.Mesh | null = null;
   private kentonganSwing = 0;
   private paketMesh: THREE.Mesh | null = null;
+  private motor1Mesh: THREE.Object3D | null = null;
+  private motor2Mesh: THREE.Object3D | null = null;
   private beaconGroup: THREE.Group;
   private beaconRing: THREE.Mesh;
   private beaconArrow: THREE.Mesh;
@@ -743,6 +748,34 @@ export class KampungEngine {
     return null;
   }
 
+  public pickDemolishTargetAtClientPoint(
+    clientX: number,
+    clientY: number
+  ): { id: string; label: string; kind: BuildingKind } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
+    for (const hit of hits) {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        if (typeof cur.userData?.buildingId === 'string') {
+          const id = cur.userData.buildingId as string;
+          const label =
+            typeof cur.userData?.targetLabel === 'string' && cur.userData.targetLabel.trim()
+              ? (cur.userData.targetLabel as string)
+              : id;
+          const kind = (cur.userData?.targetKind as BuildingKind | undefined) ?? 'house';
+          return { id, label, kind };
+        }
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
   private expandMapForPlayability(raw: MapDataset): MapDataset {
     // Expand tight real-world kampung alleys in 3D space while keeping Google Maps/OSM 1:1 accurate
     const isScaled = raw.source === 'osm_live' || raw.source === 'custom_empty';
@@ -894,8 +927,11 @@ export class KampungEngine {
     this.lampBulbMats = [];
     this.windowMats = [];
     this.gotTrashGroups = [];
+    this.kentonganMesh = null;
     this.jemuranClothes = null;
     this.paketMesh = null;
+    this.motor1Mesh = null;
+    this.motor2Mesh = null;
     this.swimmingFish = [];
 
     // Ground plane extending beyond playable zone to horizon fog
@@ -1166,12 +1202,13 @@ export class KampungEngine {
     const overriddenKinds = new Set<string>();
     for (const b of this.map.buildings) {
       const ov = this.overrides[b.id];
-      if (ov && ov.kind !== 'house') overriddenKinds.add(ov.kind);
+      if (ov && !ov.demolished && ov.kind !== 'house') overriddenKinds.add(ov.kind);
     }
 
     // Extruded kampung houses from OSM / fallback — transformed live by Admin overrides & recorded place kinds!
     for (const b of this.map.buildings) {
       const ov = this.overrides[b.id];
+      if (ov?.demolished) continue;
       const effectiveKind = ov?.kind ?? b.suggestedKind;
       let minX = Infinity;
       let maxX = -Infinity;
@@ -1427,7 +1464,31 @@ export class KampungEngine {
         }
       }
 
+      const fallbackTargetLabel =
+        effectiveKind === 'pju'
+          ? 'Lampu Jalan (PJU)'
+          : effectiveKind === 'tanaman_hias'
+            ? 'Tanaman Hias'
+            : effectiveKind === 'tanaman_sayur'
+              ? 'Tanaman Sayur'
+              : effectiveKind === 'jembatan'
+                ? 'Jembatan'
+                : effectiveKind === 'keramba_ikan'
+                  ? 'Ternak Ikan'
+                  : effectiveKind === 'warung'
+                    ? 'Warung'
+                    : effectiveKind === 'musala'
+                      ? 'Musala'
+                      : effectiveKind === 'poskamling'
+                        ? 'Poskamling'
+                        : effectiveKind === 'gapura'
+                          ? 'Gapura'
+                          : effectiveKind === 'balai_rt'
+                            ? 'Balai RT'
+                            : b.id;
       obj.userData.buildingId = b.id;
+      obj.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
+      obj.userData.targetKind = effectiveKind;
       this.worldGroup.add(obj);
       if (!isWalkableZone) {
         this.buildingObjects.push(obj);
@@ -1547,18 +1608,33 @@ export class KampungEngine {
 
     if (isCustomEmpty) {
       // Custom-built world: only spawn props & NPCs beside landmarks actually built by the user!
-      if (overriddenKinds.has('rumah_pemain')) {
+      if (overriddenKinds.has('rumah_pemain') && !this.overrides.prop_jemuran?.demolished) {
         const jemuran = buildJemuran();
         jemuran.group.position.set(A.jemuran.x, 0, A.jemuran.z);
+        jemuran.group.userData = {
+          buildingId: 'prop_jemuran',
+          targetLabel: 'Jemuran Baju',
+          targetKind: 'house' as BuildingKind,
+        };
         this.worldGroup.add(jemuran.group);
+        this.buildingObjects.push(jemuran.group);
         this.jemuranClothes = jemuran.clothesGroup;
       }
 
       if (overriddenKinds.has('poskamling')) {
-        const motor1 = buildMotorMatic(0xd94e4e);
-        motor1.position.set(A.poskamling.x - 3.6, 0, A.poskamling.z + 2.4);
-        motor1.rotation.y = 0.6;
-        this.worldGroup.add(motor1);
+        if (!this.overrides.prop_motor_1?.demolished) {
+          const motor1 = buildMotorMatic(0xd94e4e);
+          motor1.position.set(A.poskamling.x - 3.6, 0, A.poskamling.z + 2.4);
+          motor1.rotation.y = 0.6;
+          motor1.userData = {
+            buildingId: 'prop_motor_1',
+            targetLabel: 'Motor Matic Merah',
+            targetKind: 'house' as BuildingKind,
+          };
+          this.worldGroup.add(motor1);
+          this.buildingObjects.push(motor1);
+          this.motor1Mesh = motor1;
+        }
         const pakJai = NPC_PROFILES.find((n) => n.id === 'pak_jai');
         if (pakJai) {
           const built = buildNpcGroup(pakJai, this.textures);
@@ -1576,10 +1652,19 @@ export class KampungEngine {
       }
 
       if (overriddenKinds.has('warung')) {
-        const motor2 = buildMotorMatic(0x2b50aa);
-        motor2.position.set(A.warung_sri.x + 3.6, 0, A.warung_sri.z + 2.0);
-        motor2.rotation.y = -1.1;
-        this.worldGroup.add(motor2);
+        if (!this.overrides.prop_motor_2?.demolished) {
+          const motor2 = buildMotorMatic(0x2b50aa);
+          motor2.position.set(A.warung_sri.x + 3.6, 0, A.warung_sri.z + 2.0);
+          motor2.rotation.y = -1.1;
+          motor2.userData = {
+            buildingId: 'prop_motor_2',
+            targetLabel: 'Motor Matic Biru',
+            targetKind: 'house' as BuildingKind,
+          };
+          this.worldGroup.add(motor2);
+          this.buildingObjects.push(motor2);
+          this.motor2Mesh = motor2;
+        }
         const mbaSri = NPC_PROFILES.find((n) => n.id === 'mba_sri');
         if (mbaSri) {
           const built = buildNpcGroup(mbaSri, this.textures);
@@ -1645,11 +1730,20 @@ export class KampungEngine {
             const hitsBuilding = this.map.buildings.some((mb) => Math.hypot(mb.cx - lx, mb.cz - lz) < 4.5);
             if (hitsBuilding) continue;
 
+            const lampIndex = placedLamps.length;
             placedLamps.push({ x: lx, z: lz });
+            const lampId = `auto_lamp_${lampIndex}`;
+            if (this.overrides[lampId]?.demolished) continue;
             const lamp = buildStreetLamp(lampLv);
             lamp.group.position.set(lx, 0, lz);
             lamp.group.rotation.y = side === 1 ? rotY : rotY + Math.PI;
+            lamp.group.userData = {
+              buildingId: lampId,
+              targetLabel: `Lampu Jalan #${lampIndex + 1}`,
+              targetKind: 'pju' as BuildingKind,
+            };
             this.worldGroup.add(lamp.group);
+            this.buildingObjects.push(lamp.group);
             this.lampBulbMats.push(lamp.bulbMat);
 
             if (dynLightCount < maxDynLights && Math.hypot(lx, lz) < 75) {
@@ -1684,10 +1778,19 @@ export class KampungEngine {
         [-92, 122, 1.85],
         [-136, 40, 2.0],
       ];
-      for (const [tx, tz, ts] of horizonTrees) {
+      for (let idx = 0; idx < horizonTrees.length; idx++) {
+        const treeId = `auto_tree_h_${idx}`;
+        if (this.overrides[treeId]?.demolished) continue;
+        const [tx, tz, ts] = horizonTrees[idx];
         const tree = buildTree(ts);
         tree.position.set(tx, 0, tz);
+        tree.userData = {
+          buildingId: treeId,
+          targetLabel: `Pohon #${idx + 1}`,
+          targetKind: 'tanaman_hias' as BuildingKind,
+        };
         this.worldGroup.add(tree);
+        this.buildingObjects.push(tree);
       }
 
       this.applyTaskVisuals();
@@ -1696,10 +1799,16 @@ export class KampungEngine {
     }
 
     // Default fallback landmarks if not yet mapped to an OSM building by Admin
-    if (!overriddenKinds.has('rumah_pemain')) {
+    if (!overriddenKinds.has('rumah_pemain') && !this.overrides.starter_rumah_pemain?.demolished) {
       const rumahPemain = buildRumahPemain(this.textures);
       rumahPemain.position.set(A.rumah_pemain.x, 0, A.rumah_pemain.z);
+      rumahPemain.userData = {
+        buildingId: 'starter_rumah_pemain',
+        targetLabel: 'Rumah Warga (Awal)',
+        targetKind: 'rumah_pemain' as BuildingKind,
+      };
       this.worldGroup.add(rumahPemain);
+      this.buildingObjects.push(rumahPemain);
       this.colliders.push({
         kind: 'box',
         minX: A.rumah_pemain.x - 2.8,
@@ -1709,10 +1818,16 @@ export class KampungEngine {
       });
     }
 
-    if (!overriddenKinds.has('poskamling')) {
+    if (!overriddenKinds.has('poskamling') && !this.overrides.starter_poskamling?.demolished) {
       const poskamling = buildPoskamling(this.textures, this.facilityLevels.poskamling);
       poskamling.group.position.set(A.poskamling.x, 0, A.poskamling.z);
+      poskamling.group.userData = {
+        buildingId: 'starter_poskamling',
+        targetLabel: 'Poskamling (Awal)',
+        targetKind: 'poskamling' as BuildingKind,
+      };
       this.worldGroup.add(poskamling.group);
+      this.buildingObjects.push(poskamling.group);
       this.kentonganMesh = poskamling.kentonganMesh;
       this.lampBulbMats.push(poskamling.lampBulb);
       const posLight = new THREE.PointLight(
@@ -1730,11 +1845,17 @@ export class KampungEngine {
       this.nightLights.push(posLight);
     }
 
-    if (!overriddenKinds.has('warung')) {
+    if (!overriddenKinds.has('warung') && !this.overrides.starter_warung?.demolished) {
       const warung = buildWarungMbaSri(this.textures);
       warung.group.position.set(A.warung_sri.x, 0, A.warung_sri.z);
       warung.group.rotation.y = A.warung_sri.rotY;
+      warung.group.userData = {
+        buildingId: 'starter_warung',
+        targetLabel: 'Warung Mba Sri (Awal)',
+        targetKind: 'warung' as BuildingKind,
+      };
       this.worldGroup.add(warung.group);
+      this.buildingObjects.push(warung.group);
       this.lampBulbMats.push(warung.lampBulb);
       const warungLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
       warungLight.position.set(A.warung_sri.x + 2.2, 2.4, A.warung_sri.z);
@@ -1749,11 +1870,17 @@ export class KampungEngine {
       });
     }
 
-    if (!overriddenKinds.has('musala')) {
+    if (!overriddenKinds.has('musala') && !this.overrides.starter_musala?.demolished) {
       const musala = buildMusala(this.textures, this.facilityLevels.musala);
       musala.position.set(A.musala.x, 0, A.musala.z);
       musala.rotation.y = A.musala.rotY;
+      musala.userData = {
+        buildingId: 'starter_musala',
+        targetLabel: 'Musala (Awal)',
+        targetKind: 'musala' as BuildingKind,
+      };
       this.worldGroup.add(musala);
+      this.buildingObjects.push(musala);
       this.colliders.push({
         kind: 'box',
         minX: A.musala.x - 2.6,
@@ -1763,45 +1890,95 @@ export class KampungEngine {
       });
     }
 
-    // Portal Gang Dinoyo RT 1 / RW 5
-    const portal = buildPortalGang(this.textures);
-    portal.position.set(0, 0, 21.8);
-    this.worldGroup.add(portal);
+    // Portal / Gapura Gang Dinoyo RT 1 / RW 5
+    if (!this.overrides.starter_gapura?.demolished) {
+      const portal = buildPortalGang(this.textures);
+      portal.position.set(0, 0, 21.8);
+      portal.userData = {
+        buildingId: 'starter_gapura',
+        targetLabel: 'Gapura Gang Dinoyo',
+        targetKind: 'gapura' as BuildingKind,
+      };
+      this.worldGroup.add(portal);
+      this.buildingObjects.push(portal);
+    }
 
     // 3 Got / Saluran Air spots
     (['got_1', 'got_2', 'got_3'] as LandmarkAnchor['id'][]).forEach((gid, idx) => {
+      const gotId = `starter_got_${idx + 1}`;
+      if (this.overrides[gotId]?.demolished) return;
       const got = buildGotSpot();
       got.group.position.set(A[gid].x, 0, A[gid].z);
       if (idx === 2) got.group.rotation.y = Math.PI / 2;
+      got.group.userData = {
+        buildingId: gotId,
+        targetLabel: `Saluran Air / Got #${idx + 1}`,
+        targetKind: 'jembatan' as BuildingKind,
+      };
       this.worldGroup.add(got.group);
+      this.buildingObjects.push(got.group);
       this.gotTrashGroups.push(got.trashGroup);
     });
 
     // Ibu's Jemuran
-    const jemuran = buildJemuran();
-    jemuran.group.position.set(A.jemuran.x, 0, A.jemuran.z);
-    this.worldGroup.add(jemuran.group);
-    this.jemuranClothes = jemuran.clothesGroup;
+    if (!this.overrides.prop_jemuran?.demolished) {
+      const jemuran = buildJemuran();
+      jemuran.group.position.set(A.jemuran.x, 0, A.jemuran.z);
+      jemuran.group.userData = {
+        buildingId: 'prop_jemuran',
+        targetLabel: 'Jemuran Baju',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(jemuran.group);
+      this.buildingObjects.push(jemuran.group);
+      this.jemuranClothes = jemuran.clothesGroup;
+    }
 
     // Mbak-mbak's COD package box
-    this.paketMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.6, 0.45, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0xc69c6d, roughness: 0.85 })
-    );
-    this.paketMesh.position.set(A.paket_cod.x, 0.225, A.paket_cod.z);
-    this.paketMesh.castShadow = true;
-    this.worldGroup.add(this.paketMesh);
+    if (!this.overrides.prop_paket_cod?.demolished) {
+      this.paketMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.45, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0xc69c6d, roughness: 0.85 })
+      );
+      this.paketMesh.position.set(A.paket_cod.x, 0.225, A.paket_cod.z);
+      this.paketMesh.castShadow = true;
+      this.paketMesh.userData = {
+        buildingId: 'prop_paket_cod',
+        targetLabel: 'Paket COD',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(this.paketMesh);
+      this.buildingObjects.push(this.paketMesh);
+    }
 
     // Parked motor matic props for authentic kampung feel
-    const motor1 = buildMotorMatic(0xd94e4e);
-    motor1.position.set(A.poskamling.x - 3.2, 0, A.poskamling.z + 2.2);
-    motor1.rotation.y = 0.6;
-    this.worldGroup.add(motor1);
+    if (!this.overrides.prop_motor_1?.demolished) {
+      const motor1 = buildMotorMatic(0xd94e4e);
+      motor1.position.set(A.poskamling.x - 3.2, 0, A.poskamling.z + 2.2);
+      motor1.rotation.y = 0.6;
+      motor1.userData = {
+        buildingId: 'prop_motor_1',
+        targetLabel: 'Motor Matic Merah',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(motor1);
+      this.buildingObjects.push(motor1);
+      this.motor1Mesh = motor1;
+    }
 
-    const motor2 = buildMotorMatic(0x2b50aa);
-    motor2.position.set(A.warung_sri.x + 3.2, 0, A.warung_sri.z + 1.8);
-    motor2.rotation.y = -1.1;
-    this.worldGroup.add(motor2);
+    if (!this.overrides.prop_motor_2?.demolished) {
+      const motor2 = buildMotorMatic(0x2b50aa);
+      motor2.position.set(A.warung_sri.x + 3.2, 0, A.warung_sri.z + 1.8);
+      motor2.rotation.y = -1.1;
+      motor2.userData = {
+        buildingId: 'prop_motor_2',
+        targetLabel: 'Motor Matic Biru',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(motor2);
+      this.buildingObjects.push(motor2);
+      this.motor2Mesh = motor2;
+    }
 
     // Street lamps (key center lamp doubles as Pemuda's role task!)
     const lampSpots: Array<[number, number]> = [
@@ -1812,9 +1989,17 @@ export class KampungEngine {
       [18, 22],
     ];
     lampSpots.forEach(([lx, lz], i) => {
+      const lampId = `auto_lamp_${i}`;
+      if (this.overrides[lampId]?.demolished) return;
       const lamp = buildStreetLamp(this.facilityLevels.penerangan);
       lamp.group.position.set(lx, 0, lz);
+      lamp.group.userData = {
+        buildingId: lampId,
+        targetLabel: `Lampu Gang #${i + 1}`,
+        targetKind: 'pju' as BuildingKind,
+      };
       this.worldGroup.add(lamp.group);
+      this.buildingObjects.push(lamp.group);
       this.lampBulbMats.push(lamp.bulbMat);
       if (i < (this.facilityLevels.penerangan >= 2 ? 5 : 3)) {
         const pt = new THREE.PointLight(
@@ -1847,10 +2032,19 @@ export class KampungEngine {
       [-8, -1, 0.88],
       [24, 9, 1.0],
     ];
-    for (const [tx, tz, ts] of treeRing) {
+    for (let idx = 0; idx < treeRing.length; idx++) {
+      const treeId = `auto_tree_r_${idx}`;
+      if (this.overrides[treeId]?.demolished) continue;
+      const [tx, tz, ts] = treeRing[idx];
       const tree = buildTree(ts);
       tree.position.set(tx, 0, tz);
+      tree.userData = {
+        buildingId: treeId,
+        targetLabel: `Pohon #${idx + 1}`,
+        targetKind: 'tanaman_hias' as BuildingKind,
+      };
       this.worldGroup.add(tree);
+      this.buildingObjects.push(tree);
     }
 
     // Spawn 4 julid NPCs + Mba Sri
@@ -2331,14 +2525,21 @@ export class KampungEngine {
   }
 
   private applyTaskVisuals() {
+    const stolen = new Set(this.state.stolenProps ?? []);
     this.gotTrashGroups.forEach((tg, i) => {
       tg.visible = !this.state.gotCleaned[i];
     });
     if (this.jemuranClothes) {
-      this.jemuranClothes.visible = !this.state.jemuranDone;
+      this.jemuranClothes.visible = !this.state.jemuranDone && !stolen.has('jemuran');
     }
     if (this.paketMesh) {
-      this.paketMesh.visible = !this.state.paketTaken;
+      this.paketMesh.visible = !this.state.paketTaken && !stolen.has('paket_cod');
+    }
+    if (this.motor1Mesh) {
+      this.motor1Mesh.visible = !stolen.has('motor_1');
+    }
+    if (this.motor2Mesh) {
+      this.motor2Mesh.visible = !stolen.has('motor_2');
     }
     if (this.playerRig?.carriedProp) {
       this.playerRig.carriedProp.visible = this.state.hasKeyItem;
@@ -2889,7 +3090,9 @@ export class KampungEngine {
         if (t.life <= 0) {
           const kind = t.kind;
           this.clearActiveThreat();
-          this.threatSpawnCooldown = 45 + Math.random() * 20;
+          this.threatSpawnCooldown = this.state.isRawan
+            ? 24 + Math.random() * 14
+            : 45 + Math.random() * 20;
           this.callbacks.onThreatEvent?.({ type: 'escaped', kind });
         }
       }

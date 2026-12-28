@@ -327,8 +327,16 @@ export class GlobalStateDO extends DurableObject {
       if (!label && kind === 'house') {
         return jsonError('Isi label bangunan atau pilih jenis khusus.', 400);
       }
+      if (parsed.data.demolished === true && !this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghancurkan objek.', 401);
+      }
       const current = this.readOverrides();
-      current[buildingId] = { buildingId, label, kind };
+      current[buildingId] = {
+        buildingId,
+        label,
+        kind,
+        ...(parsed.data.demolished === true ? { demolished: true } : {}),
+      };
       this.writeOverrides(current);
       return jsonResponse({ ok: true, override: current[buildingId], overrides: current });
     }
