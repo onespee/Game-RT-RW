@@ -27,6 +27,7 @@ import {
   BuildingOverride,
   BuildingProposal,
   BuildStartChoice,
+  CharacterAppearance,
   ChatMessage,
   CitizenFlags,
   CustomBuilding,
@@ -51,6 +52,7 @@ import {
   PrayerName,
   PrayerSchedule,
   RoleId,
+  RoomListItem,
   SavedProgress,
   ToastNotice,
   WeatherInfo,
@@ -60,6 +62,12 @@ import {
   getJulidTierLabel,
   getPhaseFromMinutes,
 } from './game/types';
+import {
+  getDefaultAppearanceForRole,
+  getRoomDisplayName,
+  loadSavedAppearance,
+  saveAppearance,
+} from './game/appearance';
 import {
   FALLBACK_PRAYER_SCHEDULE,
   FALLBACK_WEATHER,
@@ -85,6 +93,7 @@ import {
   fetchCustomBuildings,
   fetchCustomRoads,
   fetchFacilityLevels,
+  fetchRooms,
   loadBuildingOverrides,
   loadLocalCustomBuildings,
   loadLocalCustomRoads,
@@ -247,6 +256,7 @@ export default function App() {
 
   const [saved, setSaved] = useState<SavedProgress | null>(() => loadSave());
   const [roomCode, setRoomCode] = useState<string>(() => loadSavedRoomCode());
+  const [rooms, setRooms] = useState<RoomListItem[]>([]);
   const [peers, setPeers] = useState<PeerPlayer[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [mpConnected, setMpConnected] = useState(false);
@@ -295,6 +305,11 @@ export default function App() {
 
   const [screen, setScreen] = useState<'title' | 'playing' | 'summary'>('title');
   const [role, setRole] = useState<RoleId>('bapak');
+  const [appearance, setAppearance] = useState<CharacterAppearance>(() => {
+    const s = loadSave();
+    if (s?.appearance) return s.appearance;
+    return loadSavedAppearance(s?.role ?? 'bapak');
+  });
   const [playerName, setPlayerName] = useState<string>(() => loadSave()?.playerName ?? '');
   const [day, setDay] = useState(1);
   const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
@@ -573,6 +588,7 @@ export default function App() {
       fetchFacilityLevels(initialRoom),
       fetchBuildingProposals(),
       fetchAdminStatus(null),
+      fetchRooms(),
     ]).then(
       ([
         realRoadsBase,
@@ -582,6 +598,7 @@ export default function App() {
         loadedFacilityLevels,
         loadedProposals,
         loadedAdminStatus,
+        loadedRooms,
       ]) => {
         rawMapDataRef.current = realRoadsBase;
         setRawMapData(realRoadsBase);
@@ -591,6 +608,7 @@ export default function App() {
         setFacilityLevels(loadedFacilityLevels);
         setProposals(loadedProposals);
         setAdminStatus(loadedAdminStatus);
+        setRooms(loadedRooms);
         overridesRef.current = loadedOverrides;
         customRoadsRef.current = loadedCustomRoads;
         customBuildingsRef.current = loadedCustomBuildings;
@@ -890,14 +908,16 @@ export default function App() {
       moving,
       role,
       name: playerName.trim() || ROLES_BY_ID[role].label,
+      appearance,
     });
-  }, [screen, telemetry.x, telemetry.z, telemetry.yaw, role, playerName]);
+  }, [screen, telemetry.x, telemetry.z, telemetry.yaw, role, playerName, appearance]);
 
   // Sync React state to Three.js engine cleanly via ref
   useEffect(() => {
     engineRef.current?.syncState({
       screen,
       role,
+      appearance,
       minutes,
       kasRT01,
       gotCleaned,
@@ -928,6 +948,7 @@ export default function App() {
   }, [
     screen,
     role,
+    appearance,
     minutes,
     kasRT01,
     gotCleaned,
@@ -989,6 +1010,7 @@ export default function App() {
 
     const nextSave: SavedProgress = {
       role,
+      appearance,
       playerName: playerName.trim(),
       day: day + 1,
       guyub,
@@ -1619,6 +1641,15 @@ export default function App() {
 
   const startDay = useCallback(
     (nextRole: RoleId, startDayNum: number, keepProgress?: SavedProgress) => {
+      const displayName = playerName.trim() || keepProgress?.playerName?.trim() || '';
+      if (!displayName) {
+        showToast({
+          title: 'Nama wajib diisi',
+          body: 'Tulis nama panggilanmu dulu sebelum masuk ke kampung.',
+          tone: 'warn',
+        });
+        return;
+      }
       audio.unlock();
       const playableRole: RoleId = nextRole === 'pak_rt' ? 'bapak' : nextRole;
       const prof = ROLES_BY_ID[playableRole];
@@ -1650,9 +1681,15 @@ export default function App() {
       setMiniGame(null);
       setSummaryData(null);
       engineRef.current?.resetPlayerPosition();
-      const displayName = playerName.trim() || prof.label;
       if (keepProgress?.playerName && !playerName.trim()) {
         setPlayerName(keepProgress.playerName);
+      }
+      const nextAppearance = keepProgress?.appearance ?? appearance;
+      if (keepProgress?.appearance) {
+        setAppearance(keepProgress.appearance);
+        saveAppearance(keepProgress.appearance);
+      } else {
+        saveAppearance(appearance);
       }
       const cleanRoom = sanitizeRoomCode(roomCode);
       setRoomCode(cleanRoom);
@@ -1662,6 +1699,7 @@ export default function App() {
         clientId: clientIdRef.current,
         name: displayName,
         role: playableRole,
+        appearance: nextAppearance,
         x: 0,
         z: 4.5,
         yaw: Math.PI,
@@ -1678,11 +1716,53 @@ export default function App() {
       const startWalletDisplay = keepProgress ? keepProgress.dompet : prof.startWallet;
       showToast({
         title: `Hari ${startDayNum} · ${displayName}`,
-        body: `Modal uang saku ${formatRupiah(startWalletDisplay)} · Ruang ${cleanRoom}`,
+        body: `Modal uang saku ${formatRupiah(startWalletDisplay)} · ${getRoomDisplayName(cleanRoom)}`,
         tone: 'info',
       });
     },
-    [playerName, roomCode, worldFacilities, startBuildChoice, showToast]
+    [playerName, appearance, roomCode, worldFacilities, startBuildChoice, showToast]
+  );
+
+  const handleRefreshRooms = useCallback(() => {
+    fetchRooms().then((list) => setRooms(list));
+  }, []);
+
+  const handleSelectRoom = useCallback(
+    (code: string) => {
+      audio.unlock();
+      audio.playTap();
+      const clean = sanitizeRoomCode(code);
+      setRoomCode(clean);
+      saveRoomCode(clean);
+      Promise.all([
+        fetchCustomRoads(clean),
+        fetchCustomBuildings(clean),
+        fetchFacilityLevels(clean),
+      ]).then(([nextRoads, nextBuildings, nextLevels]) => {
+        customRoadsRef.current = nextRoads;
+        customBuildingsRef.current = nextBuildings;
+        setCustomRoads(nextRoads);
+        setCustomBuildings(nextBuildings);
+        setFacilityLevels(nextLevels);
+        const eng = engineRef.current;
+        if (eng) {
+          eng.updateFacilityLevels(nextLevels);
+          const mergedOv = {
+            ...overridesRef.current,
+            ...deriveOverridesFromCustomBuildings(nextBuildings),
+          };
+          const merged = mergeCustomBuildingsIntoMap(
+            mergeCustomRoadsIntoMap(rawMapDataRef.current, nextRoads),
+            nextBuildings
+          );
+          eng.updateMap(
+            { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+            mergedOv
+          );
+        }
+      });
+    },
+    []
   );
 
   const handleToggleProposeMode = useCallback(() => {
@@ -3034,9 +3114,9 @@ export default function App() {
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-white/55">Ruang RT</span>
+            <span className="text-white/55">Kampung RT</span>
             <span className="font-mono font-semibold text-[#7dd3fc]">
-              {roomCode} · {peers.length + 1} online
+              {getRoomDisplayName(roomCode)} · {peers.length + 1} online
             </span>
           </div>
           <div className="flex justify-between">
@@ -3107,17 +3187,22 @@ export default function App() {
             playerName={playerName}
             onPlayerNameChange={setPlayerName}
             roomCode={roomCode}
-            onRoomCodeChange={(code) => {
-              setRoomCode(code);
-              if (code.length >= 3) {
-                saveRoomCode(code);
-              }
-            }}
+            rooms={rooms}
+            onSelectRoom={handleSelectRoom}
+            onRefreshRooms={handleRefreshRooms}
             onlineCount={peers.length + 1}
             onSelectRole={(r) => {
               audio.unlock();
               audio.playTap();
               setRole(r);
+              const nextApp = getDefaultAppearanceForRole(r);
+              setAppearance(nextApp);
+              saveAppearance(nextApp);
+            }}
+            appearance={appearance}
+            onAppearanceChange={(nextApp) => {
+              setAppearance(nextApp);
+              saveAppearance(nextApp);
             }}
             startBuildChoice={startBuildChoice}
             onSelectStartBuild={(choice) => {
@@ -3473,7 +3558,7 @@ export default function App() {
                   )
                 )}
                 <p className="text-[10px] text-white/70 drop-shadow">
-                  {roomCode} · {peers.length + 1} warga · {customRoads.length} gang ·{' '}
+                  {getRoomDisplayName(roomCode)} · {peers.length + 1} warga · {customRoads.length} gang ·{' '}
                   {customBuildings.length} bangunan
                 </p>
               </div>

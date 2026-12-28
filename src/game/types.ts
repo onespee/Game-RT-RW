@@ -166,6 +166,69 @@ export interface MapDataset {
   fetchedAt?: number;
 }
 
+export type CharacterGender = 'pria' | 'wanita';
+
+export type TopStyleId =
+  | 'kaos'
+  | 'kemeja'
+  | 'koko'
+  | 'hoodie'
+  | 'batik'
+  | 'daster'
+  | 'blus';
+
+export type BottomStyleId =
+  | 'celana_panjang'
+  | 'celana_pendek'
+  | 'sarung'
+  | 'rok';
+
+export type HairStyleId =
+  | 'pendek'
+  | 'cepak'
+  | 'belah'
+  | 'gondrong'
+  | 'bob'
+  | 'kuncir'
+  | 'cepol';
+
+export type HijabStyleId = 'none' | 'segiempat' | 'pashmina' | 'syari';
+
+export type AccessoryId =
+  | 'peci'
+  | 'topi_balik'
+  | 'topi_depan'
+  | 'kacamata'
+  | 'kumis'
+  | 'ransel'
+  | 'tote_bag'
+  | 'tas_belanja';
+
+export interface CharacterAppearance {
+  gender: CharacterGender;
+  skin: number;
+  topStyle: TopStyleId;
+  shirtColor: number;
+  bottomStyle: BottomStyleId;
+  bottomColor: number;
+  hairStyle: HairStyleId;
+  hairColor: number;
+  hijabStyle: HijabStyleId;
+  hijabColor: number;
+  accessories: AccessoryId[];
+  accentColor: number;
+  footwearColor: number;
+}
+
+export interface RoomListItem {
+  code: string;
+  onlineCount: number;
+  roadCount: number;
+  buildingCount: number;
+  center: { lat: number; lon: number };
+  updatedAt: number;
+}
+
 export interface RoleCostume {
   skin: number;
   shirt: number;
@@ -174,11 +237,19 @@ export interface RoleCostume {
   hair: number;
   footwear: number;
   scale: number;
+  isFemale?: boolean;
+  topStyle?: TopStyleId;
+  bottomStyle?: BottomStyleId;
+  hairStyle?: HairStyleId;
+  hijabStyle?: HijabStyleId;
+  hijabColor?: number;
   isSarung?: boolean;
   isDaster?: boolean;
   hasPeci?: boolean;
   hasMustache?: boolean;
   hasCapBack?: boolean;
+  hasCapFront?: boolean;
+  hasGlasses?: boolean;
   hasToteBag?: boolean;
   hasBackpack?: boolean;
   hasHijab?: boolean;
@@ -289,6 +360,7 @@ export interface PeerPlayer {
   id: string;
   name: string;
   role: RoleId;
+  appearance?: CharacterAppearance;
   x: number;
   z: number;
   yaw: number;
@@ -424,6 +496,7 @@ export interface CitizenFlags {
 export interface SavedProgress {
   playerName: string;
   role: RoleId;
+  appearance?: CharacterAppearance;
   day: number;
   guyub: number;
   ghibah: number;

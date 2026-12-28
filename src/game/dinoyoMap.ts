@@ -1022,6 +1022,62 @@ export async function saveFacilityLevels(
   }
 }
 
+export async function fetchRooms(): Promise<
+  Array<{
+    code: string;
+    onlineCount: number;
+    roadCount: number;
+    buildingCount: number;
+    center: { lat: number; lon: number };
+    updatedAt: number;
+  }>
+> {
+  try {
+    const res = await fetch('/api/rooms');
+    if (res.ok) {
+      const json = (await res.json()) as {
+        rooms?: Array<{
+          code?: unknown;
+          onlineCount?: unknown;
+          roadCount?: unknown;
+          buildingCount?: unknown;
+          center?: { lat?: unknown; lon?: unknown };
+          updatedAt?: unknown;
+        }>;
+      };
+      if (Array.isArray(json.rooms) && json.rooms.length > 0) {
+        return json.rooms
+          .filter((r) => typeof r.code === 'string' && r.code.trim().length >= 3)
+          .map((r) => ({
+            code: String(r.code).toUpperCase(),
+            onlineCount: Number.isFinite(Number(r.onlineCount)) ? Number(r.onlineCount) : 0,
+            roadCount: Number.isFinite(Number(r.roadCount)) ? Number(r.roadCount) : 0,
+            buildingCount: Number.isFinite(Number(r.buildingCount)) ? Number(r.buildingCount) : 0,
+            center:
+              r.center &&
+              Number.isFinite(Number(r.center.lat)) &&
+              Number.isFinite(Number(r.center.lon))
+                ? { lat: Number(r.center.lat), lon: Number(r.center.lon) }
+                : { ...DINOYO_CENTER_DEFAULT },
+            updatedAt: Number.isFinite(Number(r.updatedAt)) ? Number(r.updatedAt) : Date.now(),
+          }));
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  return [
+    {
+      code: 'DINOYO-RT01',
+      onlineCount: 0,
+      roadCount: 0,
+      buildingCount: 0,
+      center: { ...DINOYO_CENTER_DEFAULT },
+      updatedAt: Date.now(),
+    },
+  ];
+}
+
 export async function updateRoomCenter(
   lat: number,
   lon: number,

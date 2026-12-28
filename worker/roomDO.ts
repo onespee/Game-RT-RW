@@ -17,6 +17,7 @@ import {
   jsonResponse,
   randomHex,
   readJsonBody,
+  sanitizeAppearance,
   sanitizeBillboardImageUrl,
   sanitizeFacilityLevels,
   sanitizeName,
@@ -543,10 +544,12 @@ export class RoomDO extends DurableObject {
       const z = Number.isFinite(Number(msg.z)) ? Math.max(-260, Math.min(260, Number(msg.z))) : 4.5;
       const yaw = Number.isFinite(Number(msg.yaw)) ? Number(msg.yaw) : Math.PI;
 
+      const appearance = sanitizeAppearance(msg.appearance);
       const peer: PeerPlayer = {
         id: clientId,
         name,
         role,
+        ...(appearance ? { appearance } : {}),
         x: Math.round(x * 100) / 100,
         z: Math.round(z * 100) / 100,
         yaw: Math.round(yaw * 1000) / 1000,
@@ -604,6 +607,8 @@ export class RoomDO extends DurableObject {
       const rawZ = Number(msg.z);
       const rawYaw = Number(msg.yaw);
       if (!Number.isFinite(rawX) || !Number.isFinite(rawZ) || !Number.isFinite(rawYaw)) return;
+      const nextAppearance =
+        msg.appearance !== undefined ? sanitizeAppearance(msg.appearance) : undefined;
       const updated: PeerPlayer = {
         ...self,
         x: Math.round(Math.max(-260, Math.min(260, rawX)) * 100) / 100,
@@ -612,6 +617,7 @@ export class RoomDO extends DurableObject {
         moving: Boolean(msg.moving),
         role: msg.role !== undefined ? sanitizeRole(msg.role) : self.role,
         name: msg.name !== undefined ? sanitizeName(msg.name, self.name) : self.name,
+        ...(nextAppearance ? { appearance: nextAppearance } : {}),
         updatedAt: Date.now(),
       };
       ws.serializeAttachment(updated);

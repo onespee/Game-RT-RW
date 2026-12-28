@@ -4,6 +4,7 @@ import {
   AnyNpcId,
   BuildingKind,
   BuildingOverride,
+  CharacterAppearance,
   FacilityDamage,
   FacilityLevels,
   InteractionPrompt,
@@ -18,6 +19,7 @@ import { NPC_PROFILES } from './dialogues';
 import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import { applyAppearanceToCostume, appearanceSignature } from './appearance';
 import {
   buildBalaiRt,
   buildBillboard,
@@ -83,6 +85,7 @@ export interface EngineCallbacks {
 export interface EngineStateSync {
   screen: 'title' | 'playing' | 'summary';
   role: RoleId;
+  appearance?: CharacterAppearance;
   minutes: number;
   kasRT01: number;
   gotCleaned: boolean[];
@@ -196,12 +199,15 @@ export class KampungEngine {
   private peerGroup = new THREE.Group();
   private playerRig: CharacterRig | null = null;
   private playerRole: RoleId = 'bapak';
+  private playerAppearance?: CharacterAppearance;
+  private playerAppearanceSig = '';
   private peerMeshes = new Map<
     string,
     {
       rig: CharacterRig;
       role: RoleId;
       name: string;
+      appearanceSig: string;
       curX: number;
       curZ: number;
       curYaw: number;
@@ -859,6 +865,8 @@ export class KampungEngine {
 
   public syncState(next: EngineStateSync) {
     const roleChanged = next.role !== this.playerRole;
+    const nextAppSig = appearanceSignature(next.appearance);
+    const appChanged = nextAppSig !== this.playerAppearanceSig;
     const nowFrozen =
       next.screen !== 'playing' ||
       next.dialogueNpcId !== null ||
@@ -870,8 +878,10 @@ export class KampungEngine {
       this.sprintHeld = false;
     }
     this.state = { ...next };
-    if (roleChanged) {
+    if (roleChanged || appChanged) {
       this.playerRole = next.role;
+      this.playerAppearance = next.appearance;
+      this.playerAppearanceSig = nextAppSig;
       this.rebuildPlayer(next.role);
     }
     this.applyTaskVisuals();
@@ -2502,7 +2512,8 @@ export class KampungEngine {
       this.worldGroup.remove(this.playerRig.root);
     }
     const profile = ROLES_BY_ID[role];
-    this.playerRig = buildCharacterRig(profile.costume, this.textures, true);
+    const effectiveCostume = applyAppearanceToCostume(profile.costume, this.playerAppearance);
+    this.playerRig = buildCharacterRig(effectiveCostume, this.textures, true);
     // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.56, 28),
@@ -2532,14 +2543,16 @@ export class KampungEngine {
       const wz = p.z * this.worldScale;
       const existing = this.peerMeshes.get(p.id);
 
-      if (!existing || existing.role !== roleId || existing.name !== p.name) {
+      const appSig = appearanceSignature(p.appearance);
+      if (!existing || existing.role !== roleId || existing.name !== p.name || existing.appearanceSig !== appSig) {
         if (existing) {
           this.peerGroup.remove(existing.rig.root);
           existing.label.material.map?.dispose();
           existing.label.material.dispose();
         }
         const profile = ROLES_BY_ID[roleId];
-        const rig = buildCharacterRig(profile.costume, this.textures, false);
+        const peerCostume = applyAppearanceToCostume(profile.costume, p.appearance);
+        const rig = buildCharacterRig(peerCostume, this.textures, false);
 
         // Sky-blue subtle ring under remote player so teammates stand out clearly
         const halo = new THREE.Mesh(
@@ -2572,6 +2585,7 @@ export class KampungEngine {
           rig,
           role: roleId,
           name: p.name,
+          appearanceSig: appSig,
           curX: startX,
           curZ: startZ,
           curYaw: startYaw,
@@ -3403,14 +3417,14 @@ export class KampungEngine {
 
     // Camera choreography
     if (this.state.screen === 'title') {
-      this.titleOrbit += dt * 0.28;
-      const dist = 5.4;
+      this.titleOrbit += dt * 0.34;
+      const dist = 4.6;
       _vCamDesired.set(
         this.playerX + Math.sin(this.titleOrbit) * dist,
-        2.5,
+        1.95,
         this.playerZ + Math.cos(this.titleOrbit) * dist
       );
-      _vCamTarget.set(this.playerX, 1.3, this.playerZ);
+      _vCamTarget.set(this.playerX, 0.45, this.playerZ);
       this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 4));
       this.camera.lookAt(_vCamTarget);
     } else if (this.state.dialogueNpcId) {

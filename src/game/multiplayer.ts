@@ -2,6 +2,7 @@ import {
   BalaiGameInvite,
   BalaiGameKind,
   BalaiGameMatch,
+  CharacterAppearance,
   ChatMessage,
   CustomBuilding,
   CustomRoad,
@@ -9,6 +10,7 @@ import {
   PeerPlayer,
   RoleId,
 } from './types';
+import { appearanceSignature } from './appearance';
 
 export const DEFAULT_ROOM_CODE = 'DINOYO-RT01';
 const ROOM_STORAGE_KEY = 'warga_dinoyo_room_code_v1';
@@ -59,6 +61,7 @@ export interface JoinPayload {
   clientId: string;
   name: string;
   role: RoleId;
+  appearance?: CharacterAppearance;
   x: number;
   z: number;
   yaw: number;
@@ -115,6 +118,7 @@ export class MultiplayerClient {
     moving: boolean;
     role: RoleId;
     name: string;
+    appearanceSig: string;
   } | null = null;
   private onEvent: (event: MultiplayerServerEvent) => void;
   private onStatusChange: (connected: boolean) => void;
@@ -226,8 +230,10 @@ export class MultiplayerClient {
     moving: boolean;
     role: RoleId;
     name: string;
+    appearance?: CharacterAppearance;
   }) {
     const cleanName = payload.name.trim().slice(0, 24) || 'Warga Dinoyo';
+    const appSig = appearanceSignature(payload.appearance);
     if (this.pendingJoin) {
       this.pendingJoin = {
         ...this.pendingJoin,
@@ -236,6 +242,7 @@ export class MultiplayerClient {
         yaw: payload.yaw,
         role: payload.role,
         name: cleanName,
+        appearance: payload.appearance,
       };
     }
     const rx = Math.round(payload.x * 100) / 100;
@@ -249,7 +256,8 @@ export class MultiplayerClient {
       Math.abs(prev.yaw - ryaw) < 0.03 &&
       prev.moving === payload.moving &&
       prev.role === payload.role &&
-      prev.name === cleanName
+      prev.name === cleanName &&
+      prev.appearanceSig === appSig
     ) {
       return;
     }
@@ -263,6 +271,7 @@ export class MultiplayerClient {
       moving: payload.moving,
       role: payload.role,
       name: cleanName,
+      appearanceSig: appSig,
     };
     this.sendRaw({
       type: 'move',
@@ -272,6 +281,7 @@ export class MultiplayerClient {
       moving: payload.moving,
       role: payload.role,
       name: cleanName,
+      ...(payload.appearance ? { appearance: payload.appearance } : {}),
     });
   }
 

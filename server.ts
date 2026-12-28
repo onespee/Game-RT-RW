@@ -154,10 +154,27 @@ type RoomData = {
   facilityLevels?: FacilityLevels;
   updatedAt: number;
 };
+type StoredAppearance = {
+  gender: 'pria' | 'wanita';
+  skin: number;
+  topStyle: string;
+  shirtColor: number;
+  bottomStyle: string;
+  bottomColor: number;
+  hairStyle: string;
+  hairColor: number;
+  hijabStyle: string;
+  hijabColor: number;
+  accessories: string[];
+  accentColor: number;
+  footwearColor: number;
+};
+
 type PeerPlayer = {
   id: string;
   name: string;
   role: string;
+  appearance?: StoredAppearance;
   x: number;
   z: number;
   yaw: number;
@@ -696,6 +713,66 @@ function sanitizeRole(raw: unknown): string {
 function sanitizeName(raw: unknown, fallback = 'Warga Dinoyo'): string {
   const name = String(raw ?? '').trim().slice(0, 24);
   return name || fallback;
+}
+
+const ALLOWED_TOPS = new Set(['kaos', 'kemeja', 'koko', 'hoodie', 'batik', 'daster', 'blus']);
+const ALLOWED_BOTTOMS = new Set(['celana_panjang', 'celana_pendek', 'sarung', 'rok']);
+const ALLOWED_HAIRS = new Set(['pendek', 'cepak', 'belah', 'gondrong', 'bob', 'kuncir', 'cepol']);
+const ALLOWED_HIJABS = new Set(['none', 'segiempat', 'pashmina', 'syari']);
+const ALLOWED_ACCESSORIES = new Set([
+  'peci',
+  'topi_balik',
+  'topi_depan',
+  'kacamata',
+  'kumis',
+  'ransel',
+  'tote_bag',
+  'tas_belanja',
+]);
+
+function clampHexColor(val: unknown, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(0xffffff, Math.floor(n)));
+}
+
+function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const gender: 'pria' | 'wanita' = src.gender === 'wanita' ? 'wanita' : 'pria';
+  const topStyle = ALLOWED_TOPS.has(String(src.topStyle)) ? String(src.topStyle) : 'kaos';
+  const bottomStyle = ALLOWED_BOTTOMS.has(String(src.bottomStyle))
+    ? String(src.bottomStyle)
+    : 'celana_panjang';
+  const hairStyle = ALLOWED_HAIRS.has(String(src.hairStyle)) ? String(src.hairStyle) : 'pendek';
+  const hijabStyle =
+    gender === 'wanita' && ALLOWED_HIJABS.has(String(src.hijabStyle))
+      ? String(src.hijabStyle)
+      : 'none';
+  const rawAcc = Array.isArray(src.accessories) ? src.accessories : [];
+  const accessories = Array.from(
+    new Set(
+      rawAcc
+        .map((a) => String(a))
+        .filter((a) => ALLOWED_ACCESSORIES.has(a) && !(gender === 'wanita' && a === 'kumis'))
+    )
+  ).slice(0, 6);
+
+  return {
+    gender,
+    skin: clampHexColor(src.skin, 0xd9a679),
+    topStyle,
+    shirtColor: clampHexColor(src.shirtColor, 0xeef1f5),
+    bottomStyle,
+    bottomColor: clampHexColor(src.bottomColor, 0x2b3440),
+    hairStyle,
+    hairColor: clampHexColor(src.hairColor, 0x1b1b20),
+    hijabStyle,
+    hijabColor: clampHexColor(src.hijabColor, 0xf7e7ce),
+    accessories,
+    accentColor: clampHexColor(src.accentColor, 0xf2b705),
+    footwearColor: clampHexColor(src.footwearColor, 0x3b2f2f),
+  };
 }
 
 const BILLBOARD_URL_RE = /^\/api\/uploads\/billboard\/([a-f0-9-]{36}\.(?:png|jpg|webp))$/;
@@ -1754,11 +1831,13 @@ async function startServer() {
         activeRoom = nextRoom;
         activeClientId = clientId;
 
+        const appearance = sanitizeAppearance(msg.appearance);
         const roomState = getLiveRoom(nextRoom);
         const peer: PeerPlayer = {
           id: clientId,
           name,
           role,
+          ...(appearance ? { appearance } : {}),
           x: Math.round(x * 100) / 100,
           z: Math.round(z * 100) / 100,
           yaw: Math.round(yaw * 1000) / 1000,
@@ -1809,6 +1888,10 @@ async function startServer() {
         self.peer.moving = Boolean(msg.moving);
         if (msg.role !== undefined) self.peer.role = sanitizeRole(msg.role);
         if (msg.name !== undefined) self.peer.name = sanitizeName(msg.name, self.peer.name);
+        if (msg.appearance !== undefined) {
+          const parsedApp = sanitizeAppearance(msg.appearance);
+          if (parsedApp) self.peer.appearance = parsedApp;
+        }
         self.peer.updatedAt = Date.now();
 
         broadcastRoom(
