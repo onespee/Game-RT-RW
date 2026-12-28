@@ -652,10 +652,14 @@ export class GlobalStateDO extends DurableObject {
     // Google Sign-In & Cloud Profile endpoints
     if (path === '/auth/config' && request.method === 'GET') {
       const clientId = this.getGoogleClientId();
-      return jsonResponse({
-        configured: clientId.length > 0,
-        clientId: clientId.length > 0 ? clientId : null,
-      });
+      return jsonResponse(
+        {
+          configured: clientId.length > 0,
+          clientId: clientId.length > 0 ? clientId : null,
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
     }
 
     if (path === '/auth/google' && request.method === 'POST') {

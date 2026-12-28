@@ -34,18 +34,25 @@ export function isSafeGoogleAvatarUrl(raw: string | null | undefined): string | 
 }
 
 export async function fetchAuthConfig(): Promise<AuthConfig> {
-  try {
-    const res = await fetch('/api/auth/config');
-    if (!res.ok) return { configured: false, clientId: null };
-    const data = (await res.json()) as Partial<AuthConfig>;
-    const clientId = typeof data.clientId === 'string' && data.clientId.trim() ? data.clientId.trim() : null;
-    return {
-      configured: Boolean(data.configured && clientId),
-      clientId,
-    };
-  } catch {
-    return { configured: false, clientId: null };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch('/api/auth/config', { cache: 'no-store' });
+      if (!res.ok) {
+        if (attempt === 0) continue;
+        return { configured: false, clientId: null };
+      }
+      const data = (await res.json()) as Partial<AuthConfig>;
+      const clientId =
+        typeof data.clientId === 'string' && data.clientId.trim() ? data.clientId.trim() : null;
+      return {
+        configured: Boolean(data.configured && clientId),
+        clientId,
+      };
+    } catch {
+      if (attempt === 1) return { configured: false, clientId: null };
+    }
   }
+  return { configured: false, clientId: null };
 }
 
 export async function loginWithGoogleCredential(credential: string): Promise<AuthSessionPayload> {
@@ -77,6 +84,7 @@ export async function fetchCloudSession(token: string): Promise<{
   try {
     const res = await fetch('/api/auth/me', {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { user?: AuthUser; progress?: SavedProgress | null };
@@ -155,6 +163,30 @@ declare global {
 }
 
 let gisScriptPromise: Promise<boolean> | null = null;
+let gisInitializedClientId: string | null = null;
+let gisActiveCallback: ((credential: string) => void) | null = null;
+
+export function setGoogleCredentialHandler(handler: (credential: string) => void) {
+  gisActiveCallback = handler;
+}
+
+export function ensureGoogleIdentityInitialized(clientId: string): boolean {
+  const gsi = window.google?.accounts?.id;
+  if (!gsi) return false;
+  if (gisInitializedClientId === clientId) return true;
+  gsi.initialize({
+    client_id: clientId,
+    callback: (res) => {
+      if (res.credential && gisActiveCallback) {
+        gisActiveCallback(res.credential);
+      }
+    },
+    auto_select: false,
+    cancel_on_tap_outside: true,
+  });
+  gisInitializedClientId = clientId;
+  return true;
+}
 
 export function loadGoogleIdentityScript(): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
@@ -162,24 +194,65 @@ export function loadGoogleIdentityScript(): Promise<boolean> {
   if (gisScriptPromise) return gisScriptPromise;
 
   gisScriptPromise = new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (!ok) {
+        gisScriptPromise = null;
+      }
+      resolve(ok);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(Boolean(window.google?.accounts?.id));
+    }, 8000);
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[src="https://accounts.google.com/gsi/client"]'
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)), {
-        once: true,
-      });
-      existing.addEventListener('error', () => resolve(false), { once: true });
-      return;
+      if (existing.dataset.gisState === 'loaded') {
+        finish(Boolean(window.google?.accounts?.id));
+        return;
+      }
+      if (existing.dataset.gisState === 'error') {
+        existing.remove();
+      } else {
+        existing.addEventListener(
+          'load',
+          () => {
+            existing.dataset.gisState = 'loaded';
+            finish(Boolean(window.google?.accounts?.id));
+          },
+          { once: true }
+        );
+        existing.addEventListener(
+          'error',
+          () => {
+            existing.dataset.gisState = 'error';
+            existing.remove();
+            finish(false);
+          },
+          { once: true }
+        );
+        return;
+      }
     }
+
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve(Boolean(window.google?.accounts?.id));
+    script.onload = () => {
+      script.dataset.gisState = 'loaded';
+      finish(Boolean(window.google?.accounts?.id));
+    };
     script.onerror = () => {
-      gisScriptPromise = null;
-      resolve(false);
+      script.dataset.gisState = 'error';
+      script.remove();
+      finish(false);
     };
     document.head.appendChild(script);
   });

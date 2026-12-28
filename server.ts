@@ -2222,6 +2222,7 @@ async function startServer() {
   // Google Sign-In & Cloud Profile endpoints (parity with Cloudflare GlobalStateDO)
   app.get('/api/auth/config', (_req, res) => {
     const clientId = getGoogleClientId();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       configured: clientId.length > 0,
       clientId: clientId.length > 0 ? clientId : null,

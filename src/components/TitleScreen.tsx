@@ -46,8 +46,10 @@ import {
 import {
   AuthConfig,
   AuthUser,
+  ensureGoogleIdentityInitialized,
   isSafeGoogleAvatarUrl,
   loadGoogleIdentityScript,
+  setGoogleCredentialHandler,
 } from '../game/auth';
 
 interface TitleScreenProps {
@@ -76,9 +78,11 @@ interface TitleScreenProps {
   saved: SavedProgress | null;
   mapSource: MapDataset['source'];
   authConfig: AuthConfig;
+  authConfigLoading?: boolean;
   authUser: AuthUser | null;
   authBusy: boolean;
   authError: string | null;
+  onRetryAuthConfig?: () => void;
   onGoogleCredential: (credential: string) => void;
   onLogoutGoogle: () => void;
 }
@@ -149,9 +153,11 @@ export function TitleScreen({
   saved,
   mapSource,
   authConfig,
+  authConfigLoading,
   authUser,
   authBusy,
   authError,
+  onRetryAuthConfig,
   onGoogleCredential,
   onLogoutGoogle,
 }: TitleScreenProps) {
@@ -159,12 +165,13 @@ export function TitleScreen({
   const [charTab, setCharTab] = useState<CustomizeTab>('dasar');
   const [nameError, setNameError] = useState<string | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [gisRetryTick, setGisRetryTick] = useState(0);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
-  const googleCbRef = useRef(onGoogleCredential);
 
   useEffect(() => {
-    googleCbRef.current = onGoogleCredential;
+    setGoogleCredentialHandler(onGoogleCredential);
   }, [onGoogleCredential]);
 
   useEffect(() => {
@@ -172,33 +179,40 @@ export function TitleScreen({
       return;
     }
     let cancelled = false;
+    let rafId = 0;
+    setGisState('loading');
     loadGoogleIdentityScript().then((loaded) => {
-      if (cancelled || !loaded || !googleBtnRef.current || !window.google?.accounts?.id) return;
-      const gsi = window.google.accounts.id;
-      gsi.initialize({
-        client_id: authConfig.clientId!,
-        callback: (res) => {
-          if (res.credential) {
-            googleCbRef.current(res.credential);
-          }
-        },
-        auto_select: false,
-        cancel_on_tap_outside: true,
-      });
-      googleBtnRef.current.innerHTML = '';
-      gsi.renderButton(googleBtnRef.current, {
-        theme: 'filled_black',
-        size: 'medium',
-        shape: 'pill',
-        text: 'signin_with',
-        width: Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260)),
-        locale: 'id',
+      if (cancelled) return;
+      if (!loaded || !window.google?.accounts?.id) {
+        setGisState('error');
+        return;
+      }
+      const clientId = authConfig.clientId!;
+      const initialized = ensureGoogleIdentityInitialized(clientId);
+      if (!initialized) {
+        setGisState('error');
+        return;
+      }
+      rafId = window.requestAnimationFrame(() => {
+        if (cancelled || !googleBtnRef.current || !window.google?.accounts?.id) return;
+        const gsi = window.google.accounts.id;
+        googleBtnRef.current.innerHTML = '';
+        gsi.renderButton(googleBtnRef.current, {
+          theme: 'filled_black',
+          size: 'medium',
+          shape: 'pill',
+          text: 'signin_with',
+          width: Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260)),
+          locale: 'id',
+        });
+        setGisState('ready');
       });
     });
     return () => {
       cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [panelMode, authUser, authConfig.configured, authConfig.clientId]);
+  }, [panelMode, authUser, authConfig.configured, authConfig.clientId, gisRetryTick]);
 
   const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
 
@@ -434,14 +448,34 @@ export function TitleScreen({
                     <span>Keluar</span>
                   </button>
                 </div>
+              ) : authConfigLoading ? (
+                <div className="flex items-center justify-between gap-2 text-[10px] text-white/60">
+                  <span>Memeriksa login Google...</span>
+                  <span className="shrink-0 font-semibold text-white/55">Tunggu</span>
+                </div>
               ) : authConfig.configured ? (
                 <div className="flex flex-col items-center gap-1">
-                  <div ref={googleBtnRef} className="flex min-h-[34px] w-full justify-center" />
-                  <p className="text-[10px] text-white/50">
-                    {authBusy
-                      ? 'Memverifikasi akun Google...'
-                      : 'Masuk Gmail agar progres tersimpan, atau lanjut sebagai tamu.'}
-                  </p>
+                  <div ref={googleBtnRef} className="flex min-h-[36px] w-full justify-center" />
+                  {gisState === 'error' ? (
+                    <div className="flex items-center gap-2 text-[10px] text-amber-200">
+                      <span>Tombol Google gagal dimuat (cek koneksi / pemblokir iklan).</span>
+                      <button
+                        type="button"
+                        onClick={() => setGisRetryTick((v) => v + 1)}
+                        className="shrink-0 rounded border border-amber-300/40 px-1.5 py-0.5 font-semibold text-amber-100 hover:bg-amber-300/15"
+                      >
+                        Coba lagi
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-white/50">
+                      {authBusy
+                        ? 'Memverifikasi akun Google...'
+                        : gisState === 'loading'
+                          ? 'Memuat tombol login Google...'
+                          : 'Masuk Gmail agar progres tersimpan, atau lanjut sebagai tamu.'}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-2 text-[10px] text-white/60">
@@ -449,7 +483,18 @@ export function TitleScreen({
                     Login Gmail belum aktif di server (atur{' '}
                     <span className="font-mono text-[#fcd34d]">GOOGLE_CLIENT_ID</span>)
                   </span>
-                  <span className="shrink-0 font-semibold text-white/75">Mode Tamu</span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onRetryAuthConfig && (
+                      <button
+                        type="button"
+                        onClick={onRetryAuthConfig}
+                        className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] font-semibold text-white/80 hover:bg-white/10"
+                      >
+                        Cek ulang
+                      </button>
+                    )}
+                    <span className="font-semibold text-white/75">Mode Tamu</span>
+                  </div>
                 </div>
               )}
               {authError && (

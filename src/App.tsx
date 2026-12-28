@@ -282,6 +282,7 @@ export default function App() {
 
   const [saved, setSaved] = useState<SavedProgress | null>(() => loadSave());
   const [authConfig, setAuthConfig] = useState<AuthConfig>({ configured: false, clientId: null });
+  const [authConfigLoading, setAuthConfigLoading] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -625,7 +626,16 @@ export default function App() {
     );
     engineRef.current = engine;
 
-    // Load room list, delete requests, auth config, admin status & proposals WITHOUT forcing a default room
+    // Fetch Google auth config independently so slow/failed OSM map calls never hide the login button
+    fetchAuthConfig()
+      .then((loadedAuthConfig) => {
+        setAuthConfig(loadedAuthConfig);
+      })
+      .finally(() => {
+        setAuthConfigLoading(false);
+      });
+
+    // Load room list, delete requests, admin status & proposals WITHOUT forcing a default room
     Promise.all([
       loadRealRoadsBase(rawMapDataRef.current.center),
       loadBuildingOverrides(),
@@ -634,7 +644,6 @@ export default function App() {
       fetchRooms(),
       fetchRoomDeleteRequests(),
       fetchAnnouncements(),
-      fetchAuthConfig(),
     ]).then(
       ([
         realRoadsBase,
@@ -644,7 +653,6 @@ export default function App() {
         loadedRooms,
         loadedRoomDeletes,
         loadedAnnouncements,
-        loadedAuthConfig,
       ]) => {
         rawMapDataRef.current = realRoadsBase;
         setRawMapData(realRoadsBase);
@@ -666,7 +674,6 @@ export default function App() {
             setAnnouncementModalOpen(true);
           }
         }
-        setAuthConfig(loadedAuthConfig);
         overridesRef.current = loadedOverrides;
         customRoadsRef.current = [];
         customBuildingsRef.current = [];
@@ -1950,6 +1957,13 @@ export default function App() {
       tone: 'info',
     });
   }, [showToast]);
+
+  const handleRetryAuthConfig = useCallback(() => {
+    setAuthConfigLoading(true);
+    fetchAuthConfig()
+      .then((cfg) => setAuthConfig(cfg))
+      .finally(() => setAuthConfigLoading(false));
+  }, []);
 
   const handleRefreshRooms = useCallback(() => {
     fetchRooms().then((list) => setRooms(list));
@@ -3667,9 +3681,11 @@ export default function App() {
             saved={saved}
             mapSource={mapData.source}
             authConfig={authConfig}
+            authConfigLoading={authConfigLoading}
             authUser={authUser}
             authBusy={authBusy}
             authError={authError}
+            onRetryAuthConfig={handleRetryAuthConfig}
             onGoogleCredential={handleGoogleCredential}
             onLogoutGoogle={handleLogoutGoogle}
           />
