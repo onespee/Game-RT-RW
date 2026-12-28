@@ -1,0 +1,307 @@
+import { fetchOverpassDinoyo, fetchOverpassRoadsOnly } from './osm';
+import {
+  DEFAULT_DINOYO_CENTER,
+  Env,
+  ExecutionContextLike,
+  jsonError,
+  jsonResponse,
+  sanitizeRoomCode,
+} from './shared';
+
+export { RoomDO } from './roomDO';
+export { GlobalStateDO } from './globalDO';
+
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const osmCache = new Map<string, { fetchedAt: number; payload: unknown }>();
+
+function getGlobalStub(env: Env) {
+  return env.GLOBAL.get(env.GLOBAL.idFromName('global'));
+}
+
+function getRoomStub(env: Env, roomCode: string) {
+  return env.ROOM.get(env.ROOM.idFromName(roomCode));
+}
+
+function registerRoomAsync(env: Env, ctx: ExecutionContextLike, roomCode: string) {
+  const stub = getGlobalStub(env);
+  ctx.waitUntil(
+    stub
+      .fetch('https://global/rooms/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: roomCode }),
+      })
+      .catch(() => {
+        // non-fatal registry update
+      })
+  );
+}
+
+async function resolveRoomCodeAndBody(
+  request: Request,
+  queryRoom: string | null
+): Promise<{ roomCode: string; forwardBody?: string }> {
+  if (request.method === 'GET' || request.method === 'DELETE' || request.method === 'HEAD') {
+    return { roomCode: sanitizeRoomCode(queryRoom) };
+  }
+  const text = await request.text();
+  let roomFromBody: unknown = undefined;
+  if (text.trim()) {
+    try {
+      const parsed = JSON.parse(text) as { room?: unknown };
+      if (parsed && typeof parsed === 'object') roomFromBody = parsed.room;
+    } catch {
+      // let DO return clean 400
+    }
+  }
+  return {
+    roomCode: sanitizeRoomCode(roomFromBody ?? queryRoom),
+    forwardBody: text,
+  };
+}
+
+async function forwardToRoom(
+  env: Env,
+  roomCode: string,
+  targetPath: string,
+  request: Request,
+  forwardBody?: string
+): Promise<Response> {
+  const stub = getRoomStub(env, roomCode);
+  const headers = new Headers(request.headers);
+  headers.set('X-Room-Code', roomCode);
+  const init: RequestInit = {
+    method: request.method,
+    headers,
+  };
+  if (request.method !== 'GET' && request.method !== 'HEAD' && forwardBody !== undefined) {
+    init.body = forwardBody;
+  }
+  return stub.fetch(`https://room${targetPath}?room=${encodeURIComponent(roomCode)}`, init);
+}
+
+async function forwardToGlobal(
+  env: Env,
+  targetPath: string,
+  request: Request
+): Promise<Response> {
+  const stub = getGlobalStub(env);
+  return stub.fetch(`https://global${targetPath}`, request);
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    // 1. WebSocket multiplayer upgrades -> RoomDO (Hibernation API)
+    if (pathname === '/ws') {
+      const upgradeHeader = request.headers.get('Upgrade');
+      if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+        return new Response('Expected Upgrade: websocket', { status: 426 });
+      }
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      registerRoomAsync(env, ctx, roomCode);
+      const stub = getRoomStub(env, roomCode);
+      const targetUrl = `https://room/ws?room=${encodeURIComponent(roomCode)}`;
+      return stub.fetch(targetUrl, {
+        method: request.method,
+        headers: request.headers,
+      });
+    }
+
+    // 2. OpenStreetMap Overpass proxy with in-isolate cache
+    if (pathname === '/api/osm/dinoyo' && request.method === 'GET') {
+      const qLat = Number.parseFloat(url.searchParams.get('lat') ?? '');
+      const qLon = Number.parseFloat(url.searchParams.get('lon') ?? '');
+      const force = url.searchParams.get('force') === '1';
+      const roadsOnly = url.searchParams.get('roadsOnly') === '1';
+
+      const validLat = Number.isFinite(qLat) && qLat >= -85 && qLat <= 85;
+      const validLon = Number.isFinite(qLon) && qLon >= -180 && qLon <= 180;
+      const center =
+        validLat && validLon
+          ? { lat: Math.round(qLat * 100000) / 100000, lon: Math.round(qLon * 100000) / 100000 }
+          : DEFAULT_DINOYO_CENTER;
+
+      const key = `${roadsOnly ? 'r' : 'f'}:${center.lat},${center.lon}`;
+      const cached = osmCache.get(key);
+      if (!force && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+        return jsonResponse(cached.payload);
+      }
+
+      try {
+        const payload = roadsOnly
+          ? await fetchOverpassRoadsOnly(center)
+          : await fetchOverpassDinoyo(center);
+        osmCache.set(key, { fetchedAt: Date.now(), payload });
+        return jsonResponse(payload);
+      } catch (err) {
+        return jsonResponse({
+          source: 'fallback_needed',
+          center,
+          reason: err instanceof Error ? err.message : 'OSM unavailable',
+        });
+      }
+    }
+
+    // 3. Rooms listing
+    if (pathname === '/api/rooms' && request.method === 'GET') {
+      const globalStub = getGlobalStub(env);
+      const regRes = await globalStub.fetch('https://global/rooms');
+      if (!regRes.ok) return jsonResponse({ rooms: [] });
+      const regJson = (await regRes.json()) as { codes?: string[] };
+      const codes = Array.isArray(regJson.codes) ? regJson.codes.slice(0, 25) : [];
+
+      const summaries = await Promise.all(
+        codes.map(async (code) => {
+          try {
+            const r = await getRoomStub(env, code).fetch(
+              `https://room/summary?room=${encodeURIComponent(code)}`
+            );
+            if (!r.ok) return null;
+            return (await r.json()) as {
+              code: string;
+              onlineCount: number;
+              roadCount: number;
+              buildingCount: number;
+              center: { lat: number; lon: number };
+              updatedAt: number;
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const rooms = summaries
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => b.onlineCount - a.onlineCount || b.updatedAt - a.updatedAt);
+      return jsonResponse({ rooms });
+    }
+
+    // 4. Room-scoped endpoints -> RoomDO
+    if (pathname === '/api/rooms/center' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/center', request, forwardBody);
+    }
+
+    if (pathname === '/api/osm/custom-roads' && request.method === 'GET') {
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      const res = await getRoomStub(env, roomCode).fetch(
+        `https://room/state?room=${encodeURIComponent(roomCode)}`
+      );
+      const data = (await res.json()) as {
+        room: string;
+        center: unknown;
+        roads: unknown;
+      };
+      return jsonResponse({ room: data.room, center: data.center, roads: data.roads });
+    }
+
+    if (pathname === '/api/osm/custom-roads' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/roads', request, forwardBody);
+    }
+
+    const customRoadIdMatch = /^\/api\/osm\/custom-roads\/([a-zA-Z0-9_-]{1,64})$/.exec(pathname);
+    if (customRoadIdMatch && request.method === 'DELETE') {
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      return forwardToRoom(env, roomCode, `/roads/${customRoadIdMatch[1]}`, request);
+    }
+
+    if (pathname === '/api/osm/custom-buildings' && request.method === 'GET') {
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      const res = await getRoomStub(env, roomCode).fetch(
+        `https://room/state?room=${encodeURIComponent(roomCode)}`
+      );
+      const data = (await res.json()) as {
+        room: string;
+        center: unknown;
+        buildings: unknown;
+      };
+      return jsonResponse({ room: data.room, center: data.center, buildings: data.buildings });
+    }
+
+    if (pathname === '/api/osm/custom-buildings' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/buildings', request, forwardBody);
+    }
+
+    const customBuildingIdMatch = /^\/api\/osm\/custom-buildings\/([a-zA-Z0-9_-]{1,64})$/.exec(
+      pathname
+    );
+    if (customBuildingIdMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(
+        env,
+        roomCode,
+        `/buildings/${customBuildingIdMatch[1]}`,
+        request,
+        forwardBody
+      );
+    }
+
+    if (pathname === '/api/osm/reset-world' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      return forwardToRoom(env, roomCode, '/reset', request, forwardBody);
+    }
+
+    if (pathname === '/api/osm/facility-levels' && request.method === 'GET') {
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      const res = await getRoomStub(env, roomCode).fetch(
+        `https://room/state?room=${encodeURIComponent(roomCode)}`
+      );
+      const data = (await res.json()) as { room: string; facilityLevels: unknown };
+      return jsonResponse({ room: data.room, facilityLevels: data.facilityLevels });
+    }
+
+    if (pathname === '/api/osm/facility-levels' && request.method === 'PUT') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/facilities', request, forwardBody);
+    }
+
+    // 5. Global endpoints -> GlobalStateDO
+    if (
+      pathname === '/api/osm/overrides' ||
+      pathname.startsWith('/api/osm/overrides/') ||
+      pathname === '/api/osm/proposals' ||
+      pathname.startsWith('/api/osm/proposals/') ||
+      pathname.startsWith('/api/admin/') ||
+      pathname === '/api/uploads/billboard' ||
+      pathname.startsWith('/api/uploads/billboard/')
+    ) {
+      return forwardToGlobal(env, pathname.slice('/api'.length), request);
+    }
+
+    if (pathname.startsWith('/api/')) {
+      return jsonError('Endpoint tidak ditemukan.', 404);
+    }
+
+    // 6. Static frontend SPA assets
+    return env.ASSETS.fetch(request);
+  },
+};

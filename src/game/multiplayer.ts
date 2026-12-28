@@ -102,11 +102,20 @@ export type MultiplayerServerEvent =
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
+  private socketRoom: string | null = null;
   private disposed = false;
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
   private pendingJoin: JoinPayload | null = null;
   private lastMoveSent = 0;
+  private lastSentPose: {
+    x: number;
+    z: number;
+    yaw: number;
+    moving: boolean;
+    role: RoleId;
+    name: string;
+  } | null = null;
   private onEvent: (event: MultiplayerServerEvent) => void;
   private onStatusChange: (connected: boolean) => void;
 
@@ -118,24 +127,26 @@ export class MultiplayerClient {
     this.onStatusChange = onStatusChange;
   }
 
-  private getWsUrl(): string {
+  private getWsUrl(room: string): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}/ws`;
+    return `${proto}//${window.location.host}/ws?room=${encodeURIComponent(room)}`;
   }
 
   private connect() {
     if (this.disposed) return;
     this.cleanupSocket();
 
+    const targetRoom = this.pendingJoin?.room ?? DEFAULT_ROOM_CODE;
     let socket: WebSocket;
     try {
-      socket = new WebSocket(this.getWsUrl());
+      socket = new WebSocket(this.getWsUrl(targetRoom));
     } catch {
       this.scheduleReconnect();
       return;
     }
 
     this.ws = socket;
+    this.socketRoom = targetRoom;
 
     socket.addEventListener('open', () => {
       if (this.disposed || this.ws !== socket) return;
@@ -161,6 +172,7 @@ export class MultiplayerClient {
     socket.addEventListener('close', () => {
       if (this.ws !== socket) return;
       this.ws = null;
+      this.socketRoom = null;
       this.onStatusChange(false);
       this.scheduleReconnect();
     });
@@ -193,12 +205,14 @@ export class MultiplayerClient {
   }
 
   public joinRoom(payload: JoinPayload) {
+    const cleanRoom = sanitizeRoomCode(payload.room);
     this.pendingJoin = {
       ...payload,
-      room: sanitizeRoomCode(payload.room),
+      room: cleanRoom,
       name: payload.name.trim().slice(0, 24) || 'Warga Dinoyo',
     };
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    this.lastSentPose = null;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.socketRoom === cleanRoom) {
       this.sendRaw({ type: 'join', ...this.pendingJoin });
     } else {
       this.connect();
@@ -213,6 +227,7 @@ export class MultiplayerClient {
     role: RoleId;
     name: string;
   }) {
+    const cleanName = payload.name.trim().slice(0, 24) || 'Warga Dinoyo';
     if (this.pendingJoin) {
       this.pendingJoin = {
         ...this.pendingJoin,
@@ -220,20 +235,43 @@ export class MultiplayerClient {
         z: payload.z,
         yaw: payload.yaw,
         role: payload.role,
-        name: payload.name.trim().slice(0, 24) || 'Warga Dinoyo',
+        name: cleanName,
       };
     }
+    const rx = Math.round(payload.x * 100) / 100;
+    const rz = Math.round(payload.z * 100) / 100;
+    const ryaw = Math.round(payload.yaw * 1000) / 1000;
+    const prev = this.lastSentPose;
+    if (
+      prev &&
+      Math.abs(prev.x - rx) < 0.03 &&
+      Math.abs(prev.z - rz) < 0.03 &&
+      Math.abs(prev.yaw - ryaw) < 0.03 &&
+      prev.moving === payload.moving &&
+      prev.role === payload.role &&
+      prev.name === cleanName
+    ) {
+      return;
+    }
     const now = performance.now();
-    if (now - this.lastMoveSent < 90) return;
+    if (now - this.lastMoveSent < 150) return;
     this.lastMoveSent = now;
-    this.sendRaw({
-      type: 'move',
-      x: Math.round(payload.x * 100) / 100,
-      z: Math.round(payload.z * 100) / 100,
-      yaw: Math.round(payload.yaw * 1000) / 1000,
+    this.lastSentPose = {
+      x: rx,
+      z: rz,
+      yaw: ryaw,
       moving: payload.moving,
       role: payload.role,
-      name: payload.name.trim().slice(0, 24) || 'Warga Dinoyo',
+      name: cleanName,
+    };
+    this.sendRaw({
+      type: 'move',
+      x: rx,
+      z: rz,
+      yaw: ryaw,
+      moving: payload.moving,
+      role: payload.role,
+      name: cleanName,
     });
   }
 
