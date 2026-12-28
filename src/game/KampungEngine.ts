@@ -123,6 +123,7 @@ export interface EngineStateSync {
   isRawan?: boolean;
   adSlots?: AdSlot[];
   headlampMode?: 'auto' | 'on' | 'off';
+  charPreview?: boolean;
 }
 
 interface BoxCollider {
@@ -355,6 +356,10 @@ export class KampungEngine {
   private camDistTarget = 9.8;
   private camMode: 'normal' | 'alley' = 'normal';
   private titleOrbit = 0;
+  private charPreviewYaw = 0.2;
+  private charPreviewDist = 3.85;
+  private charPreviewIdleTimer = 0;
+  private prevCharPreview = false;
 
   // Inputs
   private joyX = 0;
@@ -846,12 +851,21 @@ export class KampungEngine {
   }
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
+    if (this.state.screen === 'title' && this.state.charPreview) {
+      this.charPreviewYaw -= deltaYaw * 0.015;
+      this.charPreviewIdleTimer = 3.5;
+      return;
+    }
     // Crisp, zero-lag camera rotation for mobile touch & mouse drag
     this.camYaw -= deltaYaw * 0.0115;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + deltaPitch * 0.0055, 0.2, 1.08);
   }
 
   public zoomCamera(deltaDist: number) {
+    if (this.state.screen === 'title' && this.state.charPreview) {
+      this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 2.4, 5.2);
+      return;
+    }
     this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, 4.8, 26.0);
   }
 
@@ -1009,6 +1023,13 @@ export class KampungEngine {
       this.joyX = 0;
       this.joyY = 0;
       this.sprintHeld = false;
+    }
+    const enteringCharPreview = Boolean(next.charPreview) && !this.prevCharPreview;
+    this.prevCharPreview = Boolean(next.charPreview);
+    if (enteringCharPreview) {
+      this.charPreviewYaw = 0.2;
+      this.charPreviewDist = 3.85;
+      this.charPreviewIdleTimer = 1.6;
     }
     this.state = { ...next };
     if (roleChanged || appChanged) {
@@ -3993,7 +4014,25 @@ export class KampungEngine {
     }
 
     // Camera choreography
-    if (this.state.screen === 'title') {
+    if (this.state.screen === 'title' && this.state.charPreview) {
+      if (this.charPreviewIdleTimer > 0) {
+        this.charPreviewIdleTimer -= dt;
+      } else {
+        this.charPreviewYaw += dt * 0.28;
+      }
+      const angle = this.playerYaw + this.charPreviewYaw;
+      const dist = this.charPreviewDist;
+      const lookY = THREE.MathUtils.lerp(0.95, 0.56, THREE.MathUtils.clamp((dist - 2.4) / 1.45, 0, 1));
+      const camY = THREE.MathUtils.lerp(1.48, 1.42, THREE.MathUtils.clamp((dist - 2.4) / 1.45, 0, 1));
+      _vCamDesired.set(
+        this.playerX + Math.sin(angle) * dist,
+        camY,
+        this.playerZ + Math.cos(angle) * dist
+      );
+      _vCamTarget.set(this.playerX, lookY, this.playerZ);
+      this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 8));
+      this.camera.lookAt(_vCamTarget);
+    } else if (this.state.screen === 'title') {
       this.titleOrbit += dt * 0.34;
       const dist = 4.6;
       _vCamDesired.set(
@@ -4034,7 +4073,8 @@ export class KampungEngine {
     // Fade out any buildings caught between camera & player (X-Ray narrow alley visibility)
     const isBlocked = this.updateBuildingOcclusion(
       dt,
-      this.state.screen === 'playing' && !this.state.dialogueNpcId
+      (this.state.screen === 'playing' && !this.state.dialogueNpcId) ||
+        Boolean(this.state.charPreview)
     );
     const desiredLift = isBlocked && this.camMode === 'normal' ? 0.26 : 0;
     this.camPitchOffset = THREE.MathUtils.damp(this.camPitchOffset, desiredLift, 5, dt);

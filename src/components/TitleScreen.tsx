@@ -89,6 +89,7 @@ interface TitleScreenProps {
   onGoogleCredential: (credential: string) => void;
   onLogoutGoogle: () => void;
   onMenuOpenChange?: (open: boolean) => void;
+  onPanelModeChange?: (mode: 'main' | 'char') => void;
 }
 
 type CustomizeTab = 'dasar' | 'baju' | 'celana' | 'rambut' | 'hijab' | 'aksesoris';
@@ -165,6 +166,7 @@ export function TitleScreen({
   onGoogleCredential,
   onLogoutGoogle,
   onMenuOpenChange,
+  onPanelModeChange,
 }: TitleScreenProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -180,6 +182,10 @@ export function TitleScreen({
   useEffect(() => {
     setGoogleCredentialHandler(onGoogleCredential);
   }, [onGoogleCredential]);
+
+  useEffect(() => {
+    onPanelModeChange?.(menuOpen ? panelMode : 'main');
+  }, [menuOpen, panelMode, onPanelModeChange]);
 
   useEffect(() => {
     if (
@@ -411,65 +417,84 @@ export function TitleScreen({
         </div>
       )}
 
-      {/* Top Title over soft scrim */}
-      <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* Top bar: minimal floating pills in Character preview so head & face stay unobstructed */}
+      {panelMode === 'char' ? (
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => {
-              setPanelMode('main');
-              setMenuOpen(false);
-              onMenuOpenChange?.(false);
-            }}
-            aria-label="Kembali ke tampilan awal"
-            title="Kembali"
-            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/88 text-white/85 transition-colors hover:bg-[#1e2733] cursor-pointer"
+            onClick={() => setPanelMode('main')}
+            className="pointer-events-auto flex h-9 items-center gap-1.5 rounded-xl border border-white/20 bg-[#151b23]/80 px-3 text-xs font-bold text-white backdrop-blur-sm transition-colors hover:bg-[#1e2733] cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Identitas</span>
           </button>
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl font-bold leading-tight text-white [text-wrap:balance]">
-              OYI, KER!
-            </h1>
-            <p className="mt-0.5 text-[11px] font-medium text-[#fcd34d]">
-              Wayahe mbangun kampunge umak dewe!
-            </p>
+          <span className="pointer-events-none rounded-xl bg-[#12161c]/55 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur-sm">
+            Geser untuk putar · Cubit zoom
+          </span>
+          <button
+            type="button"
+            onClick={() => setPanelMode('main')}
+            className="pointer-events-auto flex h-9 items-center gap-1.5 rounded-xl border border-[#f2b705] bg-[#f2b705] px-3 text-xs font-bold text-[#12161c] shadow-lg transition-transform active:scale-95 cursor-pointer"
+          >
+            <span>Selesai</span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPanelMode('main');
+                setMenuOpen(false);
+                onMenuOpenChange?.(false);
+              }}
+              aria-label="Kembali ke tampilan awal"
+              title="Kembali"
+              className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/88 text-white/85 transition-colors hover:bg-[#1e2733] cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl font-bold leading-tight text-white [text-wrap:balance]">
+                OYI, KER!
+              </h1>
+              <p className="mt-0.5 text-[11px] font-medium text-[#fcd34d]">
+                Wayahe mbangun kampunge umak dewe!
+              </p>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenAdminPanel}
+              className={`relative flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
+                isAdmin
+                  ? 'border-[#25a366] bg-[#13291f] text-[#86efac]'
+                  : 'border-white/20 bg-[#151b23]/88 text-white/85 hover:bg-[#1e2733]'
+              }`}
+              title="Panel Pak Wali (Walikota)"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Pak Wali</span>
+              {pendingRoomDeleteCount > 0 && (
+                <span className="ml-0.5 rounded-full bg-red-500 px-1.5 py-0.2 text-[9px] font-bold text-white">
+                  {pendingRoomDeleteCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelMode('char')}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/20 bg-[#151b23]/88 px-2.5 text-xs font-bold text-white transition-colors hover:bg-[#1e2733]"
+            >
+              <Shirt className="h-3.5 w-3.5" />
+              <span>Karakter</span>
+            </button>
           </div>
         </div>
-
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenAdminPanel}
-            className={`relative flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
-              isAdmin
-                ? 'border-[#25a366] bg-[#13291f] text-[#86efac]'
-                : 'border-white/20 bg-[#151b23]/88 text-white/85 hover:bg-[#1e2733]'
-            }`}
-            title="Panel Pak Wali (Walikota)"
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Pak Wali</span>
-            {pendingRoomDeleteCount > 0 && (
-              <span className="ml-0.5 rounded-full bg-red-500 px-1.5 py-0.2 text-[9px] font-bold text-white">
-                {pendingRoomDeleteCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPanelMode((m) => (m === 'main' ? 'char' : 'main'))}
-            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
-              panelMode === 'char'
-                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                : 'border-white/20 bg-[#151b23]/88 text-white hover:bg-[#1e2733]'
-            }`}
-          >
-            <Shirt className="h-3.5 w-3.5" />
-            <span>{panelMode === 'char' ? 'Selesai' : 'Karakter'}</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* Latest Announcement Banner from Pak Wali */}
       {latestAnnouncement && panelMode === 'main' && (
@@ -503,35 +528,33 @@ export function TitleScreen({
         </button>
       )}
 
-      {/* Bottom Card */}
-      <div className="pointer-events-auto rounded-2xl border border-white/15 bg-[#151b23]/94 p-3.5 text-[#f4f6f8] shadow-2xl">
-        {/* Top Mode Tabs */}
-        <div className="mb-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0e1319] p-1">
-          <button
-            type="button"
-            onClick={() => setPanelMode('main')}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-              panelMode === 'main'
-                ? 'bg-[#263140] text-white'
-                : 'text-white/60 hover:text-white/85'
-            }`}
-          >
-            <User className="h-3.5 w-3.5" />
-            <span>Identitas & Kampung</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPanelMode('char')}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
-              panelMode === 'char'
-                ? 'bg-[#f2b705] text-[#12161c]'
-                : 'text-white/60 hover:text-white/85'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Model Karakter</span>
-          </button>
-        </div>
+      {/* Bottom Card (compact & airy during Character preview so full body stays clear) */}
+      <div
+        className={`pointer-events-auto rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
+          panelMode === 'char' ? 'bg-[#151b23]/86 p-2.5 backdrop-blur-md' : 'bg-[#151b23]/94 p-3.5'
+        }`}
+      >
+        {/* Top Mode Tabs (hidden in Character preview to save vertical space) */}
+        {panelMode === 'main' && (
+          <div className="mb-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0e1319] p-1">
+            <button
+              type="button"
+              onClick={() => setPanelMode('main')}
+              className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#263140] text-xs font-bold text-white transition-colors"
+            >
+              <User className="h-3.5 w-3.5" />
+              <span>Identitas & Kampung</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelMode('char')}
+              className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold text-white/60 transition-colors hover:text-white/85"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Model Karakter</span>
+            </button>
+          </div>
+        )}
 
         {panelMode === 'main' ? (
           <>
@@ -886,7 +909,7 @@ export function TitleScreen({
               </div>
             </div>
 
-            <div className="min-h-[128px] space-y-2.5 rounded-xl bg-[#0e1319]/70 p-2.5">
+            <div className="space-y-1.5 rounded-xl bg-[#0e1319]/65 p-2">
               {charTab === 'dasar' && (
                 <>
                   <div>
@@ -1141,39 +1164,43 @@ export function TitleScreen({
           </div>
         )}
 
-        {/* Action Buttons */}
-        <div className="mt-2.5 flex gap-2">
-          <button
-            type="button"
-            onClick={() => requireNameThen(onStartNew)}
-            className="flex h-12 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98] whitespace-nowrap"
-          >
-            {startBuildChoice === 'explore'
-              ? 'Mulai Main'
-              : `Masuk & Bangun ${activeBuild.label}`}
-          </button>
-          {saved && selectedRoomObj && (
-            <button
-              type="button"
-              onClick={() => requireNameThen(onContinue)}
-              className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
-            >
-              Hari {saved.day}
-            </button>
-          )}
-        </div>
-        <p className="mt-2 text-center text-[10px] text-white/45">
-          Aset 3D:{' '}
-          <a
-            href="https://github.com/PandhuWibowo/asia-3d-assets"
-            target="_blank"
-            rel="noreferrer"
-            className="underline hover:text-white/75"
-          >
-            Asia 3D Assets by PandhuWibowo
-          </a>{' '}
-          (CC BY 4.0)
-        </p>
+        {/* Action Buttons & credit footer (shown on main setup panel so character customizer stays compact) */}
+        {panelMode === 'main' && (
+          <>
+            <div className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => requireNameThen(onStartNew)}
+                className="flex h-12 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98] whitespace-nowrap"
+              >
+                {startBuildChoice === 'explore'
+                  ? 'Mulai Main'
+                  : `Masuk & Bangun ${activeBuild.label}`}
+              </button>
+              {saved && selectedRoomObj && (
+                <button
+                  type="button"
+                  onClick={() => requireNameThen(onContinue)}
+                  className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
+                >
+                  Hari {saved.day}
+                </button>
+              )}
+            </div>
+            <p className="mt-2 text-center text-[10px] text-white/45">
+              Aset 3D:{' '}
+              <a
+                href="https://github.com/PandhuWibowo/asia-3d-assets"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-white/75"
+              >
+                Asia 3D Assets by PandhuWibowo
+              </a>{' '}
+              (CC BY 4.0)
+            </p>
+          </>
+        )}
       </div>
     </div>
   );

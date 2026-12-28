@@ -325,6 +325,7 @@ export default function App() {
   const engineRef = useRef<KampungEngine | null>(null);
   const [engineWanted, setEngineWanted] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
+  const [charPreviewMode, setCharPreviewMode] = useState(false);
   const [mediaMounted, setMediaMounted] = useState(false);
   const facilityLevelsRef = useRef<FacilityLevels>({ ...DEFAULT_FACILITY_LEVELS });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -1089,6 +1090,7 @@ export default function App() {
           isRawan: threatNeglectStreak >= 2,
           adSlots,
           headlampMode,
+          charPreview: screen === 'title' && charPreviewMode,
         },
         {
           onPromptChange: setActivePrompt,
@@ -1182,9 +1184,11 @@ export default function App() {
       isRawan: threatNeglectStreak >= 2,
       adSlots,
       headlampMode,
+      charPreview: screen === 'title' && charPreviewMode,
     });
   }, [
     engineReady,
+    charPreviewMode,
     screen,
     role,
     appearance,
@@ -3868,6 +3872,7 @@ export default function App() {
             onMenuOpenChange={(open) => {
               if (open) setEngineWanted(true);
             }}
+            onPanelModeChange={(mode) => setCharPreviewMode(mode === 'char')}
           />
         )}
 
