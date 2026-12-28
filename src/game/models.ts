@@ -1096,7 +1096,12 @@ export function buildExtrudedHouse(
   const wallMat = new THREE.MeshStandardMaterial({
     color: b.wallColor ?? 0xe8dfd1,
     map: textures.plaster,
-    roughness: 0.9,
+    normalMap: textures.plasterNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.plasterRoughness,
+    aoMap: textures.plasterAo,
+    aoMapIntensity: 0.45,
+    roughness: 1.0,
   });
   const wallMesh = new THREE.Mesh(extrudeGeo, wallMat);
   wallMesh.castShadow = true;
@@ -1115,7 +1120,12 @@ export function buildExtrudedHouse(
   const roofMat = new THREE.MeshStandardMaterial({
     color: b.roofColor ?? 0xa14d3a,
     map: textures.roof,
-    roughness: 0.85,
+    normalMap: textures.roofNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: textures.roofRoughness,
+    aoMap: textures.roofAo,
+    aoMapIntensity: 0.6,
+    roughness: 1.0,
   });
   const roof = new THREE.Mesh(roofGeo, roofMat);
   roof.position.set((bb.min.x + bb.max.x) / 2, b.height + 0.9, (bb.min.z + bb.max.z) / 2);
@@ -1129,12 +1139,16 @@ export function buildExtrudedHouse(
   door.position.set(0, 1.0, bb.max.z + 0.04);
   g.add(door);
 
-  const winMat = new THREE.MeshStandardMaterial({
+  const winMat = new THREE.MeshPhysicalMaterial({
     color: 0x4b6375,
     emissive: 0xffd166,
     emissiveIntensity: 0.05,
-    roughness: 0.25,
-    metalness: 0.2,
+    roughness: 0.14,
+    metalness: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    reflectivity: 0.95,
+    envMapIntensity: 1.35,
   });
   windowMats.push(winMat);
   const win = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 0.12), winMat);
@@ -1229,7 +1243,12 @@ export function buildMallLandmark(
   const bodyMat = new THREE.MeshStandardMaterial({
     color: wallHex,
     map: textures.plaster,
-    roughness: 0.72,
+    normalMap: textures.plasterNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: textures.plasterRoughness,
+    aoMap: textures.plasterAo,
+    aoMapIntensity: 0.4,
+    roughness: 0.9,
     metalness: 0.08,
   });
   const body = new THREE.Mesh(bodyGeo, bodyMat);
@@ -1253,12 +1272,16 @@ export function buildMallLandmark(
   // Subtle lit glass band midway up for commercial/campus depth
   const glassGeo = new THREE.ExtrudeGeometry(shape, { depth: Math.min(2.6, h * 0.28), bevelEnabled: false });
   glassGeo.rotateX(-Math.PI / 2);
-  const glassMat = new THREE.MeshStandardMaterial({
+  const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x3b607a,
     emissive: 0xffe4a8,
     emissiveIntensity: 0.08,
-    roughness: 0.22,
-    metalness: 0.45,
+    roughness: 0.12,
+    metalness: 0.35,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    reflectivity: 1.0,
+    envMapIntensity: 1.5,
   });
   windowMats.push(glassMat);
   const glass = new THREE.Mesh(glassGeo, glassMat);
@@ -1308,7 +1331,12 @@ export function buildDomeLandmark(
     new THREE.MeshStandardMaterial({
       color: 0xeef2f6,
       map: textures.plaster,
-      roughness: 0.72,
+      normalMap: textures.plasterNormal,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughnessMap: textures.plasterRoughness,
+      aoMap: textures.plasterAo,
+      aoMapIntensity: 0.35,
+      roughness: 0.9,
     })
   );
   base.castShadow = true;
@@ -1623,7 +1651,16 @@ export function buildWarungMbaSri(textures: ProceduralTextures): {
   const g = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(5.2, 3.2, 3.8),
-    new THREE.MeshStandardMaterial({ color: 0xf4e4c1, map: textures.plaster, roughness: 0.88 })
+    new THREE.MeshStandardMaterial({
+      color: 0xf4e4c1,
+      map: textures.plaster,
+      normalMap: textures.plasterNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: textures.plasterRoughness,
+      aoMap: textures.plasterAo,
+      aoMapIntensity: 0.45,
+      roughness: 1.0,
+    })
   );
   body.position.y = 1.6;
   body.castShadow = true;
@@ -1706,7 +1743,12 @@ export function buildMusala(textures: ProceduralTextures, level = 1): THREE.Grou
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0xf4f1ea,
     map: textures.plaster,
-    roughness: 0.84,
+    normalMap: textures.plasterNormal,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    roughnessMap: textures.plasterRoughness,
+    aoMap: textures.plasterAo,
+    aoMapIntensity: 0.42,
+    roughness: 0.96,
   });
   const greenMat = new THREE.MeshStandardMaterial({
     color: 0x1b6e44,
@@ -1928,7 +1970,16 @@ export function buildRumahPemain(textures: ProceduralTextures): THREE.Group {
   const g = new THREE.Group();
   const walls = new THREE.Mesh(
     new THREE.BoxGeometry(6.8, 3.5, 5.2),
-    new THREE.MeshStandardMaterial({ color: 0xdce6df, map: textures.plaster, roughness: 0.88 })
+    new THREE.MeshStandardMaterial({
+      color: 0xdce6df,
+      map: textures.plaster,
+      normalMap: textures.plasterNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: textures.plasterRoughness,
+      aoMap: textures.plasterAo,
+      aoMapIntensity: 0.45,
+      roughness: 1.0,
+    })
   );
   walls.position.y = 1.75;
   walls.castShadow = true;
@@ -1937,7 +1988,16 @@ export function buildRumahPemain(textures: ProceduralTextures): THREE.Group {
 
   const roof = new THREE.Mesh(
     new THREE.ConeGeometry(5.2, 1.9, 4),
-    new THREE.MeshStandardMaterial({ color: 0x8d4030, map: textures.roof, roughness: 0.84 })
+    new THREE.MeshStandardMaterial({
+      color: 0x8d4030,
+      map: textures.roof,
+      normalMap: textures.roofNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: textures.roofRoughness,
+      aoMap: textures.roofAo,
+      aoMapIntensity: 0.6,
+      roughness: 1.0,
+    })
   );
   roof.rotation.y = Math.PI / 4;
   roof.scale.set(1.05, 1, 0.82);
@@ -2193,7 +2253,14 @@ export function buildTree(scale = 1): THREE.Group {
   ].forEach(([fx, fy, fz, r], i) => {
     const leaf = new THREE.Mesh(
       new THREE.DodecahedronGeometry(r, 0),
-      new THREE.MeshStandardMaterial({ color: foliageColors[i % foliageColors.length], roughness: 0.88 })
+      new THREE.MeshPhysicalMaterial({
+        color: foliageColors[i % foliageColors.length],
+        roughness: 0.78,
+        sheen: 0.55,
+        sheenRoughness: 0.62,
+        sheenColor: new THREE.Color(0x9be06c),
+        envMapIntensity: 0.95,
+      })
     );
     leaf.position.set(fx, fy, fz);
     leaf.castShadow = true;

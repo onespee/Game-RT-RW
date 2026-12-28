@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-function finalizeTexture(
+function finalizeColorTexture(
   canvas: HTMLCanvasElement,
   repeatX: number,
   repeatY: number,
@@ -16,17 +16,169 @@ function finalizeTexture(
   return tex;
 }
 
+function finalizeLinearTexture(
+  canvas: HTMLCanvasElement,
+  repeatX: number,
+  repeatY: number,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Fast deterministic seeded PRNG (mulberry32) so textures look crisp & repeatable every load
+function makeRng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Tileable integer-grid hash in [0, 1]
+function tileHash(ix: number, iy: number, period: number, seed: number): number {
+  const x = ((ix % period) + period) % period;
+  const y = ((iy % period) + period) % period;
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+// Smooth tileable value noise in [0, 1]
+function tileNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = tileHash(ix, iy, period, seed);
+  const b = tileHash(ix + 1, iy, period, seed);
+  const c = tileHash(ix, iy + 1, period, seed);
+  const d = tileHash(ix + 1, iy + 1, period, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+// Tileable multi-octave FBM in [0, 1]
+function tileFbm(u: number, v: number, basePeriod: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let period = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += tileNoise(u, v, period, seed + o * 97) * amp;
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
+}
+
+// Converts a tileable float height field (values 0..1) into a tangent-space normal map canvas
+function heightToNormalCanvas(height: Float32Array, size: number, strength: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const sample = (x: number, y: number) => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    return height[wy * size + wx];
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Sobel filter for crisp, artifact-free gradients
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+function scalarToGrayCanvas(values: Float32Array, size: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let i = 0; i < size * size; i++) {
+    const v = Math.max(0, Math.min(255, Math.round(values[i] * 255)));
+    const idx = i * 4;
+    data[idx] = v;
+    data[idx + 1] = v;
+    data[idx + 2] = v;
+    data[idx + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 export interface ProceduralTextures {
+  // Albedo maps (sRGB)
   grass: THREE.CanvasTexture;
   asphalt: THREE.CanvasTexture;
   roof: THREE.CanvasTexture;
   sarung: THREE.CanvasTexture;
   daster: THREE.CanvasTexture;
   plaster: THREE.CanvasTexture;
+
+  // PBR Linear maps (normal, roughness, ambient occlusion)
+  grassNormal: THREE.CanvasTexture;
+  grassRoughness: THREE.CanvasTexture;
+  grassAo: THREE.CanvasTexture;
+
+  asphaltNormal: THREE.CanvasTexture;
+  asphaltRoughness: THREE.CanvasTexture;
+  asphaltAo: THREE.CanvasTexture;
+
+  roofNormal: THREE.CanvasTexture;
+  roofRoughness: THREE.CanvasTexture;
+  roofAo: THREE.CanvasTexture;
+
+  plasterNormal: THREE.CanvasTexture;
+  plasterRoughness: THREE.CanvasTexture;
+  plasterAo: THREE.CanvasTexture;
+
+  riverNormal: THREE.CanvasTexture;
+
+  // Crisp sign textures
   signPoskamling: THREE.CanvasTexture;
   signWarung: THREE.CanvasTexture;
   signPortal: THREE.CanvasTexture;
   signMusala: THREE.CanvasTexture;
+
   dispose: () => void;
 }
 
@@ -42,18 +194,33 @@ function makeSignTexture(
   c.width = 512;
   c.height = 160;
   const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, bg);
+  grad.addColorStop(1, '#0c1218');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalAlpha = 0.85;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalAlpha = 1;
+  // Subtle metallic bevel border
   ctx.strokeStyle = border;
   ctx.lineWidth = 10;
   ctx.strokeRect(10, 10, c.width - 20, c.height - 20);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 18, c.width - 36, c.height - 36);
+  // Subtle text shadow for legibility
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
   ctx.fillStyle = textColor;
   ctx.font = 'bold 46px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(line1, c.width / 2, 62);
   ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-  ctx.globalAlpha = 0.88;
+  ctx.globalAlpha = 0.92;
   ctx.fillText(line2, c.width / 2, 114);
   ctx.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(c);
@@ -63,53 +230,298 @@ function makeSignTexture(
   return tex;
 }
 
-export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
-  // Grass / kampung ground
-  const grassC = document.createElement('canvas');
-  grassC.width = 256;
-  grassC.height = 256;
-  const gCtx = grassC.getContext('2d')!;
-  gCtx.fillStyle = '#5c7c44';
-  gCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1600; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const s = 2 + Math.random() * 5;
-    gCtx.fillStyle = Math.random() > 0.5 ? '#698b4d' : '#4e6b38';
-    gCtx.fillRect(x, y, s, s);
-  }
-  const grass = finalizeTexture(grassC, 22, 22, maxAnisotropy);
+function buildGrassPbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
 
-  // Clean neutral gray road surface (walkable streets & alleys)
-  const roadC = document.createElement('canvas');
-  roadC.width = 256;
-  roadC.height = 256;
-  const rCtx = roadC.getContext('2d')!;
-  rCtx.fillStyle = '#9aa1aa';
-  rCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1400; i++) {
-    const v = 144 + Math.floor(Math.random() * 24);
-    rCtx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    rCtx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  const asphalt = finalizeTexture(roadC, 10, 10, maxAnisotropy);
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
 
-  // Genteng roof tiles
-  const roofC = document.createElement('canvas');
-  roofC.width = 256;
-  roofC.height = 256;
-  const rfCtx = roofC.getContext('2d')!;
-  rfCtx.fillStyle = '#9c4c38';
-  rfCtx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 32) {
-    for (let x = 0; x < 256; x += 32) {
-      rfCtx.fillStyle = (x + y) % 64 === 0 ? '#a85641' : '#8e4330';
-      rfCtx.fillRect(x + 2, y + 2, 28, 28);
-      rfCtx.fillStyle = 'rgba(0,0,0,0.22)';
-      rfCtx.fillRect(x, y + 29, 32, 3);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const macro = tileFbm(u, v, 4, 4, 11);
+      const blade = tileFbm(u, v, 24, 3, 29);
+      const soilPatch = Math.max(0, 0.36 - tileFbm(u, v, 3, 3, 47)) / 0.36;
+
+      // Blend rich emerald turf, sunlit olive tips, and faint warm earth patches
+      let r = 74 + macro * 26 + (blade - 0.5) * 32;
+      let g = 108 + macro * 34 + (blade - 0.5) * 40;
+      let b = 52 + macro * 14 + (blade - 0.5) * 18;
+
+      if (soilPatch > 0) {
+        const st = soilPatch * 0.42;
+        r = r * (1 - st) + 114 * st;
+        g = g * (1 - st) + 92 * st;
+        b = b * (1 - st) + 64 * st;
+      }
+
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      px[idx + 3] = 255;
+
+      height[i] = Math.max(0, Math.min(1, blade * 0.65 + macro * 0.35 - soilPatch * 0.25));
+      rough[i] = Math.max(0.68, Math.min(0.98, 0.86 + (1 - blade) * 0.1 - macro * 0.08));
+      ao[i] = Math.max(0.55, Math.min(1.0, 0.72 + blade * 0.22 + macro * 0.06));
     }
   }
-  const roof = finalizeTexture(roofC, 2, 2, maxAnisotropy);
+  ctx.putImageData(img, 0, 0);
+
+  // Add subtle directional grass blade strokes & clover flecks for photo-like crispness up close
+  const rng = makeRng(1337);
+  for (let i = 0; i < 1800; i++) {
+    const gx = rng() * size;
+    const gy = rng() * size;
+    const len = 3 + rng() * 5;
+    const ang = -Math.PI / 2 + (rng() - 0.5) * 0.9;
+    ctx.strokeStyle =
+      rng() > 0.42 ? 'rgba(134, 178, 86, 0.38)' : 'rgba(56, 84, 38, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + Math.cos(ang) * len, gy + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = rng() > 0.25 ? 'rgba(154, 196, 98, 0.42)' : 'rgba(248, 240, 198, 0.32)';
+    ctx.beginPath();
+    ctx.arc(rng() * size, rng() * size, 1.1 + rng() * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return {
+    grass: finalizeColorTexture(albedoC, 26, 26, maxAnisotropy),
+    grassNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 2.8), 26, 26, maxAnisotropy),
+    grassRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 26, 26, maxAnisotropy),
+    grassAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 26, 26, maxAnisotropy),
+  };
+}
+
+function buildAsphaltPbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Macro tonal wear + tire tracks along U + fine crushed mineral aggregate
+      const macro = tileFbm(u, v, 3, 3, 101);
+      const puddleMask = tileFbm(u, v, 4, 3, 211);
+      const grit = tileFbm(u, v, 32, 2, 307);
+      const speck = tileHash(x, y, size, 419);
+
+      // Faint smoother tire wear lanes
+      const laneA = Math.exp(-Math.pow((u - 0.3) / 0.14, 2));
+      const laneB = Math.exp(-Math.pow((u - 0.7) / 0.14, 2));
+      const wear = Math.max(laneA, laneB) * 0.65;
+
+      const base = 132 + (macro - 0.5) * 24 + (grit - 0.5) * 26 + (speck - 0.5) * 20 - wear * 12;
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(base)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(base + 2)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(base + 5)));
+      px[idx + 3] = 255;
+
+      // Aggregate height field with subtle smoother puddles
+      height[i] = Math.max(0, Math.min(1, grit * 0.6 + speck * 0.25 + macro * 0.15));
+      // Roughness map has puddle/wear contrast so wet rain reflects realistically in patches!
+      const smoothPatch = Math.max(0, (puddleMask - 0.52) * 2.1);
+      rough[i] = Math.max(0.28, Math.min(0.96, 0.88 - wear * 0.16 - smoothPatch * 0.32 + (grit - 0.5) * 0.14));
+      ao[i] = Math.max(0.62, Math.min(1.0, 0.78 + grit * 0.18 + (speck - 0.5) * 0.08));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Hairline weathering cracks for authentic kampung/street realism
+  const rng = makeRng(2026);
+  ctx.strokeStyle = 'rgba(42, 46, 52, 0.32)';
+  ctx.lineWidth = 1.1;
+  for (let c = 0; c < 6; c++) {
+    let cx = rng() * size;
+    let cy = rng() * size;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 14; s++) {
+      cx += (rng() - 0.5) * 18;
+      cy += (rng() - 0.5) * 18;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+  }
+
+  return {
+    asphalt: finalizeColorTexture(albedoC, 8, 8, maxAnisotropy),
+    asphaltNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 2.4), 8, 8, maxAnisotropy),
+    asphaltRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 8, 8, maxAnisotropy),
+    asphaltAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 8, 8, maxAnisotropy),
+  };
+}
+
+function buildRoofPbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
+
+  const cols = 8;
+  const rows = 8;
+  const cellW = size / cols;
+  const cellH = size / rows;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const row = Math.floor(y / cellH);
+    const localY = (y % cellH) / cellH; // 0 = top under overlap, 1 = bottom drip edge
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const offsetX = row % 2 === 0 ? 0 : cellW * 0.5;
+      const shiftedX = (x + offsetX) % size;
+      const col = Math.floor(shiftedX / cellW);
+      const localX = (shiftedX % cellW) / cellW;
+
+      // Barrel profile of Indonesian terracotta genteng tile
+      const arch = Math.sin(localX * Math.PI);
+      const ridgeLip = localY > 0.88 ? (localY - 0.88) / 0.12 : 0;
+      const underOverlapShadow = localY < 0.18 ? localY / 0.18 : 1.0;
+
+      const tileTone = tileHash(col, row, 16, 77) * 0.22 - 0.11;
+      const grit = tileFbm(u, v, 16, 3, 88);
+      const moss = Math.max(0, tileFbm(u, v, 5, 3, 199) - 0.62) * 2.2 * (1 - arch * 0.6);
+
+      // Rich warm clay base tinted subtly per individual tile
+      let r = 166 + tileTone * 110 + (arch - 0.5) * 34 + (grit - 0.5) * 18;
+      let g = 82 + tileTone * 55 + (arch - 0.5) * 20 + (grit - 0.5) * 12;
+      let b = 58 + tileTone * 40 + (arch - 0.5) * 14 + (grit - 0.5) * 10;
+
+      // Darken under lap seam
+      const shade = 0.62 + underOverlapShadow * 0.38 - ridgeLip * 0.22;
+      r *= shade;
+      g *= shade;
+      b *= shade;
+
+      // Subtle weathered moss in valleys
+      if (moss > 0) {
+        const mt = Math.min(0.45, moss);
+        r = r * (1 - mt) + 74 * mt;
+        g = g * (1 - mt) + 96 * mt;
+        b = b * (1 - mt) + 52 * mt;
+      }
+
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      px[idx + 3] = 255;
+
+      height[i] = Math.max(0, Math.min(1, arch * 0.58 + localY * 0.32 + grit * 0.1 - ridgeLip * 0.3));
+      rough[i] = Math.max(0.58, Math.min(0.95, 0.78 + moss * 0.15 + (grit - 0.5) * 0.12 - arch * 0.08));
+      ao[i] = Math.max(0.35, Math.min(1.0, (0.48 + underOverlapShadow * 0.42) * (0.82 + arch * 0.18)));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  return {
+    roof: finalizeColorTexture(albedoC, 2, 2, maxAnisotropy),
+    roofNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 3.8), 2, 2, maxAnisotropy),
+    roofRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 2, 2, maxAnisotropy),
+    roofAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 2, 2, maxAnisotropy),
+  };
+}
+
+function buildPlasterPbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const macro = tileFbm(u, v, 3, 3, 503);
+      const trowel = tileFbm(u, v, 10, 3, 617);
+      const fine = tileFbm(u, v, 28, 2, 727);
+      // Slight vertical damp/weathering gradient toward bottom edge
+      const damp = Math.pow(Math.max(0, v - 0.65) / 0.35, 1.5) * 0.11;
+
+      const base = 240 + (macro - 0.5) * 14 + (trowel - 0.5) * 12 + (fine - 0.5) * 8 - damp * 70;
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(base)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(base - 3 - damp * 14)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(base - 9 - damp * 18)));
+      px[idx + 3] = 255;
+
+      height[i] = Math.max(0, Math.min(1, trowel * 0.55 + fine * 0.35 + macro * 0.1));
+      rough[i] = Math.max(0.72, Math.min(0.98, 0.88 + (fine - 0.5) * 0.1 - damp * 0.25));
+      ao[i] = Math.max(0.68, Math.min(1.0, 0.88 + trowel * 0.1 - damp * 0.22));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  return {
+    plaster: finalizeColorTexture(albedoC, 1, 1, maxAnisotropy),
+    plasterNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 1.9), 1, 1, maxAnisotropy),
+    plasterRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 1, 1, maxAnisotropy),
+    plasterAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 1, 1, maxAnisotropy),
+  };
+}
+
+function buildRiverNormal(size: number, maxAnisotropy: number): THREE.CanvasTexture {
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Stretched flow waves along V plus cross-ripples for lively sparkling water
+      const waveA = Math.sin(v * Math.PI * 10 + Math.sin(u * Math.PI * 4) * 1.4) * 0.22;
+      const waveB = Math.cos(u * Math.PI * 8 - v * Math.PI * 6) * 0.14;
+      const n1 = tileFbm(u * 1.0, v * 0.5, 6, 3, 911);
+      const n2 = tileFbm(u, v, 14, 2, 997);
+      height[y * size + x] = Math.max(0, Math.min(1, 0.5 + waveA + waveB + (n1 - 0.5) * 0.45 + (n2 - 0.5) * 0.25));
+    }
+  }
+  return finalizeLinearTexture(heightToNormalCanvas(height, size, 2.2), 1, 2, maxAnisotropy);
+}
+
+export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
+  const grassSet = buildGrassPbr(256, maxAnisotropy);
+  const asphaltSet = buildAsphaltPbr(256, maxAnisotropy);
+  const roofSet = buildRoofPbr(256, maxAnisotropy);
+  const plasterSet = buildPlasterPbr(128, maxAnisotropy);
+  const riverNormal = buildRiverNormal(256, maxAnisotropy);
 
   // Sarung plaid motif for Bapak
   const sarC = document.createElement('canvas');
@@ -128,12 +540,18 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     sCtx.fillRect(i + 6, 0, 2, 128);
     sCtx.fillRect(0, i + 6, 128, 2);
   }
-  sCtx.fillStyle = 'rgba(255,255,255,0.25)';
+  sCtx.fillStyle = 'rgba(255,255,255,0.22)';
   for (let i = 16; i < 128; i += 32) {
     sCtx.fillRect(i, 0, 2, 128);
     sCtx.fillRect(0, i, 128, 2);
   }
-  const sarung = finalizeTexture(sarC, 2, 1, maxAnisotropy);
+  // Subtle woven fabric grain
+  const sRng = makeRng(77);
+  for (let i = 0; i < 400; i++) {
+    sCtx.fillStyle = sRng() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
+    sCtx.fillRect(sRng() * 128, sRng() * 128, 2, 1);
+  }
+  const sarung = finalizeColorTexture(sarC, 2, 1, maxAnisotropy);
 
   // Daster floral motif for Ibu
   const dasC = document.createElement('canvas');
@@ -164,20 +582,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     dCtx.arc(fx, fy, 3.5, 0, Math.PI * 2);
     dCtx.fill();
   }
-  const daster = finalizeTexture(dasC, 2, 1, maxAnisotropy);
-
-  // Wall plaster
-  const plC = document.createElement('canvas');
-  plC.width = 128;
-  plC.height = 128;
-  const pCtx = plC.getContext('2d')!;
-  pCtx.fillStyle = '#f2ede4';
-  pCtx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 600; i++) {
-    pCtx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.05)';
-    pCtx.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
-  }
-  const plaster = finalizeTexture(plC, 1, 1, maxAnisotropy);
+  const daster = finalizeColorTexture(dasC, 2, 1, maxAnisotropy);
 
   const signPoskamling = makeSignTexture(
     '#1f3a2e',
@@ -213,23 +618,37 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   );
 
   return {
-    grass,
-    asphalt,
-    roof,
+    ...grassSet,
+    ...asphaltSet,
+    ...roofSet,
+    ...plasterSet,
+    riverNormal,
     sarung,
     daster,
-    plaster,
     signPoskamling,
     signWarung,
     signPortal,
     signMusala,
     dispose() {
-      grass.dispose();
-      asphalt.dispose();
-      roof.dispose();
+      grassSet.grass.dispose();
+      grassSet.grassNormal.dispose();
+      grassSet.grassRoughness.dispose();
+      grassSet.grassAo.dispose();
+      asphaltSet.asphalt.dispose();
+      asphaltSet.asphaltNormal.dispose();
+      asphaltSet.asphaltRoughness.dispose();
+      asphaltSet.asphaltAo.dispose();
+      roofSet.roof.dispose();
+      roofSet.roofNormal.dispose();
+      roofSet.roofRoughness.dispose();
+      roofSet.roofAo.dispose();
+      plasterSet.plaster.dispose();
+      plasterSet.plasterNormal.dispose();
+      plasterSet.plasterRoughness.dispose();
+      plasterSet.plasterAo.dispose();
+      riverNormal.dispose();
       sarung.dispose();
       daster.dispose();
-      plaster.dispose();
       signPoskamling.dispose();
       signWarung.dispose();
       signPortal.dispose();
