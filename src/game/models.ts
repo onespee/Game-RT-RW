@@ -368,9 +368,20 @@ export function buildCharacterRig(
           : getPantsTexture(costume.lower),
   });
   const accentMat = new THREE.MeshStandardMaterial({ color: costume.accent, roughness: 0.62 });
-  const hijabMat = new THREE.MeshStandardMaterial({
-    color: costume.hijabColor ?? costume.accent,
-    roughness: 0.72,
+  const hijabBaseColor = new THREE.Color(costume.hijabColor ?? costume.accent);
+  const hijabMat = new THREE.MeshPhysicalMaterial({
+    color: hijabBaseColor,
+    roughness: 0.8,
+    metalness: 0.0,
+    sheen: 0.65,
+    sheenRoughness: 0.58,
+    sheenColor: hijabBaseColor.clone().lerp(new THREE.Color(0xffffff), 0.35),
+    side: THREE.DoubleSide,
+  });
+  const ciputMat = new THREE.MeshStandardMaterial({
+    color: hijabBaseColor.clone().multiplyScalar(0.76),
+    roughness: 0.88,
+    side: THREE.DoubleSide,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -706,38 +717,238 @@ export function buildCharacterRig(
 
   // Hair / Peci / Hijab / Cap fitted cleanly to rounded skull
   if (costume.hasHijab && hijabStyle !== 'none') {
-    const hijabDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.172, 18, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    // 1. Sculpted back/crown/side hood hugging the oval head without clipping the face
+    const hoodShell = new THREE.Mesh(new THREE.SphereGeometry(0.163, 24, 18), hijabMat);
+    hoodShell.scale.set(0.97, 1.12, 1.05);
+    hoodShell.position.set(0, 0.012, -0.024);
+    hoodShell.castShadow = true;
+    hoodShell.receiveShadow = true;
+    headGroup.add(hoodShell);
+
+    // Subtle soft cepol / bun contour at lower back for an authentic Indonesian hijab silhouette
+    const cepol = new THREE.Mesh(new THREE.SphereGeometry(0.088, 14, 12), hijabMat);
+    cepol.scale.set(1.04, 0.84, 0.82);
+    cepol.position.set(0, -0.018, -0.12);
+    cepol.castShadow = true;
+    headGroup.add(cepol);
+
+    // Delicate inner ciput (under-cap) band tucked cleanly at forehead hairline
+    const ciputBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.12, 0.016, 10, 24, Math.PI * 1.1),
+      ciputMat
+    );
+    ciputBand.scale.set(0.94, 1.08, 0.82);
+    ciputBand.position.set(0, 0.0, 0.094);
+    ciputBand.rotation.set(-0.12, 0, -Math.PI * 0.05);
+    headGroup.add(ciputBand);
+
+    // Oval sculpted face-framing hijab edge (smoothly hugs temples, cheeks & chin)
+    const faceFrame = new THREE.Mesh(
+      new THREE.TorusGeometry(0.129, 0.026, 12, 28),
       hijabMat
     );
-    hijabDome.scale.set(0.92, 1.06, 1.02);
-    hijabDome.position.set(0, 0.015, -0.018);
-    hijabDome.rotation.x = -0.26;
-    hijabDome.castShadow = true;
-    headGroup.add(hijabDome);
+    faceFrame.scale.set(0.95, 1.12, 0.92);
+    faceFrame.position.set(0, -0.004, 0.088);
+    faceFrame.rotation.x = -0.12;
+    faceFrame.castShadow = true;
+    faceFrame.receiveShadow = true;
+    headGroup.add(faceFrame);
 
+    // Subtle pinched forehead arch (classic neat pet / lipatan dahi)
+    const archPeak = new THREE.Mesh(
+      new THREE.SphereGeometry(0.06, 14, 10),
+      hijabMat
+    );
+    archPeak.scale.set(1.42, 0.56, 0.8);
+    archPeak.position.set(0, 0.15, 0.084);
+    archPeak.rotation.x = -0.32;
+    archPeak.castShadow = true;
+    headGroup.add(archPeak);
+
+    // Snug under-chin & neck wrap following the head cleanly (zero bare neck gap)
+    const neckWrapProfile = [
+      new THREE.Vector2(0.088, -0.22),
+      new THREE.Vector2(0.096, -0.165),
+      new THREE.Vector2(0.114, -0.122),
+      new THREE.Vector2(0.124, -0.092),
+    ];
+    const neckWrap = new THREE.Mesh(new THREE.LatheGeometry(neckWrapProfile, 20), hijabMat);
+    neckWrap.scale.set(0.98, 1.0, 0.94);
+    neckWrap.position.set(0, 0, -0.008);
+    neckWrap.castShadow = true;
+    neckWrap.receiveShadow = true;
+    headGroup.add(neckWrap);
+
+    // Small neat chin pin / bros pearl accent
+    const pinMat = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      roughness: 0.25,
+      metalness: 0.7,
+    });
+    const chinPin = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), pinMat);
+    chinPin.position.set(0, -0.155, 0.118);
+    headGroup.add(chinPin);
+
+    // 2. Shoulder & chest drapes anchored in bodyPivot so turns keep cloth grounded on torso
     if (hijabStyle === 'syari') {
-      const khimar = new THREE.Mesh(new THREE.ConeGeometry(0.29, 0.5, 18), hijabMat);
-      khimar.scale.set(1.06, 1, 0.88);
-      khimar.position.set(0, -0.24, -0.015);
-      khimar.castShadow = true;
-      headGroup.add(khimar);
+      // Graceful curved two-layer Khimar Syar'i (bell silhouette, zero traffic-cone edges!)
+      const khimarOuterProfile = [
+        new THREE.Vector2(0.092, 1.445),
+        new THREE.Vector2(0.132, 1.415),
+        new THREE.Vector2(0.205, 1.355),
+        new THREE.Vector2(0.242, 1.28),
+        new THREE.Vector2(0.248, 1.19),
+        new THREE.Vector2(0.232, 1.115),
+        new THREE.Vector2(0.198, 1.075),
+      ];
+      const khimarOuter = new THREE.Mesh(
+        new THREE.LatheGeometry(khimarOuterProfile, 28),
+        hijabMat
+      );
+      khimarOuter.scale.set(1.02, 1.0, 0.8);
+      khimarOuter.position.set(0, 0, 0.004);
+      khimarOuter.castShadow = true;
+      khimarOuter.receiveShadow = true;
+      bodyPivot.add(khimarOuter);
+
+      // Soft upper second layer for authentic double-layer Indonesian khimar depth
+      const khimarLayerProfile = [
+        new THREE.Vector2(0.098, 1.442),
+        new THREE.Vector2(0.145, 1.402),
+        new THREE.Vector2(0.214, 1.345),
+        new THREE.Vector2(0.238, 1.282),
+        new THREE.Vector2(0.216, 1.225),
+      ];
+      const khimarLayer = new THREE.Mesh(
+        new THREE.LatheGeometry(khimarLayerProfile, 26),
+        ciputMat
+      );
+      khimarLayer.scale.set(1.03, 1.0, 0.82);
+      khimarLayer.position.set(0, 0.004, 0.004);
+      khimarLayer.castShadow = true;
+      bodyPivot.add(khimarLayer);
+
+      // Gently rounded front drape lip softening the chest hem
+      const frontHem = new THREE.Mesh(new THREE.SphereGeometry(0.18, 18, 12), hijabMat);
+      frontHem.scale.set(1.12, 0.54, 0.36);
+      frontHem.position.set(0, 1.12, 0.135);
+      frontHem.castShadow = true;
+      bodyPivot.add(frontHem);
+
+      // Soft back drape curve rounding the lower back hem
+      const backHem = new THREE.Mesh(new THREE.SphereGeometry(0.175, 16, 12), hijabMat);
+      backHem.scale.set(1.14, 0.56, 0.34);
+      backHem.position.set(0, 1.13, -0.13);
+      backHem.castShadow = true;
+      bodyPivot.add(backHem);
     } else if (hijabStyle === 'pashmina') {
-      const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.225, 0.27, 16), hijabMat);
-      drape.scale.set(1.02, 1, 0.86);
-      drape.position.set(0, -0.155, -0.025);
-      drape.castShadow = true;
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.055), hijabMat);
-      tail.position.set(0.135, -0.24, 0.085);
-      tail.rotation.z = -0.12;
+      // Softly coiled Pashmina wrap around neck & collarbones
+      const neckCoil = new THREE.Mesh(
+        new THREE.TorusGeometry(0.105, 0.036, 12, 24),
+        hijabMat
+      );
+      neckCoil.scale.set(1.06, 0.96, 1.12);
+      neckCoil.rotation.x = Math.PI / 2 - 0.16;
+      neckCoil.position.set(0, 1.41, 0.01);
+      neckCoil.castShadow = true;
+      neckCoil.receiveShadow = true;
+      bodyPivot.add(neckCoil);
+
+      // Second gentle asymmetrical wrap fold
+      const wrapFold = new THREE.Mesh(
+        new THREE.TorusGeometry(0.116, 0.026, 10, 22),
+        ciputMat
+      );
+      wrapFold.scale.set(1.04, 0.9, 1.06);
+      wrapFold.rotation.set(Math.PI / 2 + 0.12, 0.16, -0.18);
+      wrapFold.position.set(0.008, 1.385, 0.012);
+      bodyPivot.add(wrapFold);
+
+      // Contoured collar drape hugging upper chest & shoulders softly
+      const pashBaseProfile = [
+        new THREE.Vector2(0.092, 1.43),
+        new THREE.Vector2(0.145, 1.39),
+        new THREE.Vector2(0.198, 1.345),
+        new THREE.Vector2(0.205, 1.29),
+      ];
+      const pashBase = new THREE.Mesh(new THREE.LatheGeometry(pashBaseProfile, 24), hijabMat);
+      pashBase.scale.set(1.04, 1.0, 0.76);
+      pashBase.position.set(0, 0, 0.002);
+      pashBase.castShadow = true;
+      bodyPivot.add(pashBase);
+
+      // Flowing curved front-right pashmina tail (flattened around local z=0, then positioned flush on chest)
+      const tailCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.055, 1.4, -0.025),
+        new THREE.Vector3(0.105, 1.32, 0.015),
+        new THREE.Vector3(0.118, 1.2, 0.022),
+        new THREE.Vector3(0.108, 1.07, 0.004),
+      ]);
+      const tailGeo = new THREE.TubeGeometry(tailCurve, 18, 0.044, 10, false);
+      tailGeo.scale(1.0, 1.0, 0.42);
+      const tail = new THREE.Mesh(tailGeo, hijabMat);
+      tail.position.set(0, 0, 0.132);
       tail.castShadow = true;
-      headGroup.add(drape, tail);
+      tail.receiveShadow = true;
+      bodyPivot.add(tail);
+
+      // Secondary softly tucked back-left flowing end for balanced 360° silhouette
+      const backTailCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.068, 1.4, 0.02),
+        new THREE.Vector3(-0.108, 1.3, -0.012),
+        new THREE.Vector3(-0.095, 1.17, -0.018),
+      ]);
+      const backTailGeo = new THREE.TubeGeometry(backTailCurve, 14, 0.042, 10, false);
+      backTailGeo.scale(1.0, 1.0, 0.42);
+      const backTail = new THREE.Mesh(backTailGeo, hijabMat);
+      backTail.position.set(0, 0, -0.125);
+      backTail.castShadow = true;
+      bodyPivot.add(backTail);
     } else {
-      const hijabDrape = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.21, 0.24, 16), hijabMat);
-      hijabDrape.scale.set(1.0, 1, 0.85);
-      hijabDrape.position.set(0, -0.15, -0.03);
-      hijabDrape.castShadow = true;
-      headGroup.add(hijabDrape);
+      // Classic neat Hijab Segi Empat: snug collar shawl + signature front & back rounded V-drapes
+      const segiProfile = [
+        new THREE.Vector2(0.09, 1.435),
+        new THREE.Vector2(0.138, 1.395),
+        new THREE.Vector2(0.198, 1.345),
+        new THREE.Vector2(0.208, 1.292),
+        new THREE.Vector2(0.184, 1.258),
+      ];
+      const segiCollar = new THREE.Mesh(new THREE.LatheGeometry(segiProfile, 24), hijabMat);
+      segiCollar.scale.set(1.04, 1.0, 0.76);
+      segiCollar.position.set(0, 0, 0.002);
+      segiCollar.castShadow = true;
+      segiCollar.receiveShadow = true;
+      bodyPivot.add(segiCollar);
+
+      // Rounded folded front V-point lying smoothly against the upper chest
+      const vFrontShape = new THREE.Shape();
+      vFrontShape.moveTo(-0.145, 0.14);
+      vFrontShape.quadraticCurveTo(0, 0.165, 0.145, 0.14);
+      vFrontShape.quadraticCurveTo(0.095, -0.02, 0.018, -0.115);
+      vFrontShape.quadraticCurveTo(0, -0.132, -0.018, -0.115);
+      vFrontShape.quadraticCurveTo(-0.095, -0.02, -0.145, 0.14);
+      const vFrontGeo = new THREE.ExtrudeGeometry(vFrontShape, {
+        depth: 0.024,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.008,
+        bevelSegments: 3,
+      });
+      vFrontGeo.center();
+      const vFront = new THREE.Mesh(vFrontGeo, hijabMat);
+      vFront.position.set(0, 1.268, 0.125);
+      vFront.rotation.x = -0.18;
+      vFront.castShadow = true;
+      vFront.receiveShadow = true;
+      bodyPivot.add(vFront);
+
+      // Tidy rounded back V-point completing the square scarf silhouette
+      const vBack = new THREE.Mesh(vFrontGeo.clone(), hijabMat);
+      vBack.scale.set(1.02, 0.94, 0.9);
+      vBack.position.set(0, 1.278, -0.12);
+      vBack.rotation.set(-0.16, Math.PI, 0);
+      vBack.castShadow = true;
+      bodyPivot.add(vBack);
     }
   } else {
     // Render base hairstyle first so hats/peci sit naturally on top of hair
