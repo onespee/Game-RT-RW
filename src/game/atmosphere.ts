@@ -121,10 +121,10 @@ export function createSkyDome(): SkyDomeHandle {
         if (uNightFactor > 0.05 && elev > 0.02) {
           vec2 starUv = floor((dir.xz / (elev + 0.35)) * 115.0);
           float starSeed = hash21(starUv);
-          if (starSeed > 0.992) {
-            float twinkle = 0.65 + 0.35 * sin(uTime * 2.4 + starSeed * 628.0);
-            float vis = smoothstep(0.02, 0.28, elev) * uNightFactor * (1.0 - uRainFactor * 0.92);
-            skyCol += vec3(0.86, 0.92, 1.0) * twinkle * vis * (0.45 + (starSeed - 0.992) * 80.0);
+          if (starSeed > 0.9968) {
+            float twinkle = 0.68 + 0.32 * sin(uTime * 1.9 + starSeed * 628.0);
+            float vis = smoothstep(0.06, 0.34, elev) * uNightFactor * (1.0 - uRainFactor * 0.94);
+            skyCol += vec3(0.86, 0.92, 1.0) * twinkle * vis * (0.28 + (starSeed - 0.9968) * 60.0);
           }
         }
 
@@ -264,16 +264,16 @@ export interface AtmosphereParticlesHandle {
  * Floating ambient dust motes (day/golden-hour), pulsing fireflies (night),
  * and gentle drifting mist puffs (rain). Pre-allocated arrays, zero GC in tick.
  */
-export function createAtmosphereParticles(count = 140): AtmosphereParticlesHandle {
+export function createAtmosphereParticles(count = 24): AtmosphereParticlesHandle {
   const positions = new Float32Array(count * 3);
   const baseOffsets = new Float32Array(count * 3);
   const phases = new Float32Array(count);
   const speeds = new Float32Array(count);
 
-  const radius = 28;
+  const radius = 36;
   for (let i = 0; i < count; i++) {
     const ox = (Math.random() - 0.5) * radius * 2;
-    const oy = 0.6 + Math.random() * 6.8;
+    const oy = 0.45 + Math.random() * 3.4;
     const oz = (Math.random() - 0.5) * radius * 2;
     baseOffsets[i * 3] = ox;
     baseOffsets[i * 3 + 1] = oy;
@@ -305,9 +305,9 @@ export function createAtmosphereParticles(count = 140): AtmosphereParticlesHandl
   const mat = new THREE.PointsMaterial({
     map: spriteTex,
     color: new THREE.Color('#fff1c7'),
-    size: 0.24,
+    size: 0.12,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.18,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     sizeAttenuation: true,
@@ -347,17 +347,17 @@ export function createAtmosphereParticles(count = 140): AtmosphereParticlesHandl
 
       if (isRain) {
         tmpCol.copy(mistCol);
-        mat.size = THREE.MathUtils.lerp(mat.size, 0.52, Math.min(1, dt * 2.5));
-        mat.opacity = THREE.MathUtils.lerp(mat.opacity, 0.22, Math.min(1, dt * 2.5));
+        mat.size = THREE.MathUtils.lerp(mat.size, 0.34, Math.min(1, dt * 2.5));
+        mat.opacity = THREE.MathUtils.lerp(mat.opacity, 0.12, Math.min(1, dt * 2.5));
       } else if (nightFactor > 0.4) {
         tmpCol.copy(fireflyCol);
-        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 1.8);
-        mat.size = THREE.MathUtils.lerp(mat.size, 0.32 + pulse * 0.08, Math.min(1, dt * 3));
-        mat.opacity = THREE.MathUtils.lerp(mat.opacity, 0.48 * nightFactor + 0.12 * pulse, Math.min(1, dt * 2.5));
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 1.4);
+        mat.size = THREE.MathUtils.lerp(mat.size, 0.13 + pulse * 0.03, Math.min(1, dt * 3));
+        mat.opacity = THREE.MathUtils.lerp(mat.opacity, 0.24 * nightFactor + 0.08 * pulse, Math.min(1, dt * 2.5));
       } else {
         tmpCol.copy(dayCol);
-        mat.size = THREE.MathUtils.lerp(mat.size, 0.18, Math.min(1, dt * 2.5));
-        const targetOp = isOvercast ? 0.16 : 0.34;
+        mat.size = THREE.MathUtils.lerp(mat.size, 0.11, Math.min(1, dt * 2.5));
+        const targetOp = isOvercast ? 0.06 : 0.12;
         mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOp, Math.min(1, dt * 2.5));
       }
       mat.color.lerp(tmpCol, Math.min(1, dt * 3));

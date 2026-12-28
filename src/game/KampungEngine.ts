@@ -525,7 +525,7 @@ export class KampungEngine {
     // Procedural HDRI-like Sky Dome + atmospheric particles
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
-    this.atmosphereParticles = createAtmosphereParticles(90);
+    this.atmosphereParticles = createAtmosphereParticles(24);
     this.scene.add(this.atmosphereParticles.points);
 
     this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
@@ -852,8 +852,8 @@ export class KampungEngine {
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
     if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewYaw -= deltaYaw * 0.015;
-      this.charPreviewIdleTimer = 3.5;
+      this.charPreviewYaw -= deltaYaw * 0.0095;
+      this.charPreviewIdleTimer = 4.0;
       return;
     }
     // Crisp, zero-lag camera rotation for mobile touch & mouse drag
@@ -4018,7 +4018,7 @@ export class KampungEngine {
       if (this.charPreviewIdleTimer > 0) {
         this.charPreviewIdleTimer -= dt;
       } else {
-        this.charPreviewYaw += dt * 0.28;
+        this.charPreviewYaw += dt * 0.1;
       }
       const angle = this.playerYaw + this.charPreviewYaw;
       const dist = this.charPreviewDist;
@@ -4033,7 +4033,7 @@ export class KampungEngine {
       this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 8));
       this.camera.lookAt(_vCamTarget);
     } else if (this.state.screen === 'title') {
-      this.titleOrbit += dt * 0.34;
+      this.titleOrbit += dt * 0.12;
       const dist = 4.6;
       _vCamDesired.set(
         this.playerX + Math.sin(this.titleOrbit) * dist,
