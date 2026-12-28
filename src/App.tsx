@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Trash2,
   X,
+  Radio,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -188,6 +189,7 @@ import { DeleteLocationRequestModal } from './components/DeleteLocationRequestMo
 import { MayorAnnouncementModal } from './components/MayorAnnouncementModal';
 import { DemolishRequestModal } from './components/DemolishRequestModal';
 import { BalaiRtModal } from './components/BalaiRtModal';
+import { MediaPlayerWidget } from './components/MediaPlayerWidget';
 import { KarambolGame } from './components/KarambolGame';
 import { CaturGame } from './components/CaturGame';
 
@@ -375,6 +377,8 @@ export default function App() {
   const [kasRT01, setKasRT01] = useState(85000);
   const [stamina, setStamina] = useState(100);
   const [muted, setMuted] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [mediaPlayingLabel, setMediaPlayingLabel] = useState<string | null>(null);
 
   const [gotCleaned, setGotCleaned] = useState<boolean[]>([false, false, false]);
   const [rondaVisited, setRondaVisited] = useState<boolean[]>([false, false]);
@@ -3727,8 +3731,25 @@ export default function App() {
                   </span>
                   <button
                     type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playTap();
+                      setMediaOpen((v) => !v);
+                    }}
+                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
+                      mediaPlayingLabel || mediaOpen
+                        ? 'bg-[#fcd34d]/20 text-[#fcd34d]'
+                        : 'text-white/75 hover:bg-white/10'
+                    }`}
+                    aria-label="Radio & YouTube"
+                    title={mediaPlayingLabel ? `Sedang diputar: ${mediaPlayingLabel}` : 'Radio & YouTube'}
+                  >
+                    <Radio className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={toggleMute}
-                    className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10"
+                    className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10"
                     aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
                   >
                     {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
@@ -3797,6 +3818,14 @@ export default function App() {
                 </div>
               </div>
             </header>
+
+            <MediaPlayerWidget
+              open={mediaOpen}
+              onClose={() => setMediaOpen(false)}
+              gameMuted={muted}
+              onToggleGameMute={toggleMute}
+              onPlayingChange={setMediaPlayingLabel}
+            />
 
             {/* Live Adzan Banner */}
             {adzanBanner && (

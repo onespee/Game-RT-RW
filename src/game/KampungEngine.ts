@@ -20,6 +20,7 @@ import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
+import { audio, FootstepSurface } from './audio';
 import {
   buildBalaiRt,
   buildBillboard,
@@ -359,11 +360,18 @@ export class KampungEngine {
     x: number;
     z: number;
     hornCooldown: number;
+    passSoundCooldown: number;
   }> = [];
   private playerHitCooldown = 0;
   private playerStaggerTimer = 0;
   private knockVx = 0;
   private knockVz = 0;
+
+  // Spatial audio & footstep sync
+  private baksoPos: { x: number; z: number } | null = null;
+  private ambienceTimer = 0;
+  private lastWalkStepIdx = 0;
+  private cachedSurface: FootstepSurface = 'grass';
 
   // Damaged facilities floating badges
   private damageGroup = new THREE.Group();
@@ -944,6 +952,7 @@ export class KampungEngine {
     this.paketMesh = null;
     this.motor1Mesh = null;
     this.motor2Mesh = null;
+    this.baksoPos = null;
     this.swimmingFish = [];
 
     // Ground plane extending beyond playable zone to horizon fog
@@ -1692,6 +1701,7 @@ export class KampungEngine {
           };
           this.worldGroup.add(bakso);
           this.buildingObjects.push(bakso);
+          this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
         }
         if (!this.overrides.prop_gas_lpg?.demolished) {
           const gas = createAsiaPropGroup(ASIA_MODEL_URLS.gasCylinder, 0.58);
@@ -2072,6 +2082,7 @@ export class KampungEngine {
       };
       this.worldGroup.add(bakso);
       this.buildingObjects.push(bakso);
+      this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
     }
 
     if (!this.overrides.prop_gas_lpg?.demolished) {
@@ -2405,6 +2416,7 @@ export class KampungEngine {
         x: seg.ax,
         z: seg.az,
         hornCooldown: 0,
+        passSoundCooldown: 1 + (i % 4) * 0.4,
       });
     }
   }
@@ -2433,6 +2445,7 @@ export class KampungEngine {
       const seg = this.trafficSegments[v.segIdx];
       if (!seg) continue;
       if (v.hornCooldown > 0) v.hornCooldown = Math.max(0, v.hornCooldown - dt);
+      if (v.passSoundCooldown > 0) v.passSoundCooldown = Math.max(0, v.passSoundCooldown - dt);
 
       v.t += (v.speed * speedMult * dt * v.dir) / Math.max(1, seg.len);
       if (v.t > 1) {
@@ -2461,6 +2474,13 @@ export class KampungEngine {
         const dzp = this.playerZ - pz;
         const dist = Math.hypot(dxp, dzp);
         const hitDist = v.kind === 'mobil' ? 1.95 : 1.1;
+        const hearDist = v.kind === 'mobil' ? 16.5 : 14.0;
+
+        if (dist < hearDist && v.passSoundCooldown <= 0) {
+          const proximity = Math.max(0.15, 1 - dist / hearDist);
+          audio.playVehiclePass(v.kind, proximity, isRain);
+          v.passSoundCooldown = 2.6 + Math.random() * 1.4;
+        }
 
         if (dist < hitDist && this.playerHitCooldown <= 0) {
           this.playerHitCooldown = 2.4;
@@ -2482,6 +2502,75 @@ export class KampungEngine {
         }
       }
     }
+  }
+
+  private distPointToSegment(
+    px: number,
+    pz: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number
+  ): number {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz;
+    if (lenSq < 1e-4) return Math.hypot(px - ax, pz - az);
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq));
+    return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
+  }
+
+  private sampleEnvironmentProximity(): {
+    riverProximity: number;
+    roadProximity: number;
+    baksoProximity: number;
+    surface: FootstepSurface;
+  } {
+    let minRiverDist = Infinity;
+    let minRoadDist = Infinity;
+    let surface: FootstepSurface = 'grass';
+    let surfacePriority = 0;
+
+    for (const r of this.map.roads) {
+      const halfW = (r.width || 3) * 0.5;
+      const isRiver = r.kind === 'sungai';
+      const isMainRoad = r.kind === 'jalan_raya' || r.kind === 'gang_sedang' || r.kind === 'road';
+      const isPaving = r.kind === 'trotoar' || r.kind === 'gang_kecil' || r.kind === 'custom_gang';
+
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i];
+        const b = r.points[i + 1];
+        const d = this.distPointToSegment(this.playerX, this.playerZ, a.x, a.z, b.x, b.z);
+        const edgeDist = Math.max(0, d - halfW);
+
+        if (isRiver && edgeDist < minRiverDist) {
+          minRiverDist = edgeDist;
+        }
+        if (isMainRoad && edgeDist < minRoadDist) {
+          minRoadDist = edgeDist;
+        }
+        if (d <= halfW + 0.3) {
+          if (isRiver && surfacePriority < 3) {
+            surface = 'water';
+            surfacePriority = 3;
+          } else if (isPaving && surfacePriority < 2) {
+            surface = 'paving';
+            surfacePriority = 2;
+          } else if (isMainRoad && surfacePriority < 1) {
+            surface = 'asphalt';
+            surfacePriority = 1;
+          }
+        }
+      }
+    }
+
+    const riverProximity = minRiverDist < 28 ? Math.max(0, 1 - minRiverDist / 28) : 0;
+    const roadProximity = minRoadDist < 24 ? Math.max(0, 1 - minRoadDist / 24) : 0;
+    const baksoProximity = this.baksoPos
+      ? Math.max(0, 1 - Math.hypot(this.playerX - this.baksoPos.x, this.playerZ - this.baksoPos.z) / 22)
+      : 0;
+
+    return { riverProximity, roadProximity, baksoProximity, surface };
   }
 
   private syncDamageMarkers(elapsed: number) {
@@ -3034,6 +3123,24 @@ export class KampungEngine {
       this.updateTraffic(dt, this.lastNightFactor, isRainNow);
       this.syncDamageMarkers(elapsed);
 
+      // Update living kampung soundscape (~8x/sec)
+      this.ambienceTimer += dt;
+      if (this.ambienceTimer >= 0.12) {
+        const ambDt = this.ambienceTimer;
+        this.ambienceTimer = 0;
+        const env = this.sampleEnvironmentProximity();
+        this.cachedSurface = env.surface;
+        audio.updateAmbience(ambDt, {
+          active: this.state.screen === 'playing',
+          nightFactor: this.lastNightFactor,
+          minutes: this.state.minutes,
+          weather: this.state.weatherCondition ?? 'cerah',
+          riverProximity: env.riverProximity,
+          roadProximity: env.roadProximity,
+          baksoProximity: env.baksoProximity,
+        });
+      }
+
     // Update NPC idle animations & markers
     for (let i = 0; i < this.npcRigs.length; i++) {
       const n = this.npcRigs[i];
@@ -3354,6 +3461,11 @@ export class KampungEngine {
         rig.rightArm.rotation.x = -0.4;
       } else if (moving) {
         this.walkTime += dt * (isSprinting ? 14 : 9.5);
+        const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
+        if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
+          this.lastWalkStepIdx = stepIdx;
+          audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
+        }
         const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
         rig.leftLeg.rotation.x = swing;
         rig.rightLeg.rotation.x = -swing;
@@ -3584,6 +3696,7 @@ export class KampungEngine {
 
   public dispose() {
     this.disposed = true;
+    audio.stopAmbience();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
