@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Cloud,
   LogOut,
   MapPin,
   Megaphone,
+  Play,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -14,6 +16,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import tuguMalangHero from '../assets/images/alun_alun_tugu_malang_1798451704569.jpg';
 import {
   AccessoryId,
   BuildStartChoice,
@@ -161,6 +164,8 @@ export function TitleScreen({
   onGoogleCredential,
   onLogoutGoogle,
 }: TitleScreenProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [panelMode, setPanelMode] = useState<'main' | 'char'>('main');
   const [charTab, setCharTab] = useState<CustomizeTab>('dasar');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -176,6 +181,7 @@ export function TitleScreen({
 
   useEffect(() => {
     if (
+      !menuOpen ||
       panelMode !== 'main' ||
       authUser ||
       authConfigLoading ||
@@ -237,7 +243,7 @@ export function TitleScreen({
       if (rafId) window.cancelAnimationFrame(rafId);
       if (verifyTimer) window.clearTimeout(verifyTimer);
     };
-  }, [panelMode, authUser, authConfigLoading, authConfig.configured, authConfig.clientId, gisRetryTick]);
+  }, [menuOpen, panelMode, authUser, authConfigLoading, authConfig.configured, authConfig.clientId, gisRetryTick]);
 
   const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
 
@@ -326,17 +332,100 @@ export function TitleScreen({
 
   const sortedRooms = rooms;
 
-  return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 pt-safe pb-safe">
-      {/* Top Title over soft scrim */}
-      <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
-        <div className="min-w-0">
-          <h1 className="font-display text-3xl font-bold leading-tight text-white [text-wrap:balance]">
+  // Stage 1: Serene Alun-Alun Tugu Kota Malang landing screen with ONE single "Mulai" button
+  if (!menuOpen) {
+    return (
+      <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col justify-between overflow-hidden bg-[#0c1422]">
+        {/* Full-bleed Alun-Alun Tugu Kota Malang twilight backdrop */}
+        {!heroImgFailed ? (
+          <img
+            src={tuguMalangHero}
+            alt="Suasana Alun-Alun Tugu Kota Malang saat senja"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="absolute inset-0 h-full w-full object-cover object-center"
+          />
+        ) : (
+          <div
+            className="absolute inset-0 bg-gradient-to-b from-[#172844] via-[#2f3d58] to-[#121822]"
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Measured cinematic contrast scrims keeping Tugu monument & lotus pond crisp */}
+        <div
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0b1220]/60 via-transparent to-[#0b1220]/86"
+          aria-hidden="true"
+        />
+
+        {/* Quiet centered title at top */}
+        <header className="relative z-10 flex flex-col items-center px-6 pt-safe pt-8 text-center">
+          <h1 className="font-display text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl [text-wrap:balance]">
             OYI, KER!
           </h1>
-          <p className="mt-0.5 text-xs font-medium text-[#fcd34d]">
+          <p className="mt-1.5 text-xs font-medium tracking-wide text-[#fde68a] drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] sm:text-sm">
+            Alun-Alun Tugu · Kota Malang
+          </p>
+        </header>
+
+        {/* Single primary CTA at bottom so the monument dominates the frame */}
+        <footer className="relative z-10 flex flex-col items-center gap-3 px-6 pb-safe pb-12 text-center">
+          <p className="max-w-sm text-sm font-medium text-white/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
             Wayahe mbangun kampunge umak dewe!
           </p>
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            className="inline-flex h-13 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl bg-[#f2b705] px-9 text-base font-bold text-[#12161c] shadow-[0_10px_30px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:bg-[#fbbf24] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fde68a] cursor-pointer whitespace-nowrap"
+          >
+            <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+            <span>Mulai</span>
+          </button>
+        </footer>
+      </div>
+    );
+  }
+
+  // Stage 2: Full setup menu (preserves live 3D preview when customizing character!)
+  return (
+    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 pt-safe pb-safe">
+      {/* Keep Alun-Alun Tugu softly visible behind setup menu; reveal live 3D scene on Character tab */}
+      {panelMode === 'main' && !heroImgFailed && (
+        <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#0c1422]">
+          <img
+            src={tuguMalangHero}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="h-full w-full scale-105 object-cover object-center opacity-55"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0b1220]/75 via-[#0b1220]/55 to-[#0b1220]/90" />
+        </div>
+      )}
+
+      {/* Top Title over soft scrim */}
+      <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPanelMode('main');
+              setMenuOpen(false);
+            }}
+            aria-label="Kembali ke tampilan awal"
+            title="Kembali"
+            className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/88 text-white/85 transition-colors hover:bg-[#1e2733] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl font-bold leading-tight text-white [text-wrap:balance]">
+              OYI, KER!
+            </h1>
+            <p className="mt-0.5 text-[11px] font-medium text-[#fcd34d]">
+              Wayahe mbangun kampunge umak dewe!
+            </p>
+          </div>
         </div>
 
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
