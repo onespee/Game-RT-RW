@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { MapDataset } from '../game/types';
 import { NPC_PROFILES } from '../game/dialogues';
 
+interface ActiveThreatPos {
+  kind: 'maling' | 'preman';
+  x: number;
+  z: number;
+}
+
 interface RadarMiniMapProps {
   map: MapDataset;
   playerX: number;
   playerZ: number;
   playerYaw: number;
   beaconTarget: { x: number; z: number; label: string } | null;
+  activeThreat?: ActiveThreatPos | null;
   gotCleaned: boolean[];
   rondaVisited: boolean[];
   onOpenFullMap: () => void;
@@ -37,12 +44,27 @@ export function RadarMiniMap({
   playerZ,
   playerYaw,
   beaconTarget,
+  activeThreat = null,
   gotCleaned,
   rondaVisited,
   onOpenFullMap,
 }: RadarMiniMapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [tileTick, setTileTick] = useState(0);
+  const [pulsePhase, setPulsePhase] = useState(0);
+
+  // Smooth pulsing ring only while a maling/preman is active (zero idle overhead)
+  useEffect(() => {
+    if (!activeThreat) return;
+    let raf = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      setPulsePhase(((now - start) / 900) % 1);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [activeThreat !== null]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -232,6 +254,64 @@ export function RadarMiniMap({
       ctx.stroke();
     }
 
+    // Active Maling / Preman glowing pulsing danger beacon (clamped to radar rim so direction is always clear!)
+    if (activeThreat) {
+      const isMaling = activeThreat.kind === 'maling';
+      const baseHex = isMaling ? '#ef4444' : '#f97316';
+      const glowRgba = isMaling ? 'rgba(239,68,68,' : 'rgba(249,115,22,';
+      let tx = (activeThreat.x - playerX) * scale;
+      let ty = (activeThreat.z - playerZ) * scale;
+      const distPx = Math.hypot(tx, ty);
+      const maxD = r - 7.5;
+      if (distPx > maxD && distPx > 0.01) {
+        tx = (tx / distPx) * maxD;
+        ty = (ty / distPx) * maxD;
+      }
+      const px = cx + tx;
+      const py = cy + ty;
+
+      // Dashed tracking line from player to threat
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([2.5, 2.5]);
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(px, py);
+      ctx.strokeStyle = `${glowRgba}0.82)`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // Expanding glowing ping ring
+      const pingR = 5.5 + pulsePhase * 12;
+      const pingAlpha = Math.max(0, 1 - pulsePhase) * 0.9;
+      ctx.beginPath();
+      ctx.arc(px, py, pingR, 0, Math.PI * 2);
+      ctx.strokeStyle = `${glowRgba}${pingAlpha.toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Secondary soft halo
+      ctx.beginPath();
+      ctx.arc(px, py, 8.2, 0, Math.PI * 2);
+      ctx.fillStyle = `${glowRgba}0.32)`;
+      ctx.fill();
+
+      // Core threat marker dot
+      ctx.beginPath();
+      ctx.arc(px, py, 5.6, 0, Math.PI * 2);
+      ctx.fillStyle = baseHex;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#fef2f2';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 7.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isMaling ? 'M' : '!', px, py + 0.4);
+    }
+
     // Player heading arrow
     ctx.save();
     ctx.translate(cx, cy);
@@ -256,13 +336,27 @@ export function RadarMiniMap({
 
     ctx.restore();
 
-    // Outer rim
+    // Outer rim (glows red/orange while threat is active)
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 2;
+    if (activeThreat) {
+      const pulse = 0.55 + 0.45 * Math.sin(pulsePhase * Math.PI * 2);
+      ctx.strokeStyle =
+        activeThreat.kind === 'maling'
+          ? `rgba(239,68,68,${pulse.toFixed(2)})`
+          : `rgba(249,115,22,${pulse.toFixed(2)})`;
+      ctx.lineWidth = 2.8;
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+    }
     ctx.stroke();
-  }, [map, playerX, playerZ, playerYaw, beaconTarget, gotCleaned, rondaVisited, tileTick]);
+  }, [map, playerX, playerZ, playerYaw, beaconTarget, activeThreat, gotCleaned, rondaVisited, tileTick, pulsePhase]);
+
+  const threatDist = activeThreat
+    ? Math.max(0, Math.round(Math.hypot(activeThreat.x - playerX, activeThreat.z - playerZ)))
+    : null;
+  const isMaling = activeThreat?.kind === 'maling';
 
   return (
     <button
@@ -274,12 +368,36 @@ export function RadarMiniMap({
         onOpenFullMap();
       }}
       className="pointer-events-auto relative h-[80px] w-[80px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
-      aria-label="Buka Peta Lengkap"
-      title="Ketuk untuk buka Peta Lengkap"
+      aria-label={
+        activeThreat
+          ? `Peringatan ${isMaling ? 'Maling' : 'Preman'} ${threatDist} meter - Buka Peta Lengkap`
+          : 'Buka Peta Lengkap'
+      }
+      title={
+        activeThreat
+          ? `${isMaling ? 'Maling' : 'Preman'} terdeteksi ${threatDist}m! Ketuk untuk buka peta`
+          : 'Ketuk untuk buka Peta Lengkap'
+      }
     >
-      <canvas ref={canvasRef} className="pointer-events-none block h-[80px] w-[80px] rounded-full" />
-      <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#161b22] px-1.5 text-[9px] font-semibold tracking-wide text-[#fcd34d]">
-        Peta Asli
+      {activeThreat && (
+        <span
+          className={`pointer-events-none absolute -inset-1 rounded-full animate-ping opacity-55 ${
+            isMaling ? 'bg-red-500/45' : 'bg-orange-500/45'
+          }`}
+          aria-hidden="true"
+        />
+      )}
+      <canvas ref={canvasRef} className="pointer-events-none relative block h-[80px] w-[80px] rounded-full" />
+      <span
+        className={`pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border px-1.5 text-[9px] font-bold tracking-wide ${
+          activeThreat
+            ? isMaling
+              ? 'border-red-300/60 bg-red-600 text-white shadow-[0_0_8px_rgba(239,68,68,0.8)]'
+              : 'border-orange-300/60 bg-orange-600 text-white shadow-[0_0_8px_rgba(249,115,22,0.8)]'
+            : 'border-white/20 bg-[#161b22] text-[#fcd34d]'
+        }`}
+      >
+        {activeThreat ? `${isMaling ? 'MALING' : 'PREMAN'} ${threatDist}m` : 'Peta Asli'}
       </span>
     </button>
   );

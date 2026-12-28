@@ -91,6 +91,7 @@ export interface EngineCallbacks {
     z: number;
     yaw: number;
     sprinting: boolean;
+    activeThreat: { kind: 'maling' | 'preman'; x: number; z: number } | null;
   }) => void;
   onContextLost: (lost: boolean) => void;
   onThreatEvent?: (event: ThreatEventPayload) => void;
@@ -121,6 +122,7 @@ export interface EngineStateSync {
   stolenProps?: string[];
   isRawan?: boolean;
   adSlots?: AdSlot[];
+  headlampMode?: 'auto' | 'on' | 'off';
 }
 
 interface BoxCollider {
@@ -250,7 +252,9 @@ export class KampungEngine {
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private nightLights: THREE.PointLight[] = [];
+  private nightLightScales = new WeakMap<THREE.PointLight, number>();
   private lampBulbMats: THREE.MeshStandardMaterial[] = [];
+  private lampBulbScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
   private wetRoadBaseRoughness: number[] = [];
@@ -1656,10 +1660,18 @@ export class KampungEngine {
         pju.group.position.set(b.cx, 0, b.cz);
         pju.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(pju.lampBulb);
-        const pjuLight = new THREE.PointLight(0xffe8a3, 0, 22, 1.5);
-        pjuLight.position.set(0, Math.min(8.5, (b.height || 6.2) + 0.1), 1.55);
+        this.lampBulbScales.set(pju.lampBulb, pju.spec.bulbScale);
+        const pjuLight = new THREE.PointLight(
+          pju.spec.id === 'besar' ? 0xfff0c2 : 0xffe8a3,
+          0,
+          pju.spec.distance,
+          pju.spec.decay
+        );
+        const headZ = pju.spec.id === 'besar' ? 1.98 : pju.spec.id === 'kecil' ? 1.12 : 1.55;
+        pjuLight.position.set(0, pju.spec.height + 0.12, headZ);
         pju.group.add(pjuLight);
         this.nightLights.push(pjuLight);
+        this.nightLightScales.set(pjuLight, pju.spec.intensityScale);
         obj = pju.group;
         badgeColor = '#facc15';
       } else {
@@ -3525,16 +3537,31 @@ export class KampungEngine {
     const lampFactor = isRain ? Math.max(nightFactor, 0.65) : nightFactor;
     const targetLamp = lampFactor * 18 * kasBonus * lampUpgradeBonus;
     for (const pt of this.nightLights) {
-      pt.intensity = targetLamp;
+      pt.intensity = targetLamp * (this.nightLightScales.get(pt) ?? 1.0);
     }
     for (const bm of this.lampBulbMats) {
-      bm.emissiveIntensity = 0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus;
+      const bScale = this.lampBulbScales.get(bm) ?? 1.0;
+      bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
     }
     for (const wm of this.windowMats) {
       wm.emissiveIntensity = 0.05 + lampFactor * 1.15;
     }
-    if (this.playerRig?.flashlightCone) {
-      this.playerRig.flashlightCone.visible = nightFactor > 0.55 && this.state.screen === 'playing';
+    // Forehead LED Headlamp (auto at dusk/night/rain, or manually forced ON/OFF)
+    const hm = this.state.headlampMode ?? 'auto';
+    const isPlaying = this.state.screen === 'playing';
+    const isDarkOrRain = nightFactor > 0.3 || isRain;
+    const headlampLit = isPlaying && (hm === 'on' || (hm === 'auto' && isDarkOrRain));
+    const headlampStrength = headlampLit ? (isDarkOrRain ? 1.0 : 0.42) : 0;
+    if (this.playerRig?.headlampCone) {
+      this.playerRig.headlampCone.visible = headlampLit;
+      const cm = this.playerRig.headlampCone.material as THREE.MeshBasicMaterial;
+      cm.opacity = isDarkOrRain ? 0.09 + nightFactor * 0.07 : 0.065;
+    }
+    if (this.playerRig?.headlampSpot) {
+      this.playerRig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
+    }
+    if (this.playerRig?.headlampLensMat) {
+      this.playerRig.headlampLensMat.emissiveIntensity = headlampLit ? 2.4 : 0.08;
     }
     this.lastNightFactor = nightFactor;
   }
@@ -4028,6 +4055,13 @@ export class KampungEngine {
         z: this.playerZ / this.worldScale,
         yaw: this.playerYaw,
         sprinting: isSprinting && moving,
+        activeThreat: this.activeThreat
+          ? {
+              kind: this.activeThreat.kind,
+              x: this.activeThreat.x / this.worldScale,
+              z: this.activeThreat.z / this.worldScale,
+            }
+          : null,
       });
     }
 

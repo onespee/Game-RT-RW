@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AnyNpcId, MapBuilding, RoleCostume } from './types';
+import { AnyNpcId, getPjuPowerFromHeight, MapBuilding, PJU_POWER_PRESETS, PjuPowerSpec, RoleCostume } from './types';
 import { NpcProfile } from './dialogues';
 import { ProceduralTextures } from './textures';
 
@@ -19,6 +19,10 @@ export interface CharacterRig {
   phoneScreenMat?: THREE.MeshStandardMaterial;
   carriedProp?: THREE.Mesh;
   flashlightCone?: THREE.Mesh;
+  headlampGroup?: THREE.Group;
+  headlampLensMat?: THREE.MeshStandardMaterial;
+  headlampSpot?: THREE.SpotLight;
+  headlampCone?: THREE.Mesh;
 }
 
 const _faceTexCache = new Map<string, THREE.CanvasTexture>();
@@ -939,6 +943,10 @@ export function buildCharacterRig(
   let phoneScreen: THREE.Mesh | undefined;
   let phoneScreenMat: THREE.MeshStandardMaterial | undefined;
   let flashlightCone: THREE.Mesh | undefined;
+  let headlampGroup: THREE.Group | undefined;
+  let headlampLensMat: THREE.MeshStandardMaterial | undefined;
+  let headlampSpot: THREE.SpotLight | undefined;
+  let headlampCone: THREE.Mesh | undefined;
 
   if (withPhone) {
     // 3D Smartphone held in right forearm hand
@@ -964,21 +972,72 @@ export function buildCharacterRig(
     phoneGroup.add(phoneScreen);
     rightForearm.add(phoneGroup);
 
-    // Night patrol flashlight cone on left hand (visible at night)
-    const coneGeo = new THREE.ConeGeometry(1.1, 4.5, 12, 1, true);
+    // Forehead-mounted LED Headlamp (senter kepala) with real SpotLight + volumetric beam cone
+    headlampGroup = new THREE.Group();
+    headlampGroup.name = 'PlayerHeadlamp';
+
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.166, 0.014, 8, 22), strapMat);
+    strap.rotation.x = Math.PI / 2;
+    strap.scale.set(0.96, 1.04, 1.0);
+    strap.position.set(0, 0.088, 0.004);
+    headlampGroup.add(strap);
+
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.096, 0.056, 0.044),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.55 })
+    );
+    housing.position.set(0, 0.09, 0.172);
+    headlampGroup.add(housing);
+
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.102, 0.012, 0.048),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.4 })
+    );
+    trim.position.set(0, 0.118, 0.172);
+    headlampGroup.add(trim);
+
+    headlampLensMat = new THREE.MeshStandardMaterial({
+      color: 0xfefce8,
+      emissive: 0xfff3b0,
+      emissiveIntensity: 0.08,
+      roughness: 0.15,
+    });
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 12), headlampLensMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(0, 0.088, 0.196);
+    headlampGroup.add(lens);
+
+    // Volumetric soft beam cone angled slightly downward toward the path ahead
+    const coneLen = 8.4;
+    const coneGeo = new THREE.ConeGeometry(2.25, coneLen, 18, 1, true);
     coneGeo.rotateX(-Math.PI / 2);
-    coneGeo.translate(0, 0, 2.25);
+    coneGeo.translate(0, 0, coneLen / 2);
     const coneMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3b0,
+      color: 0xfff4c2,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.11,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
-    flashlightCone = new THREE.Mesh(coneGeo, coneMat);
-    flashlightCone.position.set(0, -0.24, 0.06);
-    flashlightCone.visible = false;
-    leftForearm.add(flashlightCone);
+    headlampCone = new THREE.Mesh(coneGeo, coneMat);
+    headlampCone.position.set(0, 0.088, 0.2);
+    headlampCone.rotation.x = 0.2;
+    headlampCone.visible = false;
+    headlampGroup.add(headlampCone);
+    flashlightCone = headlampCone;
+
+    // Real dynamic SpotLight casting crisp headlamp beam on ground, walls & threats
+    headlampSpot = new THREE.SpotLight(0xfff1c9, 0, 24, Math.PI / 4.8, 0.58, 1.35);
+    headlampSpot.position.set(0, 0.09, 0.21);
+    const spotTarget = new THREE.Object3D();
+    spotTarget.position.set(0, -1.65, 8.4);
+    headlampGroup.add(spotTarget);
+    headlampSpot.target = spotTarget;
+    headlampGroup.add(headlampSpot);
+
+    headGroup.add(headlampGroup);
   }
 
   // Carried quest item slot (gas LPG melon / paket / kecap)
@@ -1008,6 +1067,10 @@ export function buildCharacterRig(
     phoneScreenMat,
     carriedProp,
     flashlightCone,
+    headlampGroup,
+    headlampLensMat,
+    headlampSpot,
+    headlampCone,
   };
 }
 
@@ -3718,13 +3781,18 @@ export function buildTanamanHias(width: number, depth: number): THREE.Group {
 export function buildPju(height = 6.2): {
   group: THREE.Group;
   lampBulb: THREE.MeshStandardMaterial;
+  spec: PjuPowerSpec;
 } {
   const g = new THREE.Group();
-  const h = Math.max(4.4, Math.min(9.0, height));
+  const power = getPjuPowerFromHeight(height);
+  const spec = PJU_POWER_PRESETS[power];
+  const h = spec.height;
+  const isSmall = power === 'kecil';
+  const isLarge = power === 'besar';
 
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
   const poleMat = new THREE.MeshStandardMaterial({
-    color: 0x475569,
+    color: isLarge ? 0x334155 : 0x475569,
     metalness: 0.65,
     roughness: 0.35,
   });
@@ -3734,52 +3802,82 @@ export function buildPju(height = 6.2): {
     roughness: 0.4,
   });
   const lampBulb = new THREE.MeshStandardMaterial({
-    color: 0xfff8d6,
-    emissive: 0xffd166,
+    color: 0xfff9db,
+    emissive: isLarge ? 0xffe596 : 0xffd166,
     emissiveIntensity: 0.45,
-    roughness: 0.2,
+    roughness: 0.18,
   });
 
-  // Concrete footing base
-  const footing = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.48, 10), baseMat);
-  footing.position.y = 0.24;
+  // Concrete footing base (scaled for Lampu Kecil / Sedang / Besar)
+  const footR = isLarge ? 0.42 : isSmall ? 0.22 : 0.3;
+  const footing = new THREE.Mesh(
+    new THREE.CylinderGeometry(footR * 0.84, footR, isLarge ? 0.62 : 0.46, 10),
+    baseMat
+  );
+  footing.position.y = isLarge ? 0.31 : 0.23;
   footing.castShadow = true;
   footing.receiveShadow = true;
   g.add(footing);
 
-  // Tall tapered galvanized steel pole
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, h, 10), poleMat);
+  // Tapered galvanized steel pole
+  const poleTopR = isLarge ? 0.11 : isSmall ? 0.065 : 0.085;
+  const poleBotR = isLarge ? 0.175 : isSmall ? 0.1 : 0.135;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(poleTopR, poleBotR, h, 10), poleMat);
   pole.position.y = h / 2 + 0.35;
   pole.castShadow = true;
   g.add(pole);
 
   // Bracket arm reaching out toward local +Z (matches MUKA rotation handle!)
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 1.55), poleMat);
-  arm.position.set(0, h + 0.42, 0.72);
+  const armLen = isLarge ? 2.05 : isSmall ? 1.1 : 1.55;
+  const arm = new THREE.Mesh(
+    new THREE.BoxGeometry(isLarge ? 0.12 : 0.09, isLarge ? 0.12 : 0.1, armLen),
+    poleMat
+  );
+  arm.position.set(0, h + 0.42, armLen * 0.46);
   arm.rotation.x = -0.16;
   arm.castShadow = true;
   g.add(arm);
 
-  // Solar panel mounted on top
+  // Solar panel mounted on top (wide dual panel for Lampu Besar)
+  const panelW = isLarge ? 1.25 : isSmall ? 0.52 : 0.72;
+  const panelD = isLarge ? 0.74 : isSmall ? 0.38 : 0.5;
   const panel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.72, 0.05, 0.5),
+    new THREE.BoxGeometry(panelW, 0.05, panelD),
     new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.2 })
   );
   panel.position.set(0, h + 0.72, 0.02);
   panel.rotation.x = 0.25;
   g.add(panel);
 
-  // Modern LED luminaire head
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.72), headMat);
-  head.position.set(0, h + 0.52, 1.55);
-  head.castShadow = true;
-  g.add(head);
+  const headZ = isLarge ? 1.98 : isSmall ? 1.12 : 1.55;
+  if (isLarge) {
+    // High-output twin LED floodlight luminaire head for Lampu Besar
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.09, 0.18), poleMat);
+    bar.position.set(0, h + 0.56, headZ - 0.18);
+    g.add(bar);
+    [-0.42, 0.42].forEach((ox) => {
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.84), headMat);
+      head.position.set(ox, h + 0.52, headZ);
+      head.castShadow = true;
+      g.add(head);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.68), lampBulb);
+      lens.position.set(ox, h + 0.42, headZ);
+      g.add(lens);
+    });
+  } else {
+    const headW = isSmall ? 0.3 : 0.44;
+    const headD = isSmall ? 0.48 : 0.74;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(headW, isSmall ? 0.11 : 0.14, headD), headMat);
+    head.position.set(0, h + 0.52, headZ);
+    head.castShadow = true;
+    g.add(head);
 
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.56), lampBulb);
-  lens.position.set(0, h + 0.43, 1.55);
-  g.add(lens);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(headW * 0.8, 0.06, headD * 0.78), lampBulb);
+    lens.position.set(0, h + 0.43, headZ);
+    g.add(lens);
+  }
 
-  return { group: g, lampBulb };
+  return { group: g, lampBulb, spec };
 }
 
 export function buildKerambaIkan(

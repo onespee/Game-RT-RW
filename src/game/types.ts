@@ -76,6 +76,68 @@ export type BuildingKind =
   | 'pju'
   | 'keramba_ikan';
 
+export type PjuPower = 'kecil' | 'sedang' | 'besar';
+
+export interface PjuPowerSpec {
+  id: PjuPower;
+  label: string;
+  hint: string;
+  height: number;
+  width: number;
+  depth: number;
+  intensityScale: number;
+  distance: number;
+  decay: number;
+  bulbScale: number;
+}
+
+export const PJU_POWER_PRESETS: Record<PjuPower, PjuPowerSpec> = {
+  kecil: {
+    id: 'kecil',
+    label: 'Kecil',
+    hint: 'Redup · 14m',
+    height: 4.6,
+    width: 1.0,
+    depth: 1.0,
+    intensityScale: 0.65,
+    distance: 14,
+    decay: 1.65,
+    bulbScale: 0.72,
+  },
+  sedang: {
+    id: 'sedang',
+    label: 'Sedang',
+    hint: 'Normal · 26m',
+    height: 6.2,
+    width: 1.4,
+    depth: 1.4,
+    intensityScale: 1.25,
+    distance: 26,
+    decay: 1.4,
+    bulbScale: 1.05,
+  },
+  besar: {
+    id: 'besar',
+    label: 'Besar',
+    hint: 'Terang · 42m',
+    height: 8.2,
+    width: 2.0,
+    depth: 2.0,
+    intensityScale: 2.35,
+    distance: 42,
+    decay: 1.2,
+    bulbScale: 1.55,
+  },
+};
+
+export function getPjuPowerFromHeight(height?: number): PjuPower {
+  if (!Number.isFinite(height)) return 'sedang';
+  const h = Number(height);
+  if (h < 5.3) return 'kecil';
+  if (h > 7.2) return 'besar';
+  return 'sedang';
+}
+
 export interface BuildingOverride {
   buildingId: string;
   label: string;

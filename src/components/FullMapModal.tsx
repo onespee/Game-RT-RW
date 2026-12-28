@@ -30,7 +30,10 @@ import {
   CustomRoadKind,
   MapBuilding,
   MapDataset,
+  PJU_POWER_PRESETS,
+  PjuPower,
   formatRupiah,
+  getPjuPowerFromHeight,
 } from '../game/types';
 import { BUILDING_REWARDS, ROAD_KIND_META } from '../game/roles';
 import { uploadBillboardImage } from '../game/dinoyoMap';
@@ -72,6 +75,7 @@ interface FullMapModalProps {
   playerZ: number;
   playerYaw: number;
   beaconTarget: { x: number; z: number; label: string } | null;
+  activeThreat?: { kind: 'maling' | 'preman'; x: number; z: number } | null;
   gotCleaned: boolean[];
   rondaVisited: boolean[];
   objectiveText: string;
@@ -173,7 +177,10 @@ function getDefaultSizeForKind(kind: BuildingKind): { width: number; depth: numb
     case 'tanaman_hias':
       return { width: 3.6, depth: 2.2 };
     case 'pju':
-      return { width: 1.2, depth: 1.2 };
+      return {
+        width: PJU_POWER_PRESETS.sedang.width,
+        depth: PJU_POWER_PRESETS.sedang.depth,
+      };
     default:
       return { width: 8.5, depth: 7 };
   }
@@ -289,6 +296,26 @@ function makePlayerIcon(yawRad: number) {
   });
 }
 
+function makeThreatIcon(kind: 'maling' | 'preman') {
+  const isMaling = kind === 'maling';
+  const color = isMaling ? '#ef4444' : '#f97316';
+  const glow = isMaling ? 'rgba(239,68,68,0.85)' : 'rgba(249,115,22,0.85)';
+  const label = isMaling ? 'MALING' : 'PREMAN';
+  const glyph = isMaling ? 'M' : '!';
+  return L.divIcon({
+    className: '',
+    html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:none;">
+      <div style="padding:2px 6px;border-radius:6px;background:${color};border:1.5px solid #fef2f2;color:#ffffff;font-size:9px;font-weight:900;letter-spacing:0.06em;line-height:1.15;box-shadow:0 0 12px ${glow};white-space:nowrap;margin-bottom:3px;">${label}</div>
+      <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+        <span class="animate-ping" style="position:absolute;inset:-4px;border-radius:9999px;background:${color};opacity:0.65;"></span>
+        <span style="position:relative;width:24px;height:24px;border-radius:9999px;background:${color};border:2.5px solid #fef2f2;display:flex;align-items:center;justify-content:center;color:#ffffff;font-size:12px;font-weight:900;box-shadow:0 0 16px ${glow};">${glyph}</span>
+      </div>
+    </div>`,
+    iconSize: [58, 46],
+    iconAnchor: [29, 32],
+  });
+}
+
 function getFrontHandleLatLng(
   lat: number,
   lon: number,
@@ -350,6 +377,7 @@ export function FullMapModal({
   playerZ,
   playerYaw,
   beaconTarget,
+  activeThreat = null,
   objectiveText,
   distanceMeters,
   initialBuildTarget,
@@ -374,6 +402,9 @@ export function FullMapModal({
   const isDraggingDraftRef = useRef(false);
   const draftBuildingRef = useRef<DraftBuilding | null>(null);
   const playerMarkerRef = useRef<L.Marker | null>(null);
+  const threatMarkerRef = useRef<L.Marker | null>(null);
+  const threatLineRef = useRef<L.Polyline | null>(null);
+  const threatKindRef = useRef<'maling' | 'preman' | null>(null);
 
   const initialEditTarget = initialEditBuildingId
     ? customBuildings.find((cb) => cb.id === initialEditBuildingId) ?? null
@@ -552,6 +583,9 @@ export function FullMapModal({
       draftRotateMarkerRef.current = null;
       draftFrontBadgeRef.current = null;
       playerMarkerRef.current = null;
+      threatMarkerRef.current = null;
+      threatLineRef.current = null;
+      threatKindRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -904,6 +938,56 @@ export function FullMapModal({
       playerMarkerRef.current.setIcon(makePlayerIcon(playerYaw));
     }
   }, [map.center, playerX, playerZ, playerYaw]);
+
+  // Glowing live marker + dashed tracking line for active maling/preman
+  useEffect(() => {
+    const lmap = leafletRef.current;
+    if (!lmap) return;
+    if (!activeThreat) {
+      if (threatMarkerRef.current) {
+        lmap.removeLayer(threatMarkerRef.current);
+        threatMarkerRef.current = null;
+      }
+      if (threatLineRef.current) {
+        lmap.removeLayer(threatLineRef.current);
+        threatLineRef.current = null;
+      }
+      threatKindRef.current = null;
+      return;
+    }
+
+    const tLatLng = localToLatLon(activeThreat.x, activeThreat.z, map.center);
+    const pLatLng = localToLatLon(playerX, playerZ, map.center);
+    const color = activeThreat.kind === 'maling' ? '#ef4444' : '#f97316';
+
+    if (!threatLineRef.current) {
+      threatLineRef.current = L.polyline([pLatLng, tLatLng], {
+        color,
+        weight: 2.5,
+        opacity: 0.85,
+        dashArray: '6, 6',
+        interactive: false,
+      }).addTo(lmap);
+    } else {
+      threatLineRef.current.setLatLngs([pLatLng, tLatLng]);
+      threatLineRef.current.setStyle({ color });
+    }
+
+    if (!threatMarkerRef.current) {
+      threatMarkerRef.current = L.marker(tLatLng, {
+        icon: makeThreatIcon(activeThreat.kind),
+        zIndexOffset: 1200,
+        interactive: false,
+      }).addTo(lmap);
+      threatKindRef.current = activeThreat.kind;
+    } else {
+      threatMarkerRef.current.setLatLng(tLatLng);
+      if (threatKindRef.current !== activeThreat.kind) {
+        threatMarkerRef.current.setIcon(makeThreatIcon(activeThreat.kind));
+        threatKindRef.current = activeThreat.kind;
+      }
+    }
+  }, [map.center, activeThreat, playerX, playerZ]);
 
   const clearDrafts = () => {
     setDraftPoints([]);
@@ -1352,40 +1436,78 @@ export function FullMapModal({
                   )}
 
                   <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1">
-                      {SIZE_PRESETS.map((sp) => {
-                        const base = getDefaultSizeForKind(draftBuilding.kind);
-                        const mult = sp.id === 'sm' ? 0.78 : sp.id === 'md' ? 1.0 : 1.32;
-                        const targetW =
-                          draftBuilding.kind === 'pju'
-                            ? 1.2
-                            : Math.round(base.width * mult * 10) / 10;
-                        const targetD =
-                          draftBuilding.kind === 'gapura' ||
-                          draftBuilding.kind === 'billboard' ||
-                          draftBuilding.kind === 'pju'
-                            ? base.depth
-                            : Math.round(base.depth * mult * 10) / 10;
-                        const active = Math.abs(draftBuilding.width - targetW) < 0.6;
-                        return (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            onClick={() =>
-                              setDraftBuilding((prev) =>
-                                prev ? { ...prev, width: targetW, depth: targetD } : null
-                              )
-                            }
-                            className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
-                              active ? 'bg-white text-[#12161c]' : 'bg-white/10 text-white/80'
-                            }`}
-                          >
-                            {sp.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="flex items-center gap-1">
+                    {draftBuilding.kind === 'pju' ? (
+                      <div className="flex flex-1 items-center gap-1">
+                        {(['kecil', 'sedang', 'besar'] as PjuPower[]).map((pid) => {
+                          const spec = PJU_POWER_PRESETS[pid];
+                          const active = getPjuPowerFromHeight(draftBuilding.height) === pid;
+                          return (
+                            <button
+                              key={pid}
+                              type="button"
+                              onClick={() =>
+                                setDraftBuilding((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        width: spec.width,
+                                        depth: spec.depth,
+                                        height: spec.height,
+                                      }
+                                    : null
+                                )
+                              }
+                              className={`flex-1 rounded-lg border px-1.5 py-1 text-center transition-colors ${
+                                active
+                                  ? 'border-[#facc15] bg-[#facc15] text-[#12161c]'
+                                  : 'border-white/15 bg-white/10 text-white/85'
+                              }`}
+                            >
+                              <div className="text-[10px] font-bold leading-tight">
+                                Lampu {spec.label}
+                              </div>
+                              <div
+                                className={`text-[8.5px] leading-tight ${
+                                  active ? 'text-[#12161c]/80' : 'text-white/55'
+                                }`}
+                              >
+                                {spec.hint}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        {SIZE_PRESETS.map((sp) => {
+                          const base = getDefaultSizeForKind(draftBuilding.kind);
+                          const mult = sp.id === 'sm' ? 0.78 : sp.id === 'md' ? 1.0 : 1.32;
+                          const targetW = Math.round(base.width * mult * 10) / 10;
+                          const targetD =
+                            draftBuilding.kind === 'gapura' || draftBuilding.kind === 'billboard'
+                              ? base.depth
+                              : Math.round(base.depth * mult * 10) / 10;
+                          const active = Math.abs(draftBuilding.width - targetW) < 0.6;
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() =>
+                                setDraftBuilding((prev) =>
+                                  prev ? { ...prev, width: targetW, depth: targetD } : null
+                                )
+                              }
+                              className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                                active ? 'bg-white text-[#12161c]' : 'bg-white/10 text-white/80'
+                              }`}
+                            >
+                              {sp.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1 shrink-0">
                       <span className="text-[10px] font-semibold text-white/60">Arah:</span>
                       <span className="w-8 text-right font-mono text-[10px] font-bold text-[#fcd34d]">
                         {draftBuilding.rotDeg}°
@@ -1638,6 +1760,30 @@ export function FullMapModal({
                   {objectiveText}
                   {distanceMeters !== null ? ` · ${distanceMeters} m` : ''}
                 </span>
+                {activeThreat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lmap = leafletRef.current;
+                      if (!lmap) return;
+                      lmap.setView(localToLatLon(activeThreat.x, activeThreat.z, map.center), 19, {
+                        animate: true,
+                      });
+                    }}
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wide text-white cursor-pointer active:scale-95 ${
+                      activeThreat.kind === 'maling'
+                        ? 'border-red-300/60 bg-red-600 shadow-[0_0_10px_rgba(239,68,68,0.75)]'
+                        : 'border-orange-300/60 bg-orange-600 shadow-[0_0_10px_rgba(249,115,22,0.75)]'
+                    }`}
+                  >
+                    {activeThreat.kind === 'maling' ? 'MALING' : 'PREMAN'} ·{' '}
+                    {Math.max(
+                      0,
+                      Math.round(Math.hypot(activeThreat.x - playerX, activeThreat.z - playerZ))
+                    )}{' '}
+                    m
+                  </button>
+                )}
                 {hasAnyItem &&
                   (confirmReset ? (
                     <span className="flex shrink-0 items-center gap-1">

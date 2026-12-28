@@ -19,6 +19,8 @@ import {
   Trash2,
   X,
   Radio,
+  Flashlight,
+  FlashlightOff,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -382,6 +384,7 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaPlayingLabel, setMediaPlayingLabel] = useState<string | null>(null);
+  const [headlampMode, setHeadlampMode] = useState<'auto' | 'on' | 'off'>('auto');
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
   const [editingAdSlot, setEditingAdSlot] = useState<AdSlot | null>(null);
@@ -454,7 +457,13 @@ export default function App() {
   );
 
   const [activePrompt, setActivePrompt] = useState<InteractionPrompt | null>(null);
-  const [telemetry, setTelemetry] = useState({ x: 0, z: 4.5, yaw: Math.PI, sprinting: false });
+  const [telemetry, setTelemetry] = useState<{
+    x: number;
+    z: number;
+    yaw: number;
+    sprinting: boolean;
+    activeThreat: { kind: 'maling' | 'preman'; x: number; z: number } | null;
+  }>({ x: 0, z: 4.5, yaw: Math.PI, sprinting: false, activeThreat: null });
   const prevPosRef = useRef({ x: 0, z: 4.5 });
 
   // Keep refs mirrored for WebSocket event handlers
@@ -627,6 +636,7 @@ export default function App() {
         stolenProps,
         isRawan: threatNeglectStreak >= 2,
         adSlots,
+        headlampMode,
       },
       {
         onPromptChange: setActivePrompt,
@@ -1064,6 +1074,7 @@ export default function App() {
       stolenProps,
       isRawan: threatNeglectStreak >= 2,
       adSlots,
+      headlampMode,
     });
   }, [
     screen,
@@ -1096,6 +1107,7 @@ export default function App() {
     stolenProps,
     threatNeglectStreak,
     adSlots,
+    headlampMode,
   ]);
 
   // Fetch active multi-slot ads & videotrons whenever room changes
@@ -3422,6 +3434,17 @@ export default function App() {
         setEditingBuilding(null);
         setBalaiOpen(false);
         setFullMapOpen((v) => !v);
+      } else if (k === 'f') {
+        audio.unlock();
+        audio.playTap();
+        const isDark =
+          minutes / 60 >= 16.5 ||
+          minutes / 60 < 6 ||
+          weather.condition === 'hujan' ||
+          weather.condition === 'deras';
+        setHeadlampMode((prev) =>
+          prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
+        );
       } else if (k === 'escape') {
         setPhoneOpen(false);
         setFullMapOpen(false);
@@ -3453,6 +3476,8 @@ export default function App() {
     showSecurityInfo,
     balaiOpen,
     activeBoardGame,
+    minutes,
+    weather.condition,
     handleMiniGameTap,
     triggerInteraction,
     handleOpenPhone,
@@ -3743,6 +3768,7 @@ export default function App() {
                 playerZ={telemetry.z}
                 playerYaw={telemetry.yaw}
                 beaconTarget={beaconTarget}
+                activeThreat={telemetry.activeThreat}
                 gotCleaned={gotCleaned}
                 rondaVisited={rondaVisited}
                 onOpenFullMap={() => {
@@ -3799,6 +3825,45 @@ export default function App() {
                     title={mediaPlayingLabel ? `Sedang diputar: ${mediaPlayingLabel}` : 'Radio & YouTube'}
                   >
                     <Radio className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playTap();
+                      const isDark =
+                        minutes / 60 >= 16.5 ||
+                        minutes / 60 < 6 ||
+                        weather.condition === 'hujan' ||
+                        weather.condition === 'deras';
+                      setHeadlampMode((prev) =>
+                        prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
+                      );
+                    }}
+                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
+                      headlampMode === 'on' ||
+                      (headlampMode === 'auto' &&
+                        (minutes / 60 >= 16.5 ||
+                          minutes / 60 < 6 ||
+                          weather.condition === 'hujan' ||
+                          weather.condition === 'deras'))
+                        ? 'bg-[#fcd34d]/25 text-[#fde047] shadow-[0_0_8px_rgba(252,211,77,0.45)]'
+                        : 'text-white/60 hover:bg-white/10'
+                    }`}
+                    aria-label="Toggle Senter Kepala"
+                    title={
+                      headlampMode === 'on'
+                        ? 'Senter Kepala: Nyala (ketuk untuk matikan)'
+                        : headlampMode === 'off'
+                          ? 'Senter Kepala: Mati (ketuk untuk nyalakan)'
+                          : 'Senter Kepala: Otomatis malam & hujan'
+                    }
+                  >
+                    {headlampMode === 'off' ? (
+                      <FlashlightOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Flashlight className="h-3.5 w-3.5" />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -4357,6 +4422,7 @@ export default function App() {
                 playerZ={telemetry.z}
                 playerYaw={telemetry.yaw}
                 beaconTarget={beaconTarget}
+                activeThreat={telemetry.activeThreat}
                 gotCleaned={gotCleaned}
                 rondaVisited={rondaVisited}
                 objectiveText={
