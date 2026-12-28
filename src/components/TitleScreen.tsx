@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   Cloud,
   LogOut,
   MapPin,
@@ -16,6 +17,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { getOrCreatePlayerId } from '../game/multiplayer';
 import tuguMalangHero from '../assets/images/alun_alun_tugu_malang_1798451704569.jpg';
 import {
   AccessoryId,
@@ -733,6 +735,8 @@ export function TitleScreen({
                     if (rm.buildingCount > 0) summaryParts.push(`${rm.buildingCount} bangunan`);
                     if (rm.roadCount > 0) summaryParts.push(`${rm.roadCount} gang`);
                     if (summaryParts.length === 0) summaryParts.push('Kondisi awal (kosong)');
+                    if (rm.createdBy) summaryParts.push(`Pendiri: ${rm.createdBy}`);
+                    const isMine = Boolean(rm.createdById && rm.createdById === getOrCreatePlayerId());
                     return (
                       <div
                         key={rm.code}
@@ -750,8 +754,16 @@ export function TitleScreen({
                           }}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <p className="truncate text-xs font-bold leading-tight">
-                            {getRoomDisplayName(rm.code, rm.displayName)}
+                          <p className="flex items-center gap-1 truncate text-xs font-bold leading-tight">
+                            <span className="truncate">
+                              {getRoomDisplayName(rm.code, rm.displayName)}
+                            </span>
+                            {isMine && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#f2b705]/60 bg-[#f2b705]/20 px-1.5 py-[1px] text-[9px] font-bold text-[#fde68a]">
+                                <Award className="h-2.5 w-2.5" />
+                                Pendiri
+                              </span>
+                            )}
                           </p>
                           <p className="truncate text-[10px] text-white/55">
                             {summaryParts.join(' · ')}

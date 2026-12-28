@@ -331,15 +331,25 @@ export interface TerritoryPoint {
   lon: number;
 }
 
+export interface RoomLocalAnnouncement {
+  id: string;
+  text: string;
+  senderName: string;
+  createdAt: number;
+}
+
 export interface RoomListItem {
   code: string;
   displayName?: string;
   createdBy?: string;
+  createdById?: string;
   onlineCount: number;
   roadCount: number;
   buildingCount: number;
   center: { lat: number; lon: number };
   boundary?: TerritoryPoint[];
+  founderEarnings?: number;
+  localAnnouncement?: RoomLocalAnnouncement;
   updatedAt: number;
 }
 

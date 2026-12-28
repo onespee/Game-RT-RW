@@ -73,7 +73,23 @@ async function forwardToRoom(
 ): Promise<Response> {
   const stub = getRoomStub(env, roomCode);
   const headers = new Headers(request.headers);
+  headers.delete('X-Is-Admin');
   headers.set('X-Room-Code', roomCode);
+  const authHeader = headers.get('Authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const statusRes = await getGlobalStub(env).fetch('https://global/admin/status', {
+        method: 'GET',
+        headers: { Authorization: authHeader },
+      });
+      if (statusRes.ok) {
+        const sj = (await statusRes.json()) as { authenticated?: boolean };
+        if (sj.authenticated) headers.set('X-Is-Admin', '1');
+      }
+    } catch {
+      // treat as non-admin on lookup error
+    }
+  }
   const init: RequestInit = {
     method: request.method,
     headers,
@@ -195,11 +211,14 @@ export default {
               code: string;
               displayName?: string;
               createdBy?: string;
+              createdById?: string;
               onlineCount: number;
               roadCount: number;
               buildingCount: number;
               center: { lat: number; lon: number };
               boundary?: Array<{ lat: number; lon: number }>;
+              founderEarnings?: number;
+              localAnnouncement?: { id: string; text: string; senderName: string; createdAt: number };
               updatedAt: number;
             };
           } catch {
@@ -234,16 +253,26 @@ export default {
         return jsonError('Pilih titik koordinat lokasi di peta terlebih dahulu.', 400);
       }
       const createdBy = String(parsed.data.createdBy ?? '').trim().slice(0, 32) || 'Warga';
+      const createdById =
+        String(request.headers.get('X-Client-Id') ?? parsed.data.createdById ?? '')
+          .trim()
+          .slice(0, 64);
       const roomCode = makeRoomCodeFromName(name);
 
+      const initHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Room-Code': roomCode,
+      };
+      if (createdById) initHeaders['X-Client-Id'] = createdById;
       const initRes = await getRoomStub(env, roomCode).fetch(
         `https://room/init?room=${encodeURIComponent(roomCode)}`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Room-Code': roomCode },
+          headers: initHeaders,
           body: JSON.stringify({
             displayName: name,
             createdBy,
+            ...(createdById ? { createdById } : {}),
             lat,
             lon,
             ...(parsed.data.boundary !== undefined ? { boundary: parsed.data.boundary } : {}),
@@ -379,6 +408,22 @@ export default {
       );
       registerRoomAsync(env, ctx, roomCode);
       return forwardToRoom(env, roomCode, '/boundary', request, forwardBody);
+    }
+
+    if (pathname === '/api/rooms/announcement' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      return forwardToRoom(env, roomCode, '/announcement', request, forwardBody);
+    }
+
+    if (pathname === '/api/rooms/commission/claim' && request.method === 'POST') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      return forwardToRoom(env, roomCode, '/commission/claim', request, forwardBody);
     }
 
     if (pathname === '/api/osm/custom-roads' && request.method === 'GET') {

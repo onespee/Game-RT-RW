@@ -11,12 +11,28 @@ import {
   MapBuilding,
   MapDataset,
   MapRoad,
+  RoomLocalAnnouncement,
   TerritoryPoint,
   Vec2,
 } from './types';
 import { sanitizeBoundary } from './territory';
+import { getOrCreatePlayerId } from './multiplayer';
 import { DINOYO_REAL_ROADS_SNAPSHOT } from './dinoyoRoadsSnapshot';
 import { DINOYO_REAL_BUILDINGS_SNAPSHOT } from './dinoyoPlacesSnapshot';
+
+function buildActorHeaders(extra?: Record<string, string>, adminToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  try {
+    const cid = getOrCreatePlayerId();
+    if (cid) headers['X-Client-Id'] = cid;
+  } catch {
+    // ignore
+  }
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
+  return headers;
+}
 
 // Gang Masjid & Gang 18 (Gg. 14A / Gang Majsid) corridor, RT 01 / RW 05 Kelurahan Dinoyo, Lowokwaru, Kota Malang
 export const DINOYO_CENTER_DEFAULT = { lat: -7.93765, lon: 112.60615 };
@@ -739,7 +755,7 @@ export async function createCustomRoad(
   try {
     const res = await fetch(`/api/osm/custom-roads${roomQuery(room)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...input, room }),
     });
     const json = (await res.json()) as {
@@ -760,11 +776,13 @@ export async function createCustomRoad(
 
 export async function deleteCustomRoad(
   id: string,
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<{ ok: true; roads: CustomRoad[] } | { ok: false; error: string }> {
   try {
     const res = await fetch(`/api/osm/custom-roads/${encodeURIComponent(id)}${roomQuery(room)}`, {
       method: 'DELETE',
+      headers: buildActorHeaders(undefined, adminToken),
     });
     const json = (await res.json()) as {
       ok?: boolean;
@@ -837,7 +855,7 @@ export async function createCustomBuilding(
   try {
     const res = await fetch(`/api/osm/custom-buildings${roomQuery(room)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...input, room }),
     });
     const json = (await res.json()) as {
@@ -890,13 +908,15 @@ export async function updateCustomBuilding(
 
 export async function deleteCustomBuilding(
   id: string,
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<{ ok: true; buildings: CustomBuilding[] } | { ok: false; error: string }> {
   try {
     const res = await fetch(
       `/api/osm/custom-buildings/${encodeURIComponent(id)}${roomQuery(room)}`,
       {
         method: 'DELETE',
+        headers: buildActorHeaders(undefined, adminToken),
       }
     );
     const json = (await res.json()) as {
@@ -915,15 +935,19 @@ export async function deleteCustomBuilding(
 }
 
 export async function resetCustomWorld(
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const res = await fetch(`/api/osm/reset-world${roomQuery(room)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
       body: JSON.stringify({ room }),
     });
-    if (!res.ok) return { ok: false, error: 'Gagal mengosongkan lahan.' };
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: json.error || 'Gagal mengosongkan lahan.' };
+    }
     saveLocalCustomRoads([], room);
     saveLocalCustomBuildings([], room);
     return { ok: true };
@@ -1029,11 +1053,14 @@ export async function fetchRooms(): Promise<
     code: string;
     displayName?: string;
     createdBy?: string;
+    createdById?: string;
     onlineCount: number;
     roadCount: number;
     buildingCount: number;
     center: { lat: number; lon: number };
     boundary?: TerritoryPoint[];
+    founderEarnings?: number;
+    localAnnouncement?: RoomLocalAnnouncement;
     updatedAt: number;
   }>
 > {
@@ -1045,11 +1072,14 @@ export async function fetchRooms(): Promise<
           code?: unknown;
           displayName?: unknown;
           createdBy?: unknown;
+          createdById?: unknown;
           onlineCount?: unknown;
           roadCount?: unknown;
           buildingCount?: unknown;
           center?: { lat?: unknown; lon?: unknown };
           boundary?: unknown;
+          founderEarnings?: unknown;
+          localAnnouncement?: unknown;
           updatedAt?: unknown;
         }>;
       };
@@ -1058,6 +1088,16 @@ export async function fetchRooms(): Promise<
           .filter((r) => typeof r.code === 'string' && r.code.trim().length >= 3)
           .map((r) => {
             const boundary = sanitizeBoundary(r.boundary);
+            const rawAnn = r.localAnnouncement as Partial<RoomLocalAnnouncement> | undefined;
+            const localAnnouncement =
+              rawAnn && typeof rawAnn.text === 'string' && rawAnn.text.trim()
+                ? {
+                    id: String(rawAnn.id ?? ''),
+                    text: rawAnn.text.trim(),
+                    senderName: String(rawAnn.senderName ?? 'Pendiri'),
+                    createdAt: Number(rawAnn.createdAt) || Date.now(),
+                  }
+                : undefined;
             return {
               code: String(r.code).toUpperCase(),
               ...(typeof r.displayName === 'string' && r.displayName.trim()
@@ -1065,6 +1105,9 @@ export async function fetchRooms(): Promise<
                 : {}),
               ...(typeof r.createdBy === 'string' && r.createdBy.trim()
                 ? { createdBy: r.createdBy.trim() }
+                : {}),
+              ...(typeof r.createdById === 'string' && r.createdById.trim()
+                ? { createdById: r.createdById.trim() }
                 : {}),
               onlineCount: Number.isFinite(Number(r.onlineCount)) ? Number(r.onlineCount) : 0,
               roadCount: Number.isFinite(Number(r.roadCount)) ? Number(r.roadCount) : 0,
@@ -1076,6 +1119,10 @@ export async function fetchRooms(): Promise<
                   ? { lat: Number(r.center.lat), lon: Number(r.center.lon) }
                   : { ...DINOYO_CENTER_DEFAULT },
               ...(boundary ? { boundary } : {}),
+              ...(Number.isFinite(Number(r.founderEarnings)) && Number(r.founderEarnings) > 0
+                ? { founderEarnings: Math.floor(Number(r.founderEarnings)) }
+                : {}),
+              ...(localAnnouncement ? { localAnnouncement } : {}),
               updatedAt: Number.isFinite(Number(r.updatedAt)) ? Number(r.updatedAt) : Date.now(),
             };
           });
@@ -1100,6 +1147,7 @@ export async function createNewRoom(input: {
         code: string;
         displayName?: string;
         createdBy?: string;
+        createdById?: string;
         onlineCount: number;
         roadCount: number;
         buildingCount: number;
@@ -1114,7 +1162,7 @@ export async function createNewRoom(input: {
   try {
     const res = await fetch('/api/rooms', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(input),
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -1124,6 +1172,7 @@ export async function createNewRoom(input: {
         code: string;
         displayName?: string;
         createdBy?: string;
+        createdById?: string;
         onlineCount: number;
         roadCount: number;
         buildingCount: number;
@@ -1359,15 +1408,19 @@ export async function deleteAnnouncementAdmin(
 export async function updateRoomCenter(
   lat: number,
   lon: number,
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const res = await fetch('/api/rooms/center', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
       body: JSON.stringify({ room, lat, lon }),
     });
-    if (!res.ok) return { ok: false, error: 'Gagal memindahkan pusat ruang RT.' };
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: json.error || 'Gagal memindahkan pusat ruang RT.' };
+    }
     return { ok: true };
   } catch {
     return { ok: false, error: 'Tidak bisa terhubung ke server.' };
@@ -1376,12 +1429,13 @@ export async function updateRoomCenter(
 
 export async function updateRoomBoundary(
   boundary: TerritoryPoint[] | null,
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<{ ok: true; boundary: TerritoryPoint[] | null } | { ok: false; error: string }> {
   try {
     const res = await fetch('/api/rooms/boundary', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
       body: JSON.stringify({ room, boundary }),
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -1393,6 +1447,55 @@ export async function updateRoomBoundary(
       return { ok: false, error: json.error || 'Gagal menyimpan garis batas wilayah.' };
     }
     return { ok: true, boundary: sanitizeBoundary(json.boundary) ?? null };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function postRoomAnnouncement(
+  text: string,
+  senderName: string,
+  room?: string,
+  adminToken?: string
+): Promise<{ ok: true; announcement: RoomLocalAnnouncement } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/rooms/announcement', {
+      method: 'POST',
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
+      body: JSON.stringify({ room, text, senderName }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      announcement?: RoomLocalAnnouncement;
+      error?: string;
+    };
+    if (!res.ok || !json.announcement) {
+      return { ok: false, error: json.error || 'Gagal mengirim pengumuman lokal.' };
+    }
+    return { ok: true, announcement: json.announcement };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function claimFounderCommission(
+  room?: string
+): Promise<{ ok: true; claimed: number } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/rooms/commission/claim', {
+      method: 'POST',
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ room }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      claimed?: number;
+      error?: string;
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal mengambil komisi.' };
+    }
+    return { ok: true, claimed: Math.max(0, Math.floor(Number(json.claimed) || 0)) };
   } catch {
     return { ok: false, error: 'Tidak bisa terhubung ke server.' };
   }

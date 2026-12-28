@@ -19,6 +19,7 @@ import {
   isPointInsideBoundary,
   MAX_BOUNDARY_POINTS,
   MIN_BOUNDARY_POINTS,
+  STARTER_MAX_AREA_M2,
 } from '../game/territory';
 
 interface CreateLocationModalProps {
@@ -292,6 +293,13 @@ export function CreateLocationModal({
         setError('Titik Balai RT harus berada di dalam garis batas wilayah.');
         return;
       }
+      const areaM2 = computeBoundaryAreaM2(customPoints);
+      if (areaM2 > STARTER_MAX_AREA_M2) {
+        setError(
+          `Luas awal (${formatAreaLabel(areaM2)}) melebihi batas awal ${formatAreaLabel(STARTER_MAX_AREA_M2)}. Perluasan terbuka setelah 5 bangunan berdiri.`
+        );
+        return;
+      }
       finalBoundary = customPoints;
     }
 
@@ -510,9 +518,16 @@ export function CreateLocationModal({
             </p>
           )}
 
-          <div className="rounded-xl border border-[#4ade80]/25 bg-[#13291f] px-3 py-2 text-[11px] text-[#bbf7d0]">
-            Titik ini langsung jadi <strong className="text-[#fde68a]">Balai RT</strong>. Garis
-            batas menjaga semua bangunan tetap di dalam wilayah dan bisa direvisi kapan saja di Peta.
+          <div className="rounded-xl border border-[#4ade80]/25 bg-[#13291f] px-3 py-2 text-[11px] text-[#bbf7d0] space-y-1">
+            <p>
+              Titik ini langsung jadi <strong className="text-[#fde68a]">Balai RT</strong>. Luas
+              awal maks {formatAreaLabel(STARTER_MAX_AREA_M2)} (naik setelah 5 bangunan).
+            </p>
+            <p className="text-[#fde68a]">
+              Keistimewaan Pendiri: <strong>Lencana Pendiri</strong>, bonus modal awal{' '}
+              <strong>+Rp 250.000</strong>, komisi 10% pembangunan warga, &amp; kendali penuh batas
+              wilayah.
+            </p>
           </div>
 
           {error && (

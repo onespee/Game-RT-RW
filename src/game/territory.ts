@@ -3,6 +3,29 @@ import type { TerritoryPoint } from './types';
 export const MIN_BOUNDARY_POINTS = 3;
 export const MAX_BOUNDARY_POINTS = 40;
 export const DEFAULT_BOUNDARY_HALF_METERS = 75;
+export const FOUNDER_STARTER_BONUS_RP = 250000;
+export const FOUNDER_COMMISSION_RATE = 0.1;
+export const EXPANDED_AREA_UNLOCK_BUILDINGS = 5;
+export const STARTER_MAX_AREA_M2 = 50000; // ~224x224m
+export const EXPANDED_MAX_AREA_M2 = 160000; // ~400x400m
+
+export function getTerritoryTierInfo(buildingCount: number): {
+  unlocked: boolean;
+  maxAreaM2: number;
+  currentBuildings: number;
+  targetBuildings: number;
+  autoHalfMeters: number;
+} {
+  const safeCount = Math.max(0, Math.floor(buildingCount || 0));
+  const unlocked = safeCount >= EXPANDED_AREA_UNLOCK_BUILDINGS;
+  return {
+    unlocked,
+    maxAreaM2: unlocked ? EXPANDED_MAX_AREA_M2 : STARTER_MAX_AREA_M2,
+    currentBuildings: safeCount,
+    targetBuildings: EXPANDED_AREA_UNLOCK_BUILDINGS,
+    autoHalfMeters: unlocked ? 120 : DEFAULT_BOUNDARY_HALF_METERS,
+  };
+}
 
 export function sanitizeBoundary(raw: unknown): TerritoryPoint[] | undefined {
   if (!Array.isArray(raw) || raw.length < MIN_BOUNDARY_POINTS) return undefined;

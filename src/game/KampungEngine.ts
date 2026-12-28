@@ -272,6 +272,7 @@ export class KampungEngine {
   private playerRole: RoleId = 'bapak';
   private playerAppearance?: CharacterAppearance;
   private playerAppearanceSig = '';
+  private founderId: string | null = null;
   private peerMeshes = new Map<
     string,
     {
@@ -279,6 +280,7 @@ export class KampungEngine {
       role: RoleId;
       name: string;
       appearanceSig: string;
+      isFounder: boolean;
       curX: number;
       curZ: number;
       curYaw: number;
@@ -3035,6 +3037,10 @@ export class KampungEngine {
     this.applyTaskVisuals();
   }
 
+  public setFounderId(id: string | null) {
+    this.founderId = id ? String(id) : null;
+  }
+
   public syncRemotePlayers(peers: PeerPlayer[]) {
     const activeIds = new Set<string>();
     for (const p of peers) {
@@ -3043,9 +3049,16 @@ export class KampungEngine {
       const wx = p.x * this.worldScale;
       const wz = p.z * this.worldScale;
       const existing = this.peerMeshes.get(p.id);
+      const isFounder = Boolean(this.founderId && p.id === this.founderId);
 
       const appSig = appearanceSignature(p.appearance);
-      if (!existing || existing.role !== roleId || existing.name !== p.name || existing.appearanceSig !== appSig) {
+      if (
+        !existing ||
+        existing.role !== roleId ||
+        existing.name !== p.name ||
+        existing.appearanceSig !== appSig ||
+        existing.isFounder !== isFounder
+      ) {
         if (existing) {
           this.peerGroup.remove(existing.rig.root);
           existing.label.material.map?.dispose();
@@ -3055,13 +3068,13 @@ export class KampungEngine {
         const peerCostume = applyAppearanceToCostume(profile.costume, p.appearance);
         const rig = buildCharacterRig(peerCostume, this.textures, false);
 
-        // Sky-blue subtle ring under remote player so teammates stand out clearly
+        // Gold halo for Pendiri, sky-blue subtle ring for other citizens
         const halo = new THREE.Mesh(
-          new THREE.RingGeometry(0.4, 0.52, 24),
+          new THREE.RingGeometry(0.4, 0.54, 24),
           new THREE.MeshBasicMaterial({
-            color: 0x38bdf8,
+            color: isFounder ? 0xf2b705 : 0x38bdf8,
             transparent: true,
-            opacity: 0.7,
+            opacity: isFounder ? 0.85 : 0.7,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
@@ -3070,8 +3083,9 @@ export class KampungEngine {
         halo.position.y = 0.08;
         rig.root.add(halo);
 
-        const label = buildBuildingLabelSprite(p.name, '#38bdf8');
-        label.scale.set(3.4, 0.72, 1);
+        const labelText = isFounder ? `★ Pendiri · ${p.name}` : p.name;
+        const label = buildBuildingLabelSprite(labelText, isFounder ? '#f2b705' : '#38bdf8');
+        label.scale.set(isFounder ? 4.3 : 3.4, 0.72, 1);
         label.position.set(0, 2.55, 0);
         rig.root.add(label);
 
@@ -3087,6 +3101,7 @@ export class KampungEngine {
           role: roleId,
           name: p.name,
           appearanceSig: appSig,
+          isFounder,
           curX: startX,
           curZ: startZ,
           curYaw: startYaw,

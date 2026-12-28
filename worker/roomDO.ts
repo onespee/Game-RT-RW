@@ -11,14 +11,23 @@ import {
   Env,
   PeerPlayer,
   RoomData,
+  RoomLocalAnnouncement,
+  STARTER_MAX_AREA_M2,
+  EXPANDED_AREA_UNLOCK_BUILDINGS,
   StoredCustomBuilding,
   StoredCustomRoad,
   arePointsInsideBoundary,
+  canManageRoom,
+  computeBoundaryAreaM2,
+  getBuildingCommission,
+  getMaxAreaForBuildings,
+  getRoadCommission,
   isPointInsideBoundary,
   jsonError,
   jsonResponse,
   randomHex,
   readJsonBody,
+  sanitizeActorId,
   sanitizeAppearance,
   sanitizeBillboardImageUrl,
   sanitizeBoundary,
@@ -121,14 +130,33 @@ export class RoomDO extends DurableObject {
             ? { lat: parsed.center.lat, lon: parsed.center.lon }
             : { ...DEFAULT_DINOYO_CENTER };
         const boundary = sanitizeBoundary(parsed.boundary);
+        const localAnn =
+          parsed.localAnnouncement &&
+          typeof parsed.localAnnouncement === 'object' &&
+          typeof parsed.localAnnouncement.text === 'string' &&
+          parsed.localAnnouncement.text.trim()
+            ? {
+                id: String(parsed.localAnnouncement.id ?? `la_${Date.now()}`),
+                text: parsed.localAnnouncement.text.trim().slice(0, 140),
+                senderName: String(parsed.localAnnouncement.senderName ?? 'Pendiri').slice(0, 32),
+                createdAt: Number(parsed.localAnnouncement.createdAt) || Date.now(),
+              }
+            : undefined;
+        const founderEarnings =
+          Number.isFinite(Number(parsed.founderEarnings)) && Number(parsed.founderEarnings) > 0
+            ? Math.floor(Number(parsed.founderEarnings))
+            : 0;
         return {
           displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
           createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
+          createdById: typeof parsed.createdById === 'string' ? parsed.createdById : undefined,
           center,
           ...(boundary ? { boundary } : {}),
           roads: Array.isArray(parsed.roads) ? parsed.roads : [],
           buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
           facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
+          ...(founderEarnings > 0 ? { founderEarnings } : {}),
+          ...(localAnn ? { localAnnouncement: localAnn } : {}),
           updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
         };
       } catch {
@@ -146,14 +174,21 @@ export class RoomDO extends DurableObject {
 
   private writeRoomData(data: RoomData) {
     const boundary = sanitizeBoundary(data.boundary);
+    const founderEarnings =
+      Number.isFinite(Number(data.founderEarnings)) && Number(data.founderEarnings) > 0
+        ? Math.floor(Number(data.founderEarnings))
+        : 0;
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+      ...(data.createdById ? { createdById: data.createdById } : {}),
       center: data.center,
       ...(boundary ? { boundary } : {}),
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+      ...(founderEarnings > 0 ? { founderEarnings } : {}),
+      ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
       updatedAt: Date.now(),
     };
     this.setKv('room_data', JSON.stringify(sanitized));
@@ -292,11 +327,14 @@ export class RoomDO extends DurableObject {
         displayName:
           data.displayName || (roomCode === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : roomCode),
         ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+        ...(data.createdById ? { createdById: data.createdById } : {}),
         onlineCount,
         roadCount: data.roads.length,
         buildingCount: data.buildings.length,
         center: data.center,
         ...(data.boundary ? { boundary: data.boundary } : {}),
+        ...(data.founderEarnings ? { founderEarnings: data.founderEarnings } : {}),
+        ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
         updatedAt: data.updatedAt,
       });
     }
@@ -311,9 +349,19 @@ export class RoomDO extends DurableObject {
       }
       const displayName = String(parsed.data.displayName ?? '').trim().slice(0, 48);
       const createdBy = String(parsed.data.createdBy ?? '').trim().slice(0, 32);
+      const createdById =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(parsed.data.createdById) ||
+        undefined;
       const centerLat = Math.round(lat * 1000000) / 1000000;
       const centerLon = Math.round(lon * 1000000) / 1000000;
       const boundary = sanitizeBoundary(parsed.data.boundary);
+      if (boundary && computeBoundaryAreaM2(boundary) > STARTER_MAX_AREA_M2) {
+        return jsonError(
+          `Luas awal maksimal ${STARTER_MAX_AREA_M2.toLocaleString('id-ID')} m². Perluasan terbuka setelah 5 bangunan berdiri.`,
+          400
+        );
+      }
       const balaiBuilding: StoredCustomBuilding = {
         id: `cb_balai_${Date.now()}_${randomHex(3)}`,
         label: `Balai RT ${displayName || roomCode}`.slice(0, 48),
@@ -329,6 +377,7 @@ export class RoomDO extends DurableObject {
       const fresh: RoomData = {
         displayName: displayName || roomCode,
         ...(createdBy ? { createdBy } : {}),
+        ...(createdById ? { createdById } : {}),
         center: {
           lat: centerLat,
           lon: centerLon,
@@ -348,6 +397,7 @@ export class RoomDO extends DurableObject {
             code: roomCode,
             displayName: fresh.displayName,
             ...(fresh.createdBy ? { createdBy: fresh.createdBy } : {}),
+            ...(fresh.createdById ? { createdById: fresh.createdById } : {}),
             onlineCount: 0,
             roadCount: 0,
             buildingCount: fresh.buildings.length,
@@ -412,6 +462,26 @@ export class RoomDO extends DurableObject {
         nextBoundary = cleaned;
       }
       const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(parsed.data.actorId) ||
+        sanitizeActorId(url.searchParams.get('actorId'));
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa merevisi garis batas.', 403);
+      }
+      if (nextBoundary && !isAdmin) {
+        const maxArea = getMaxAreaForBuildings(data.buildings.length);
+        const area = computeBoundaryAreaM2(nextBoundary);
+        if (area > maxArea) {
+          return jsonError(
+            data.buildings.length >= EXPANDED_AREA_UNLOCK_BUILDINGS
+              ? `Luas batas maksimal ${maxArea.toLocaleString('id-ID')} m².`
+              : `Luas batas (${area.toLocaleString('id-ID')} m²) melebihi batas awal ${maxArea.toLocaleString('id-ID')} m². Bangun ${EXPANDED_AREA_UNLOCK_BUILDINGS - data.buildings.length} bangunan lagi untuk membuka perluasan!`,
+            400
+          );
+        }
+      }
       this.writeRoomData({
         ...data,
         boundary: nextBoundary,
@@ -429,6 +499,50 @@ export class RoomDO extends DurableObject {
       });
     }
 
+    if (url.pathname === '/announcement' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 8 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const text = String(parsed.data.text ?? '').trim().replace(/\s+/g, ' ').slice(0, 140);
+      if (!text) return jsonError('Isi pengumuman lokal terlebih dahulu.', 400);
+      const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(parsed.data.actorId);
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa mengirim pengumuman lokal.', 403);
+      }
+      const senderName =
+        String(parsed.data.senderName ?? '').trim().slice(0, 32) ||
+        (isAdmin ? 'Pak Wali' : data.createdBy || 'Pendiri');
+      const announcement: RoomLocalAnnouncement = {
+        id: `la_${Date.now()}_${randomHex(3)}`,
+        text,
+        senderName,
+        createdAt: Date.now(),
+      };
+      this.writeRoomData({ ...data, localAnnouncement: announcement, updatedAt: Date.now() });
+      this.broadcast({ type: 'room:announcement', room: roomCode, announcement });
+      return jsonResponse({ ok: true, room: roomCode, announcement }, 201);
+    }
+
+    if (url.pathname === '/commission/claim' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 4 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const data = this.readRoomData();
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(parsed.data.actorId);
+      if (!data.createdById || actorId !== data.createdById) {
+        return jsonError('Hanya Pendiri wilayah ini yang bisa mengambil komisi.', 403);
+      }
+      const claimed = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+      if (claimed > 0) {
+        this.writeRoomData({ ...data, founderEarnings: 0, updatedAt: Date.now() });
+      }
+      return jsonResponse({ ok: true, room: roomCode, claimed });
+    }
+
     if (url.pathname === '/center' && request.method === 'POST') {
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return parsed.response;
@@ -438,6 +552,13 @@ export class RoomDO extends DurableObject {
         return jsonError('Koordinat pusat RT tidak valid.', 400);
       }
       const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(parsed.data.actorId);
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa memindahkan Titik RT.', 403);
+      }
       const nextCenter = {
         lat: Math.round(lat * 1000000) / 1000000,
         lon: Math.round(lon * 1000000) / 1000000,
@@ -495,8 +616,31 @@ export class RoomDO extends DurableObject {
         return jsonError('Jalur melewati garis batas wilayah! Gambar di dalam batas atau revisi garis di Peta.', 400);
       }
       const nextRoads = [road, ...data.roads].slice(0, 200);
-      this.writeRoomData({ ...data, roads: nextRoads, updatedAt: Date.now() });
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(body.actorId);
+      let nextEarnings = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+      let commissionAmount = 0;
+      if (data.createdById && actorId && actorId !== data.createdById) {
+        commissionAmount = getRoadCommission(road.kind ?? '');
+        nextEarnings += commissionAmount;
+      }
+      this.writeRoomData({
+        ...data,
+        roads: nextRoads,
+        ...(nextEarnings > 0 ? { founderEarnings: nextEarnings } : {}),
+        updatedAt: Date.now(),
+      });
       this.broadcast({ type: 'road:created', room: roomCode, road });
+      if (commissionAmount > 0) {
+        this.broadcast({
+          type: 'room:commission',
+          room: roomCode,
+          amount: commissionAmount,
+          pending: nextEarnings,
+          itemLabel: road.name,
+        });
+      }
       return jsonResponse({ ok: true, room: roomCode, road, roads: nextRoads }, 201);
     }
 
@@ -504,6 +648,13 @@ export class RoomDO extends DurableObject {
     if (roadDeleteMatch && request.method === 'DELETE') {
       const id = roadDeleteMatch[1];
       const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(url.searchParams.get('actorId'));
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus jalur.', 403);
+      }
       const nextRoads = data.roads.filter((r) => r.id !== id);
       if (nextRoads.length === data.roads.length) {
         return jsonError('Gang/jalan tidak ditemukan.', 404);
@@ -558,8 +709,31 @@ export class RoomDO extends DurableObject {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
       }
       const nextBuildings = [building, ...data.buildings].slice(0, 300);
-      this.writeRoomData({ ...data, buildings: nextBuildings, updatedAt: Date.now() });
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(body.actorId);
+      let nextEarnings = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+      let commissionAmount = 0;
+      if (data.createdById && actorId && actorId !== data.createdById) {
+        commissionAmount = getBuildingCommission(building.kind);
+        nextEarnings += commissionAmount;
+      }
+      this.writeRoomData({
+        ...data,
+        buildings: nextBuildings,
+        ...(nextEarnings > 0 ? { founderEarnings: nextEarnings } : {}),
+        updatedAt: Date.now(),
+      });
       this.broadcast({ type: 'building:created', room: roomCode, building });
+      if (commissionAmount > 0) {
+        this.broadcast({
+          type: 'room:commission',
+          room: roomCode,
+          amount: commissionAmount,
+          pending: nextEarnings,
+          itemLabel: building.label || building.kind,
+        });
+      }
       return jsonResponse({ ok: true, room: roomCode, building, buildings: nextBuildings }, 201);
     }
 
@@ -627,6 +801,13 @@ export class RoomDO extends DurableObject {
     if (buildingIdMatch && request.method === 'DELETE') {
       const id = buildingIdMatch[1];
       const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(url.searchParams.get('actorId'));
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus bangunan langsung.', 403);
+      }
       const nextBuildings = data.buildings.filter((b) => b.id !== id);
       if (nextBuildings.length === data.buildings.length) {
         return jsonError('Bangunan tidak ditemukan.', 404);
@@ -638,6 +819,13 @@ export class RoomDO extends DurableObject {
 
     if (url.pathname === '/reset' && request.method === 'POST') {
       const data = this.readRoomData();
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(url.searchParams.get('actorId'));
+      if (!canManageRoom(data, actorId, isAdmin)) {
+        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa mengosongkan wilayah.', 403);
+      }
       this.writeRoomData({ ...data, roads: [], buildings: [], updatedAt: Date.now() });
       this.broadcast({ type: 'world:reset', room: roomCode });
       return jsonResponse({ ok: true, room: roomCode, roads: [], buildings: [] });
@@ -728,6 +916,10 @@ export class RoomDO extends DurableObject {
             chat,
             center: data.center,
             boundary: data.boundary ?? null,
+            createdBy: data.createdBy ?? null,
+            createdById: data.createdById ?? null,
+            founderEarnings: data.founderEarnings ?? 0,
+            localAnnouncement: data.localAnnouncement ?? null,
             roads: data.roads,
             buildings: data.buildings,
             facilityLevels: sanitizeFacilityLevels(data.facilityLevels),

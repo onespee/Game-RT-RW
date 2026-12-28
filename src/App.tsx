@@ -11,6 +11,7 @@ import {
   ZoomIn,
   ZoomOut,
   Eye,
+  Award,
   Building2,
   MapPin,
   Megaphone,
@@ -62,6 +63,7 @@ import {
   RoleId,
   RoomDeleteRequest,
   RoomListItem,
+  RoomLocalAnnouncement,
   SavedProgress,
   TerritoryPoint,
   ToastNotice,
@@ -143,7 +145,10 @@ import {
   updateCustomBuilding,
   updateRoomBoundary,
   updateRoomCenter,
+  postRoomAnnouncement,
+  claimFounderCommission,
 } from './game/dinoyoMap';
+import { FOUNDER_STARTER_BONUS_RP } from './game/territory';
 import {
   BUILDING_REWARDS,
   DEFAULT_FACILITY_LEVELS,
@@ -359,6 +364,15 @@ export default function App() {
   useEffect(() => {
     roomBoundaryRef.current = roomBoundary;
   }, [roomBoundary]);
+  const [roomFounder, setRoomFounder] = useState<{ name?: string; id?: string }>({});
+  const roomFounderRef = useRef<{ name?: string; id?: string }>({});
+  useEffect(() => {
+    roomFounderRef.current = roomFounder;
+  }, [roomFounder]);
+  const [roomLocalAnnouncement, setRoomLocalAnnouncement] = useState<
+    RoomLocalAnnouncement | undefined
+  >(undefined);
+  const adminTokenRef = useRef<string | null>(null);
   const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
   const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
@@ -472,6 +486,9 @@ export default function App() {
   const [proposals, setProposals] = useState<BuildingProposal[]>([]);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  useEffect(() => {
+    adminTokenRef.current = adminToken;
+  }, [adminToken]);
   const [adminStatus, setAdminStatus] = useState<AdminStatus>({
     configured: false,
     source: 'unclaimed',
@@ -814,6 +831,31 @@ export default function App() {
               Array.isArray(ev.boundary) && ev.boundary.length >= 3 ? ev.boundary : undefined;
             roomBoundaryRef.current = nextBoundary;
             setRoomBoundary(nextBoundary);
+            const nextFounder = {
+              name: typeof ev.createdBy === 'string' && ev.createdBy ? ev.createdBy : undefined,
+              id: typeof ev.createdById === 'string' && ev.createdById ? ev.createdById : undefined,
+            };
+            roomFounderRef.current = nextFounder;
+            setRoomFounder(nextFounder);
+            engineRef.current?.setFounderId(nextFounder.id ?? null);
+            setRoomLocalAnnouncement(ev.localAnnouncement ?? undefined);
+            if (
+              nextFounder.id &&
+              nextFounder.id === clientIdRef.current &&
+              Number(ev.founderEarnings) > 0
+            ) {
+              claimFounderCommission(ev.room).then((res) => {
+                if (res.ok && res.claimed > 0) {
+                  audio.playCoin();
+                  applyDelta({ dompet: res.claimed });
+                  showToast({
+                    title: `Komisi Pendiri terkumpul! +${formatRupiah(res.claimed)}`,
+                    body: '10% dari pembangunan warga di wilayahmu selama kamu offline.',
+                    tone: 'good',
+                  });
+                }
+              });
+            }
             engineRef.current?.updateBoundary(nextBoundary ?? null);
             applyWorld(nextBase, ev.roads, ev.buildings, overridesRef.current);
             if (!sameCenter || nextBase.roads.length === 0) {
@@ -945,6 +987,42 @@ export default function App() {
             engineRef.current?.updateBoundary(nextBoundary ?? null);
             break;
           }
+          case 'room:announcement': {
+            setRoomLocalAnnouncement(ev.announcement);
+            setRooms((prev) =>
+              prev.map((r) =>
+                r.code === ev.room ? { ...r, localAnnouncement: ev.announcement } : r
+              )
+            );
+            showToast({
+              title: `Pengumuman ${ev.announcement.senderName}`,
+              body: ev.announcement.text,
+              tone: 'info',
+            });
+            break;
+          }
+          case 'room:commission': {
+            if (
+              roomFounderRef.current.id &&
+              roomFounderRef.current.id === clientIdRef.current
+            ) {
+              claimFounderCommission(ev.room).then((res) => {
+                const earned = res.ok && res.claimed > 0 ? res.claimed : ev.amount;
+                if (earned > 0) {
+                  audio.playCoin();
+                  applyDelta({ dompet: earned });
+                  showToast({
+                    title: `Komisi Pendiri +${formatRupiah(earned)}`,
+                    body: ev.itemLabel
+                      ? `Warga baru membangun "${ev.itemLabel}" di wilayahmu.`
+                      : 'Komisi 10% pembangunan warga di wilayahmu.',
+                    tone: 'good',
+                  });
+                }
+              });
+            }
+            break;
+          }
           case 'world:reset': {
             customRoadsRef.current = [];
             customBuildingsRef.current = [];
@@ -963,6 +1041,10 @@ export default function App() {
             setCustomBuildings([]);
             roomBoundaryRef.current = undefined;
             setRoomBoundary(undefined);
+            roomFounderRef.current = {};
+            setRoomFounder({});
+            setRoomLocalAnnouncement(undefined);
+            engineRef.current?.setFounderId(null);
             engineRef.current?.updateBoundary(null);
             setRoomCode('');
             setScreen('title');
@@ -1129,6 +1211,7 @@ export default function App() {
       createdEngine = engine;
       engineRef.current = engine;
       engine.updateFacilityLevels(facilityLevelsRef.current);
+      engine.setFounderId(roomFounderRef.current.id ?? null);
       engine.updateBoundary(roomBoundaryRef.current ?? null);
       applyWorld(
         rawMapDataRef.current,
@@ -2167,6 +2250,14 @@ export default function App() {
       const initialBoundary = selectedMeta?.boundary;
       roomBoundaryRef.current = initialBoundary;
       setRoomBoundary(initialBoundary);
+      const nextFounder = {
+        name: selectedMeta?.createdBy,
+        id: selectedMeta?.createdById,
+      };
+      roomFounderRef.current = nextFounder;
+      setRoomFounder(nextFounder);
+      setRoomLocalAnnouncement(selectedMeta?.localAnnouncement);
+      engineRef.current?.setFounderId(nextFounder.id ?? null);
       engineRef.current?.updateBoundary(initialBoundary ?? null);
       Promise.all([
         selectedMeta?.center
@@ -2186,6 +2277,7 @@ export default function App() {
         const eng = engineRef.current;
         if (eng) {
           eng.updateFacilityLevels(nextLevels);
+          eng.setFounderId(roomFounderRef.current.id ?? null);
           eng.updateBoundary(roomBoundaryRef.current ?? null);
           const mergedOv = {
             ...overridesRef.current,
@@ -2226,6 +2318,13 @@ export default function App() {
       saveRoomCode(newRoom.code);
       roomBoundaryRef.current = nextBoundary;
       setRoomBoundary(nextBoundary);
+      const nextFounder = {
+        name: newRoom.createdBy,
+        id: newRoom.createdById ?? clientIdRef.current,
+      };
+      roomFounderRef.current = nextFounder;
+      setRoomFounder(nextFounder);
+      setRoomLocalAnnouncement(undefined);
       customRoadsRef.current = [];
       customBuildingsRef.current = initialBuildings;
       setCustomRoads([]);
@@ -2257,6 +2356,7 @@ export default function App() {
         );
       };
       engineRef.current?.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
+      engineRef.current?.setFounderId(nextFounder.id ?? null);
       engineRef.current?.updateBoundary(nextBoundary ?? null);
       pushWorldToEngine(freshBase, [], initialBuildings);
       loadRealRoadsBase(newRoom.center).then((roadsBase) => {
@@ -2268,20 +2368,22 @@ export default function App() {
           customBuildingsRef.current
         );
       });
+      audio.playCoin();
+      applyDelta({ dompet: FOUNDER_STARTER_BONUS_RP });
       showToast({
-        title: `Lokasi baru dibuat: ${newRoom.displayName ?? newRoom.code}`,
-        body: 'Balai RT sudah berdiri di titik pilihanmu & garis batas siap dipakai!',
+        title: `Lokasi dibuka! Bonus Pendiri +${formatRupiah(FOUNDER_STARTER_BONUS_RP)}`,
+        body: 'Lencana Pendiri aktif, Balai RT sudah berdiri & kamu berhak mengatur batas wilayah.',
         tone: 'good',
       });
       return null;
     },
-    [showToast]
+    [showToast, applyDelta]
   );
 
   const handleUpdateBoundary = useCallback(
     async (nextBoundary: TerritoryPoint[] | null): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
-      const res = await updateRoomBoundary(nextBoundary, code);
+      const res = await updateRoomBoundary(nextBoundary, code, adminTokenRef.current ?? undefined);
       if (!res.ok) return res.error;
       const saved =
         Array.isArray(res.boundary) && res.boundary.length >= 3 ? res.boundary : undefined;
@@ -2299,6 +2401,27 @@ export default function App() {
       return null;
     },
     [showToast]
+  );
+
+  const handlePostLocalAnnouncement = useCallback(
+    async (text: string): Promise<string | null> => {
+      const code = sanitizeRoomCode(roomCodeRef.current);
+      const sender =
+        playerName.trim() || (adminStatus.authenticated ? 'Pak Wali' : roomFounderRef.current.name || 'Pendiri');
+      const res = await postRoomAnnouncement(text, sender, code, adminTokenRef.current ?? undefined);
+      if (!res.ok) return res.error;
+      setRoomLocalAnnouncement(res.announcement);
+      setRooms((prev) =>
+        prev.map((r) => (r.code === code ? { ...r, localAnnouncement: res.announcement } : r))
+      );
+      showToast({
+        title: 'Pengumuman lokal terkirim',
+        body: res.announcement.text,
+        tone: 'good',
+      });
+      return null;
+    },
+    [playerName, adminStatus.authenticated, showToast]
   );
 
   const handleSubmitRoomDeleteRequest = useCallback(
@@ -2609,7 +2732,7 @@ export default function App() {
   const handleDeleteCustomRoad = useCallback(
     async (id: string) => {
       const code = sanitizeRoomCode(roomCodeRef.current);
-      const res = await deleteCustomRoad(id, code);
+      const res = await deleteCustomRoad(id, code, adminTokenRef.current ?? undefined);
       if (!res.ok) {
         showToast({ title: 'Gagal menghapus', body: res.error, tone: 'warn' });
         return;
@@ -2685,7 +2808,7 @@ export default function App() {
   const handleDeleteCustomBuilding = useCallback(
     async (id: string) => {
       const code = sanitizeRoomCode(roomCodeRef.current);
-      const res = await deleteCustomBuilding(id, code);
+      const res = await deleteCustomBuilding(id, code, adminTokenRef.current ?? undefined);
       if (!res.ok) {
         showToast({ title: 'Gagal menghapus', body: res.error, tone: 'warn' });
         return;
@@ -2705,7 +2828,7 @@ export default function App() {
 
   const handleResetWorld = useCallback(async () => {
     const code = sanitizeRoomCode(roomCodeRef.current);
-    const res = await resetCustomWorld(code);
+    const res = await resetCustomWorld(code, adminTokenRef.current ?? undefined);
     if (!res.ok) {
       showToast({ title: 'Gagal mengosongkan', body: res.error, tone: 'warn' });
       return;
@@ -2988,7 +3111,11 @@ export default function App() {
           // ignore
         }
         const code = sanitizeRoomCode(roomCodeRef.current);
-        await updateRoomCenter(lat, lon, code);
+        const centerRes = await updateRoomCenter(lat, lon, code, adminTokenRef.current ?? undefined);
+        if (!centerRes.ok) {
+          showToast({ title: 'Tidak diizinkan', body: centerRes.error, tone: 'warn' });
+          return;
+        }
         const nextBase = await loadRealRoadsBase({ lat, lon }, true);
         rawMapDataRef.current = nextBase;
         setRawMapData(nextBase);
@@ -3989,6 +4116,12 @@ export default function App() {
                   <div className="flex max-w-full items-center gap-1 rounded-xl border border-[#f2b705]/30 bg-[#151b23]/86 px-2 py-0.5 text-[10px] font-semibold text-[#fcd34d]">
                     <MapPin className="h-2.5 w-2.5 shrink-0" />
                     <span className="truncate">{activeRoomDisplayName}</span>
+                    {roomFounder.id && roomFounder.id === clientIdRef.current && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#f2b705]/60 bg-[#f2b705]/25 px-1.5 py-[0.5px] text-[8.5px] font-bold text-[#fef08a]">
+                        <Award className="h-2.5 w-2.5" />
+                        Pendiri
+                      </span>
+                    )}
                   </div>
                 )}
                 <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2.5 py-1.5 text-[11px]">
@@ -4629,6 +4762,15 @@ export default function App() {
                 onChangeCenter={handleRefreshOsm}
                 boundary={roomBoundary}
                 onUpdateBoundary={handleUpdateBoundary}
+                isFounder={Boolean(roomFounder.id && roomFounder.id === clientIdRef.current)}
+                canManageRoom={
+                  adminStatus.authenticated ||
+                  !roomFounder.id ||
+                  roomFounder.id === clientIdRef.current
+                }
+                founderName={roomFounder.name}
+                localAnnouncement={roomLocalAnnouncement}
+                onPostLocalAnnouncement={handlePostLocalAnnouncement}
                 onCreateCustomRoad={handleCreateCustomRoad}
                 onDeleteCustomRoad={handleDeleteCustomRoad}
                 onCreateCustomBuilding={handleCreateCustomBuilding}

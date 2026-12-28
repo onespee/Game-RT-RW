@@ -156,14 +156,24 @@ export type TerritoryPoint = {
   lon: number;
 };
 
+export type RoomLocalAnnouncement = {
+  id: string;
+  text: string;
+  senderName: string;
+  createdAt: number;
+};
+
 export type RoomData = {
   displayName?: string;
   createdBy?: string;
+  createdById?: string;
   center: { lat: number; lon: number };
   boundary?: TerritoryPoint[];
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels: FacilityLevels;
+  founderEarnings?: number;
+  localAnnouncement?: RoomLocalAnnouncement;
   updatedAt: number;
 };
 
@@ -310,6 +320,83 @@ export function arePointsInsideBoundary(
 ): boolean {
   if (!boundary || boundary.length < 3) return true;
   return points.every((pt) => isPointInsideBoundary(pt, boundary));
+}
+
+export const EXPANDED_AREA_UNLOCK_BUILDINGS = 5;
+export const STARTER_MAX_AREA_M2 = 50000;
+export const EXPANDED_MAX_AREA_M2 = 160000;
+
+export function computeBoundaryAreaM2(boundary?: TerritoryPoint[]): number {
+  if (!boundary || boundary.length < 3) return 0;
+  const origin = boundary[0];
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((origin.lat * Math.PI) / 180);
+  const poly = boundary.map((b) => ({
+    x: (b.lon - origin.lon) * lonScale,
+    z: -(b.lat - origin.lat) * latScale,
+  }));
+  let area = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    area += poly[j].x * poly[i].z - poly[i].x * poly[j].z;
+  }
+  return Math.round(Math.abs(area) * 0.5);
+}
+
+export function getMaxAreaForBuildings(buildingCount: number): number {
+  return buildingCount >= EXPANDED_AREA_UNLOCK_BUILDINGS
+    ? EXPANDED_MAX_AREA_M2
+    : STARTER_MAX_AREA_M2;
+}
+
+export function sanitizeActorId(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  return /^[a-zA-Z0-9_-]{4,64}$/.test(s) ? s : '';
+}
+
+export function canManageRoom(
+  data: Pick<RoomData, 'createdById'>,
+  actorId: string,
+  isAdmin: boolean
+): boolean {
+  if (isAdmin) return true;
+  if (!data.createdById) return true;
+  return Boolean(actorId) && actorId === data.createdById;
+}
+
+const BUILDING_REWARD_MAP: Record<string, number> = {
+  house: 15000,
+  rumah_pemain: 20000,
+  warung: 25000,
+  poskamling: 25000,
+  musala: 40000,
+  balai_rt: 50000,
+  minimarket: 45000,
+  gapura: 30000,
+  billboard: 20000,
+  ruko: 75000,
+  jembatan: 35000,
+  keramba_ikan: 30000,
+  tanaman_sayur: 15000,
+  tanaman_hias: 12000,
+  pju: 18000,
+};
+
+const ROAD_REWARD_MAP: Record<string, number> = {
+  jalan_raya: 25000,
+  gang_sedang: 15000,
+  gang_kecil: 12000,
+  trotoar: 12000,
+  sungai: 20000,
+};
+
+export function getBuildingCommission(kind: string): number {
+  const base = BUILDING_REWARD_MAP[kind] ?? 15000;
+  return Math.max(500, Math.round((base * 0.1) / 100) * 100);
+}
+
+export function getRoadCommission(kind: string): number {
+  const base = ROAD_REWARD_MAP[kind] ?? 15000;
+  return Math.max(500, Math.round((base * 0.1) / 100) * 100);
 }
 
 export function sanitizeRoomCode(raw: unknown): string {

@@ -9,6 +9,7 @@ import {
   FacilityLevels,
   PeerPlayer,
   RoleId,
+  RoomLocalAnnouncement,
   TerritoryPoint,
 } from './types';
 import { appearanceSignature } from './appearance';
@@ -79,6 +80,10 @@ export type MultiplayerServerEvent =
       facilityLevels?: FacilityLevels;
       center: { lat: number; lon: number };
       boundary?: TerritoryPoint[] | null;
+      createdBy?: string | null;
+      createdById?: string | null;
+      founderEarnings?: number;
+      localAnnouncement?: RoomLocalAnnouncement | null;
       chat: ChatMessage[];
     }
   | { type: 'peer:joined'; room: string; peer: PeerPlayer }
@@ -92,6 +97,14 @@ export type MultiplayerServerEvent =
   | { type: 'facilities:updated'; room: string; facilityLevels: FacilityLevels }
   | { type: 'world:center'; room: string; center: { lat: number; lon: number } }
   | { type: 'world:boundary'; room: string; boundary: TerritoryPoint[] | null }
+  | { type: 'room:announcement'; room: string; announcement: RoomLocalAnnouncement }
+  | {
+      type: 'room:commission';
+      room: string;
+      amount: number;
+      pending: number;
+      itemLabel?: string;
+    }
   | { type: 'world:reset'; room: string }
   | { type: 'room:deleted'; room: string }
   | {

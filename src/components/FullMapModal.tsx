@@ -6,11 +6,13 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Award,
   Building2,
   ImagePlus,
   Layers,
   LocateFixed,
   MapPin,
+  Megaphone,
   Move,
   Pentagon,
   RotateCcw,
@@ -33,6 +35,7 @@ import {
   MapDataset,
   PJU_POWER_PRESETS,
   PjuPower,
+  RoomLocalAnnouncement,
   TerritoryPoint,
   formatRupiah,
   getPjuPowerFromHeight,
@@ -42,6 +45,7 @@ import {
   computeBoundaryAreaM2,
   createDefaultBoundaryAround,
   formatAreaLabel,
+  getTerritoryTierInfo,
   isPointInsideBoundary,
   MAX_BOUNDARY_POINTS,
   MIN_BOUNDARY_POINTS,
@@ -60,6 +64,11 @@ interface FullMapModalProps {
   onChangeCenter: (lat: number, lon: number) => void;
   boundary?: TerritoryPoint[];
   onUpdateBoundary?: (boundary: TerritoryPoint[] | null) => Promise<string | null>;
+  canManageRoom?: boolean;
+  isFounder?: boolean;
+  founderName?: string;
+  localAnnouncement?: RoomLocalAnnouncement;
+  onPostLocalAnnouncement?: (text: string) => Promise<string | null>;
   onCreateCustomRoad: (input: {
     name: string;
     kind?: CustomRoadKind;
@@ -382,6 +391,11 @@ export function FullMapModal({
   onChangeCenter,
   boundary,
   onUpdateBoundary,
+  canManageRoom = true,
+  isFounder = false,
+  founderName,
+  localAnnouncement,
+  onPostLocalAnnouncement,
   onCreateCustomRoad,
   onDeleteCustomRoad,
   onCreateCustomBuilding,
@@ -471,6 +485,9 @@ export function FullMapModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [showDemolishModal, setShowDemolishModal] = useState(false);
+  const [showAnnouncementForm, setShowAnnouncementForm] = useState(false);
+  const [announcementText, setAnnouncementText] = useState('');
+  const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
 
   const modeRef = useRef<BuilderMode>(mode);
   modeRef.current = mode;
@@ -1195,6 +1212,18 @@ export function FullMapModal({
       setFormError(`Garis batas butuh minimal ${MIN_BOUNDARY_POINTS} titik sudut.`);
       return;
     }
+    if (nextBoundary && !isAdmin) {
+      const tier = getTerritoryTierInfo(customBuildings.length);
+      const area = computeBoundaryAreaM2(nextBoundary);
+      if (area > tier.maxAreaM2) {
+        setFormError(
+          tier.unlocked
+            ? `Luas batas (${formatAreaLabel(area)}) melebihi maksimal ${formatAreaLabel(tier.maxAreaM2)}.`
+            : `Luas batas (${formatAreaLabel(area)}) melebihi batas awal ${formatAreaLabel(tier.maxAreaM2)}. Bangun ${tier.targetBuildings - tier.currentBuildings} bangunan lagi untuk membuka perluasan!`
+        );
+        return;
+      }
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -1207,6 +1236,28 @@ export function FullMapModal({
       setMode('none');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSendLocalAnnouncement = async () => {
+    if (!onPostLocalAnnouncement) return;
+    const clean = announcementText.trim();
+    if (!clean) {
+      setFormError('Tulis isi pengumuman terlebih dahulu.');
+      return;
+    }
+    setSendingAnnouncement(true);
+    setFormError(null);
+    try {
+      const err = await onPostLocalAnnouncement(clean);
+      if (err) {
+        setFormError(err);
+        return;
+      }
+      setAnnouncementText('');
+      setShowAnnouncementForm(false);
+    } finally {
+      setSendingAnnouncement(false);
     }
   };
 
@@ -1310,9 +1361,17 @@ export function FullMapModal({
             <h2 className="font-display text-base font-bold leading-tight truncate">
               Bangun di OpenStreetMap
             </h2>
-            <p className="text-[10px] text-white/65 truncate">
-              {customRoads.length} gang · {customBuildings.length} bangunan · {map.center.lat.toFixed(5)},{' '}
-              {map.center.lon.toFixed(5)}
+            <p className="flex items-center gap-1 text-[10px] text-white/65 truncate">
+              <span>
+                {customRoads.length} gang · {customBuildings.length} bangunan
+                {founderName ? ` · Pendiri: ${founderName}` : ''}
+              </span>
+              {isFounder && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#f2b705]/60 bg-[#f2b705]/20 px-1.5 py-[0.5px] text-[8.5px] font-bold text-[#fde68a]">
+                  <Award className="h-2.5 w-2.5" />
+                  Pendiri
+                </span>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -1370,20 +1429,22 @@ export function FullMapModal({
             >
               <LocateFixed className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              disabled={loadingOsm}
-              onClick={() => toggleMode('pick_center')}
-              className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 disabled:opacity-60 ${
-                mode === 'pick_center'
-                  ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                  : 'border-white/20 bg-[#151b23]/92 text-[#fcd34d]'
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              {mode === 'pick_center' ? 'Batal' : 'Titik RT'}
-            </button>
-            {onUpdateBoundary && (
+            {canManageRoom && (
+              <button
+                type="button"
+                disabled={loadingOsm}
+                onClick={() => toggleMode('pick_center')}
+                className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 disabled:opacity-60 ${
+                  mode === 'pick_center'
+                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                    : 'border-white/20 bg-[#151b23]/92 text-[#fcd34d]'
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                {mode === 'pick_center' ? 'Batal' : 'Titik RT'}
+              </button>
+            )}
+            {canManageRoom && onUpdateBoundary && (
               <button
                 type="button"
                 onClick={() => toggleMode('edit_boundary')}
@@ -1426,63 +1487,82 @@ export function FullMapModal({
 
         {/* Bottom Contextual Builder Panel */}
         <div className="thin-scroll max-h-[48%] space-y-2 overflow-y-auto border-t border-white/10 p-3 text-xs">
-          {mode === 'edit_boundary' ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-[#fcd34d]">
-                  Revisi Garis Batas ({draftBoundary.length} titik)
-                </span>
-                {draftBoundary.length >= MIN_BOUNDARY_POINTS && (
-                  <span className="font-mono text-[10px] text-[#bbf7d0]">
-                    Luas ± {formatAreaLabel(computeBoundaryAreaM2(draftBoundary))}
+          {mode === 'edit_boundary' ? (() => {
+            const tier = getTerritoryTierInfo(customBuildings.length);
+            const draftArea =
+              draftBoundary.length >= MIN_BOUNDARY_POINTS
+                ? computeBoundaryAreaM2(draftBoundary)
+                : 0;
+            const overCap = !isAdmin && draftArea > tier.maxAreaM2;
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-[#fcd34d]">
+                    Revisi Garis Batas ({draftBoundary.length} titik)
                   </span>
-                )}
+                  {draftBoundary.length >= MIN_BOUNDARY_POINTS && (
+                    <span
+                      className={`font-mono text-[10px] ${
+                        overCap ? 'text-rose-300 font-bold' : 'text-[#bbf7d0]'
+                      }`}
+                    >
+                      {formatAreaLabel(draftArea)} / {formatAreaLabel(tier.maxAreaM2)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] text-white/65">
+                  {tier.unlocked
+                    ? `Perluasan wilayah terbuka! Area maks ${formatAreaLabel(tier.maxAreaM2)}.`
+                    : `Area awal maks ${formatAreaLabel(tier.maxAreaM2)} · ${tier.currentBuildings}/${tier.targetBuildings} bangunan untuk perluasan ${formatAreaLabel(160000)}.`}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={draftBoundary.length === 0 || saving}
+                    onClick={() => setDraftBoundary((prev) => prev.slice(0, -1))}
+                    className="flex h-8 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-[10px] font-bold text-white/85 disabled:opacity-40"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                    <span>Undo</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      setDraftBoundary(
+                        createDefaultBoundaryAround(
+                          map.center.lat,
+                          map.center.lon,
+                          tier.autoHalfMeters
+                        )
+                      )
+                    }
+                    className="flex h-8 items-center gap-1 rounded-xl border border-[#f2b705]/40 bg-[#f2b705]/10 px-2.5 text-[10px] font-bold text-[#fcd34d] disabled:opacity-40"
+                  >
+                    <span>Otomatis</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || (!boundary?.length && draftBoundary.length === 0)}
+                    onClick={() => void handleSaveBoundary(null)}
+                    className="flex h-8 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-950/45 px-2.5 text-[10px] font-bold text-rose-200 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Hapus Batas</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || draftBoundary.length < MIN_BOUNDARY_POINTS}
+                    onClick={() => void handleSaveBoundary(draftBoundary)}
+                    className="ml-auto h-8 rounded-xl bg-[#f2b705] px-3 text-[11px] font-extrabold text-[#12161c] disabled:opacity-40"
+                  >
+                    {saving ? '...' : 'Simpan Batas'}
+                  </button>
+                </div>
+                {formError && <p className="text-[11px] font-semibold text-[#fca5a5]">{formError}</p>}
               </div>
-              <p className="text-[10px] text-white/65">
-                Ketuk peta untuk menambah titik sudut, atau geser bulatan angka kuning untuk
-                mengubah bentuk garis wilayah.
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={draftBoundary.length === 0 || saving}
-                  onClick={() => setDraftBoundary((prev) => prev.slice(0, -1))}
-                  className="flex h-8 items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-[10px] font-bold text-white/85 disabled:opacity-40"
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                  <span>Undo</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() =>
-                    setDraftBoundary(createDefaultBoundaryAround(map.center.lat, map.center.lon, 75))
-                  }
-                  className="flex h-8 items-center gap-1 rounded-xl border border-[#f2b705]/40 bg-[#f2b705]/10 px-2.5 text-[10px] font-bold text-[#fcd34d] disabled:opacity-40"
-                >
-                  <span>Otomatis</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || (!boundary?.length && draftBoundary.length === 0)}
-                  onClick={() => void handleSaveBoundary(null)}
-                  className="flex h-8 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-950/45 px-2.5 text-[10px] font-bold text-rose-200 disabled:opacity-40"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Hapus Batas</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || draftBoundary.length < MIN_BOUNDARY_POINTS}
-                  onClick={() => void handleSaveBoundary(draftBoundary)}
-                  className="ml-auto h-8 rounded-xl bg-[#f2b705] px-3 text-[11px] font-extrabold text-[#12161c] disabled:opacity-40"
-                >
-                  {saving ? '...' : 'Simpan Batas'}
-                </button>
-              </div>
-              {formError && <p className="text-[11px] font-semibold text-[#fca5a5]">{formError}</p>}
-            </div>
-          ) : mode === 'draw_road' ? (
+            );
+          })() : mode === 'draw_road' ? (
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-1">
                 {ROAD_KIND_ORDER.map((rk) => {
@@ -1963,6 +2043,39 @@ export function FullMapModal({
             </div>
           ) : (
             <>
+              {localAnnouncement && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#f2b705]/45 bg-[#2a220c] px-2.5 py-1.5 text-[11px] text-[#fef3c7]">
+                  <Megaphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f2b705]" />
+                  <div className="min-w-0 flex-1 leading-snug">
+                    <span className="font-bold text-[#fde68a]">
+                      Pengumuman {localAnnouncement.senderName}:{' '}
+                    </span>
+                    <span>{localAnnouncement.text}</span>
+                  </div>
+                </div>
+              )}
+
+              {canManageRoom && onPostLocalAnnouncement && showAnnouncementForm && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={announcementText}
+                    onChange={(e) => setAnnouncementText(e.target.value)}
+                    placeholder="Tulis pengumuman lokal untuk warga wilayah ini..."
+                    className="h-9 min-w-0 flex-1 rounded-xl border border-[#f2b705]/40 bg-[#0f141a] px-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#f2b705] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingAnnouncement || !announcementText.trim()}
+                    onClick={() => void handleSendLocalAnnouncement()}
+                    className="h-9 shrink-0 rounded-xl bg-[#f2b705] px-3 text-[11px] font-extrabold text-[#12161c] disabled:opacity-40"
+                  >
+                    {sendingAnnouncement ? '...' : 'Kirim'}
+                  </button>
+                </div>
+              )}
+
               <p className="rounded-xl border border-[#f2b705]/40 bg-[#f2b705]/10 px-2.5 py-1.5 text-[11px] font-semibold text-white leading-snug">
                 {mode === 'pick_center'
                   ? 'Ketuk titik RT/gang di peta untuk memindahkan pusat lahan kosong.'
@@ -1970,6 +2083,8 @@ export function FullMapModal({
                     ? 'Lahan masih kosong! Tekan + Jalur untuk jalan raya/gang/trotoar/sungai atau + Bangunan untuk rumah, jembatan, tanaman, PJU & ternak ikan.'
                     : 'Ketuk + Jalur / + Bangunan untuk lanjut membangun. Ketuk bangunan di peta untuk geser, putar, atau hapus.'}
               </p>
+
+              {formError && <p className="text-[11px] font-semibold text-[#fca5a5]">{formError}</p>}
 
               {hasAnyItem && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1985,14 +2100,16 @@ export function FullMapModal({
                           className="inline-block h-2 w-2 rounded-full"
                         />
                         {cr.name}
-                        <button
-                          type="button"
-                          onClick={() => void onDeleteCustomRoad(cr.id)}
-                          className="text-white/55 hover:text-[#fca5a5]"
-                          aria-label={`Hapus ${cr.name}`}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
+                        {canManageRoom && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteCustomRoad(cr.id)}
+                            className="text-white/55 hover:text-[#fca5a5]"
+                            aria-label={`Hapus ${cr.name}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
                       </span>
                     );
                   })}
@@ -2042,34 +2159,47 @@ export function FullMapModal({
                     m
                   </button>
                 )}
-                {hasAnyItem &&
-                  (confirmReset ? (
-                    <span className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={handleConfirmReset}
-                        className="rounded-lg bg-[#ef4444] px-2 py-0.5 text-[10px] font-bold text-white"
-                      >
-                        Ya, kosongkan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmReset(false)}
-                        className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white"
-                      >
-                        Batal
-                      </button>
-                    </span>
-                  ) : (
+                <div className="flex shrink-0 items-center gap-2">
+                  {canManageRoom && onPostLocalAnnouncement && (
                     <button
                       type="button"
-                      onClick={() => setConfirmReset(true)}
-                      className="shrink-0 text-[10px] font-semibold text-[#fca5a5] underline-offset-2 hover:underline"
+                      onClick={() => setShowAnnouncementForm((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#fcd34d] underline-offset-2 hover:underline"
                     >
-                      Kosongkan
+                      <Megaphone className="h-3 w-3" />
+                      {showAnnouncementForm ? 'Tutup Info' : 'Info Warga'}
                     </button>
-                  ))}
+                  )}
+                  {canManageRoom &&
+                    hasAnyItem &&
+                    (confirmReset ? (
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={handleConfirmReset}
+                          className="rounded-lg bg-[#ef4444] px-2 py-0.5 text-[10px] font-bold text-white"
+                        >
+                          Ya, kosongkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReset(false)}
+                          className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white"
+                        >
+                          Batal
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(true)}
+                        className="shrink-0 text-[10px] font-semibold text-[#fca5a5] underline-offset-2 hover:underline"
+                      >
+                        Kosongkan
+                      </button>
+                    ))}
+                </div>
               </div>
             </>
           )}

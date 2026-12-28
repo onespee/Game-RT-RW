@@ -156,14 +156,24 @@ type TerritoryPoint = {
   lon: number;
 };
 
+type RoomLocalAnnouncement = {
+  id: string;
+  text: string;
+  senderName: string;
+  createdAt: number;
+};
+
 type RoomData = {
   displayName?: string;
   createdBy?: string;
+  createdById?: string;
   center: { lat: number; lon: number };
   boundary?: TerritoryPoint[];
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels?: FacilityLevels;
+  founderEarnings?: number;
+  localAnnouncement?: RoomLocalAnnouncement;
   updatedAt: number;
 };
 
@@ -224,6 +234,92 @@ function arePointsInsideBoundaryServer(
 ): boolean {
   if (!boundary || boundary.length < 3) return true;
   return points.every((pt) => isPointInsideBoundaryServer(pt, boundary));
+}
+
+function computeBoundaryAreaM2Server(boundary?: TerritoryPoint[]): number {
+  if (!boundary || boundary.length < 3) return 0;
+  const origin = boundary[0];
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((origin.lat * Math.PI) / 180);
+  const poly = boundary.map((b) => ({
+    x: (b.lon - origin.lon) * lonScale,
+    z: -(b.lat - origin.lat) * latScale,
+  }));
+  let area = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    area += poly[j].x * poly[i].z - poly[i].x * poly[j].z;
+  }
+  return Math.round(Math.abs(area) * 0.5);
+}
+
+const EXPANDED_AREA_UNLOCK_BUILDINGS_SERVER = 5;
+const STARTER_MAX_AREA_M2_SERVER = 50000;
+const EXPANDED_MAX_AREA_M2_SERVER = 160000;
+
+function getMaxAreaForBuildingsServer(buildingCount: number): number {
+  return buildingCount >= EXPANDED_AREA_UNLOCK_BUILDINGS_SERVER
+    ? EXPANDED_MAX_AREA_M2_SERVER
+    : STARTER_MAX_AREA_M2_SERVER;
+}
+
+function sanitizeActorIdServer(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  return /^[a-zA-Z0-9_-]{4,64}$/.test(s) ? s : '';
+}
+
+function extractActorId(req: express.Request): string {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return (
+    sanitizeActorIdServer(req.headers['x-client-id']) ||
+    sanitizeActorIdServer(body.actorId) ||
+    sanitizeActorIdServer(req.query.actorId)
+  );
+}
+
+function canManageRoomServer(
+  data: Pick<RoomData, 'createdById'>,
+  actorId: string,
+  isAdmin: boolean
+): boolean {
+  if (isAdmin) return true;
+  if (!data.createdById) return true;
+  return Boolean(actorId) && actorId === data.createdById;
+}
+
+const BUILDING_REWARD_SERVER: Record<string, number> = {
+  house: 15000,
+  rumah_pemain: 20000,
+  warung: 25000,
+  poskamling: 25000,
+  musala: 40000,
+  balai_rt: 50000,
+  minimarket: 45000,
+  gapura: 30000,
+  billboard: 20000,
+  ruko: 75000,
+  jembatan: 35000,
+  keramba_ikan: 30000,
+  tanaman_sayur: 15000,
+  tanaman_hias: 12000,
+  pju: 18000,
+};
+
+const ROAD_REWARD_SERVER: Record<string, number> = {
+  jalan_raya: 25000,
+  gang_sedang: 15000,
+  gang_kecil: 12000,
+  trotoar: 12000,
+  sungai: 20000,
+};
+
+function getBuildingCommissionServer(kind: string): number {
+  const base = BUILDING_REWARD_SERVER[kind] ?? 15000;
+  return Math.max(500, Math.round((base * 0.1) / 100) * 100);
+}
+
+function getRoadCommissionServer(kind: string): number {
+  const base = ROAD_REWARD_SERVER[kind] ?? 15000;
+  return Math.max(500, Math.round((base * 0.1) / 100) * 100);
 }
 
 type StoredRoomDeleteRequest = {
@@ -978,16 +1074,35 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
         ? { lat: parsed.center.lat, lon: parsed.center.lon }
         : { ...DEFAULT_DINOYO_CENTER };
     const boundary = sanitizeBoundaryServer(parsed.boundary);
+    const localAnn =
+      parsed.localAnnouncement &&
+      typeof parsed.localAnnouncement === 'object' &&
+      typeof parsed.localAnnouncement.text === 'string' &&
+      parsed.localAnnouncement.text.trim()
+        ? {
+            id: String(parsed.localAnnouncement.id ?? `la_${Date.now()}`),
+            text: parsed.localAnnouncement.text.trim().slice(0, 140),
+            senderName: String(parsed.localAnnouncement.senderName ?? 'Pendiri').slice(0, 32),
+            createdAt: Number(parsed.localAnnouncement.createdAt) || Date.now(),
+          }
+        : undefined;
+    const founderEarnings =
+      Number.isFinite(Number(parsed.founderEarnings)) && Number(parsed.founderEarnings) > 0
+        ? Math.floor(Number(parsed.founderEarnings))
+        : 0;
     return {
       code,
       data: {
         displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
         createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
+        createdById: typeof parsed.createdById === 'string' ? parsed.createdById : undefined,
         center,
         ...(boundary ? { boundary } : {}),
         roads: Array.isArray(parsed.roads) ? parsed.roads : [],
         buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
         facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
+        ...(founderEarnings > 0 ? { founderEarnings } : {}),
+        ...(localAnn ? { localAnnouncement: localAnn } : {}),
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
       },
     };
@@ -1009,14 +1124,21 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
     const code = sanitizeRoomCode(rawCode);
     const filePath = safeRoomFile(code);
     const boundary = sanitizeBoundaryServer(data.boundary);
+    const founderEarnings =
+      Number.isFinite(Number(data.founderEarnings)) && Number(data.founderEarnings) > 0
+        ? Math.floor(Number(data.founderEarnings))
+        : 0;
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+      ...(data.createdById ? { createdById: data.createdById } : {}),
       center: data.center,
       ...(boundary ? { boundary } : {}),
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+      ...(founderEarnings > 0 ? { founderEarnings } : {}),
+      ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
       updatedAt: Date.now(),
     };
     writeJsonFile(filePath, sanitized);
@@ -1961,11 +2083,14 @@ async function startServer() {
           displayName:
             data.displayName || (code === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : code),
           ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+          ...(data.createdById ? { createdById: data.createdById } : {}),
           onlineCount,
           roadCount: data.roads.length,
           buildingCount: data.buildings.length,
           center: data.center,
           ...(data.boundary ? { boundary: data.boundary } : {}),
+          ...(data.founderEarnings ? { founderEarnings: data.founderEarnings } : {}),
+          ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
           updatedAt: data.updatedAt,
         };
       });
@@ -1998,6 +2123,10 @@ async function startServer() {
       return;
     }
     const createdBy = String(body.createdBy ?? '').trim().slice(0, 32) || 'Warga';
+    const createdById =
+      sanitizeActorIdServer(req.headers['x-client-id']) ||
+      sanitizeActorIdServer(body.createdById) ||
+      undefined;
     const slug = name
       .toUpperCase()
       .replace(/[^A-Z0-9]+/g, '')
@@ -2007,6 +2136,12 @@ async function startServer() {
     const centerLat = Math.round(lat * 1000000) / 1000000;
     const centerLon = Math.round(lon * 1000000) / 1000000;
     const boundary = sanitizeBoundaryServer(body.boundary);
+    if (boundary && computeBoundaryAreaM2Server(boundary) > STARTER_MAX_AREA_M2_SERVER) {
+      res.status(400).json({
+        error: `Luas awal maksimal ${STARTER_MAX_AREA_M2_SERVER.toLocaleString('id-ID')} m². Perluasan terbuka setelah 5 bangunan berdiri.`,
+      });
+      return;
+    }
     const balaiBuilding: StoredCustomBuilding = {
       id: `cb_balai_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       label: `Balai RT ${name}`.slice(0, 48),
@@ -2022,6 +2157,7 @@ async function startServer() {
     const fresh: RoomData = {
       displayName: name,
       createdBy,
+      ...(createdById ? { createdById } : {}),
       center: {
         lat: centerLat,
         lon: centerLon,
@@ -2039,6 +2175,7 @@ async function startServer() {
         code: roomCode,
         displayName: fresh.displayName,
         createdBy: fresh.createdBy,
+        ...(fresh.createdById ? { createdById: fresh.createdById } : {}),
         onlineCount: 0,
         roadCount: 0,
         buildingCount: fresh.buildings.length,
@@ -2265,7 +2402,7 @@ async function startServer() {
     });
   });
 
-  // Public: Update room center coordinate and broadcast to peers in that RT room
+  // Public: Update room center coordinate (Founder or Admin) and broadcast to peers in that RT room
   app.post('/api/rooms/center', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const lat = Number(body.lat);
@@ -2275,6 +2412,11 @@ async function startServer() {
       return;
     }
     const { code, data } = readRoomData(body.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa memindahkan Titik RT.' });
+      return;
+    }
     const nextCenter = {
       lat: Math.round(lat * 1000000) / 1000000,
       lon: Math.round(lon * 1000000) / 1000000,
@@ -2285,7 +2427,7 @@ async function startServer() {
     res.json({ ok: true, room: code, center: nextCenter });
   });
 
-  // Public: Update or clear room territory boundary polygon and broadcast to peers
+  // Update or clear room territory boundary polygon (Founder or Admin) and broadcast to peers
   app.post('/api/rooms/boundary', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawBoundary = body.boundary;
@@ -2301,6 +2443,24 @@ async function startServer() {
       nextBoundary = cleaned;
     }
     const { code, data } = readRoomData(body.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa merevisi garis batas.' });
+      return;
+    }
+    if (nextBoundary && !isAdmin) {
+      const maxArea = getMaxAreaForBuildingsServer(data.buildings.length);
+      const area = computeBoundaryAreaM2Server(nextBoundary);
+      if (area > maxArea) {
+        res.status(400).json({
+          error:
+            data.buildings.length >= EXPANDED_AREA_UNLOCK_BUILDINGS_SERVER
+              ? `Luas batas maksimal ${maxArea.toLocaleString('id-ID')} m².`
+              : `Luas batas (${area.toLocaleString('id-ID')} m²) melebihi batas awal ${maxArea.toLocaleString('id-ID')} m². Bangun ${EXPANDED_AREA_UNLOCK_BUILDINGS_SERVER - data.buildings.length} bangunan lagi untuk membuka perluasan!`,
+        });
+        return;
+      }
+    }
     writeRoomData(code, { ...data, boundary: nextBoundary, updatedAt: Date.now() });
     broadcastRoom(code, {
       type: 'world:boundary',
@@ -2308,6 +2468,50 @@ async function startServer() {
       boundary: nextBoundary ?? null,
     });
     res.json({ ok: true, room: code, boundary: nextBoundary ?? null });
+  });
+
+  // Local territory announcement (Founder or Admin)
+  app.post('/api/rooms/announcement', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const text = String(body.text ?? '').trim().replace(/\s+/g, ' ').slice(0, 140);
+    if (!text) {
+      res.status(400).json({ error: 'Isi pengumuman lokal terlebih dahulu.' });
+      return;
+    }
+    const { code, data } = readRoomData(body.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa mengirim pengumuman lokal.' });
+      return;
+    }
+    const senderName =
+      String(body.senderName ?? '').trim().slice(0, 32) ||
+      (isAdmin ? 'Pak Wali' : data.createdBy || 'Pendiri');
+    const announcement: RoomLocalAnnouncement = {
+      id: `la_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      text,
+      senderName,
+      createdAt: Date.now(),
+    };
+    writeRoomData(code, { ...data, localAnnouncement: announcement, updatedAt: Date.now() });
+    broadcastRoom(code, { type: 'room:announcement', room: code, announcement });
+    res.status(201).json({ ok: true, room: code, announcement });
+  });
+
+  // Claim accumulated founder commission (10% of other players' builds in this territory)
+  app.post('/api/rooms/commission/claim', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { code, data } = readRoomData(body.room);
+    const actorId = extractActorId(req);
+    if (!data.createdById || actorId !== data.createdById) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah ini yang bisa mengambil komisi.' });
+      return;
+    }
+    const claimed = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+    if (claimed > 0) {
+      writeRoomData(code, { ...data, founderEarnings: 0, updatedAt: Date.now() });
+    }
+    res.json({ ok: true, room: code, claimed });
   });
 
   // Public: List all custom-drawn roads/alleys for an RT room
@@ -2371,12 +2575,33 @@ async function startServer() {
       return;
     }
     const nextRoads = [road, ...data.roads].slice(0, 200);
-    writeRoomData(code, { ...data, roads: nextRoads, updatedAt: Date.now() });
+    const actorId = extractActorId(req);
+    let nextEarnings = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+    let commissionAmount = 0;
+    if (data.createdById && actorId && actorId !== data.createdById) {
+      commissionAmount = getRoadCommissionServer(road.kind ?? '');
+      nextEarnings += commissionAmount;
+    }
+    writeRoomData(code, {
+      ...data,
+      roads: nextRoads,
+      ...(nextEarnings > 0 ? { founderEarnings: nextEarnings } : {}),
+      updatedAt: Date.now(),
+    });
     broadcastRoom(code, { type: 'road:created', room: code, road });
+    if (commissionAmount > 0) {
+      broadcastRoom(code, {
+        type: 'room:commission',
+        room: code,
+        amount: commissionAmount,
+        pending: nextEarnings,
+        itemLabel: road.name,
+      });
+    }
     res.status(201).json({ ok: true, room: code, road, roads: nextRoads });
   });
 
-  // Public: Delete a custom-drawn road/alley in a room
+  // Delete a custom-drawn road/alley in a room (Founder or Admin)
   app.delete('/api/osm/custom-roads/:id', (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
@@ -2384,6 +2609,11 @@ async function startServer() {
       return;
     }
     const { code, data } = readRoomData(req.query.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus jalur.' });
+      return;
+    }
     const nextRoads = data.roads.filter((r) => r.id !== id);
     if (nextRoads.length === data.roads.length) {
       res.status(404).json({ error: 'Gang/jalan tidak ditemukan.' });
@@ -2449,8 +2679,29 @@ async function startServer() {
       return;
     }
     const nextBuildings = [building, ...data.buildings].slice(0, 300);
-    writeRoomData(code, { ...data, buildings: nextBuildings, updatedAt: Date.now() });
+    const actorId = extractActorId(req);
+    let nextEarnings = Math.max(0, Math.floor(Number(data.founderEarnings) || 0));
+    let commissionAmount = 0;
+    if (data.createdById && actorId && actorId !== data.createdById) {
+      commissionAmount = getBuildingCommissionServer(building.kind);
+      nextEarnings += commissionAmount;
+    }
+    writeRoomData(code, {
+      ...data,
+      buildings: nextBuildings,
+      ...(nextEarnings > 0 ? { founderEarnings: nextEarnings } : {}),
+      updatedAt: Date.now(),
+    });
     broadcastRoom(code, { type: 'building:created', room: code, building });
+    if (commissionAmount > 0) {
+      broadcastRoom(code, {
+        type: 'room:commission',
+        room: code,
+        amount: commissionAmount,
+        pending: nextEarnings,
+        itemLabel: building.label || building.kind,
+      });
+    }
     res.status(201).json({ ok: true, room: code, building, buildings: nextBuildings });
   });
 
@@ -2519,7 +2770,7 @@ async function startServer() {
     res.json({ ok: true, room: code, building: updated, buildings: current });
   });
 
-  // Public: Delete a custom building in a room
+  // Delete a custom building in a room (Founder or Admin)
   app.delete('/api/osm/custom-buildings/:id', (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
@@ -2527,6 +2778,11 @@ async function startServer() {
       return;
     }
     const { code, data } = readRoomData(req.query.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus bangunan langsung.' });
+      return;
+    }
     const nextBuildings = data.buildings.filter((b) => b.id !== id);
     if (nextBuildings.length === data.buildings.length) {
       res.status(404).json({ error: 'Bangunan tidak ditemukan.' });
@@ -2537,10 +2793,15 @@ async function startServer() {
     res.json({ ok: true, room: code, buildings: nextBuildings });
   });
 
-  // Public: Reset custom world back to clean empty land for a room
+  // Reset custom world back to clean empty land for a room (Founder or Admin)
   app.post('/api/osm/reset-world', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const { code, data } = readRoomData(body.room ?? req.query.room);
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
+      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa mengosongkan wilayah.' });
+      return;
+    }
     writeRoomData(code, { ...data, roads: [], buildings: [], updatedAt: Date.now() });
     broadcastRoom(code, { type: 'world:reset', room: code });
     res.json({ ok: true, room: code, roads: [], buildings: [] });
@@ -3019,6 +3280,10 @@ async function startServer() {
               chat: roomState.chat,
               center: data.center,
               boundary: data.boundary ?? null,
+              createdBy: data.createdBy ?? null,
+              createdById: data.createdById ?? null,
+              founderEarnings: data.founderEarnings ?? 0,
+              localAnnouncement: data.localAnnouncement ?? null,
               roads: data.roads,
               buildings: data.buildings,
               facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
