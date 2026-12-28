@@ -486,7 +486,7 @@ export class KampungEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -520,7 +520,7 @@ export class KampungEngine {
     // Procedural HDRI-like Sky Dome + atmospheric particles
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
-    this.atmosphereParticles = createAtmosphereParticles(140);
+    this.atmosphereParticles = createAtmosphereParticles(90);
     this.scene.add(this.atmosphereParticles.points);
 
     this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
@@ -533,9 +533,9 @@ export class KampungEngine {
     this.sunLight.position.set(22, 32, 18);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.width = 2048;
-      this.sunLight.shadow.mapSize.height = 2048;
-      this.sunLight.shadow.radius = 3.2;
+      this.sunLight.shadow.mapSize.width = 1024;
+      this.sunLight.shadow.mapSize.height = 1024;
+      this.sunLight.shadow.radius = 2.6;
       const d = 38;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
@@ -554,12 +554,12 @@ export class KampungEngine {
       const cw = container.clientWidth || 390;
       const ch = container.clientHeight || 720;
       const composer = new EffectComposer(this.renderer);
-      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       composer.setSize(cw, ch);
       composer.addPass(new RenderPass(this.scene, this.camera));
 
       const bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(128, Math.floor(cw * 0.5)), Math.max(128, Math.floor(ch * 0.5))),
+        new THREE.Vector2(Math.max(96, Math.floor(cw * 0.35)), Math.max(96, Math.floor(ch * 0.35))),
         0.16,
         0.42,
         0.88
@@ -686,8 +686,8 @@ export class KampungEngine {
     }
     if (this.bloomPass) {
       this.bloomPass.resolution.set(
-        Math.max(128, Math.floor(w * 0.5)),
-        Math.max(128, Math.floor(h * 0.5))
+        Math.max(96, Math.floor(w * 0.35)),
+        Math.max(96, Math.floor(h * 0.35))
       );
     }
   };

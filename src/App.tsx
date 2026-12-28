@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -167,7 +167,7 @@ import {
   createInitialGroupWa,
   createNightRondaWa,
 } from './game/dialogues';
-import { KampungEngine, ThreatEventPayload, TrafficEventPayload } from './game/KampungEngine';
+import type { KampungEngine, ThreatEventPayload, TrafficEventPayload } from './game/KampungEngine';
 import { audio } from './game/audio';
 import {
   MultiplayerClient,
@@ -179,24 +179,64 @@ import {
 } from './game/multiplayer';
 import { RadarMiniMap } from './components/RadarMiniMap';
 import { TouchControls } from './components/TouchControls';
-import { PhoneDrawer } from './components/PhoneDrawer';
-import { DialoguePanel } from './components/DialoguePanel';
-import { MiniGameBar } from './components/MiniGameBar';
 import { TitleScreen } from './components/TitleScreen';
-import { DaySummaryModal } from './components/DaySummaryModal';
-import { FullMapModal } from './components/FullMapModal';
-import { AdminBuildingModal } from './components/AdminBuildingModal';
-import { AdminReviewModal } from './components/AdminReviewModal';
-import { CreateLocationModal } from './components/CreateLocationModal';
-import { DeleteLocationRequestModal } from './components/DeleteLocationRequestModal';
-import { MayorAnnouncementModal } from './components/MayorAnnouncementModal';
-import { DemolishRequestModal } from './components/DemolishRequestModal';
-import { BalaiRtModal } from './components/BalaiRtModal';
-import { MediaPlayerWidget } from './components/MediaPlayerWidget';
-import { AdminAdsModal, AdInfoPopup } from './components/AdminAdsModal';
 import { fetchAdSlots } from './game/ads';
-import { KarambolGame } from './components/KarambolGame';
-import { CaturGame } from './components/CaturGame';
+
+const PhoneDrawer = lazy(() =>
+  import('./components/PhoneDrawer').then((m) => ({ default: m.PhoneDrawer }))
+);
+const DialoguePanel = lazy(() =>
+  import('./components/DialoguePanel').then((m) => ({ default: m.DialoguePanel }))
+);
+const MiniGameBar = lazy(() =>
+  import('./components/MiniGameBar').then((m) => ({ default: m.MiniGameBar }))
+);
+const DaySummaryModal = lazy(() =>
+  import('./components/DaySummaryModal').then((m) => ({ default: m.DaySummaryModal }))
+);
+const FullMapModal = lazy(() =>
+  import('./components/FullMapModal').then((m) => ({ default: m.FullMapModal }))
+);
+const AdminBuildingModal = lazy(() =>
+  import('./components/AdminBuildingModal').then((m) => ({ default: m.AdminBuildingModal }))
+);
+const AdminReviewModal = lazy(() =>
+  import('./components/AdminReviewModal').then((m) => ({ default: m.AdminReviewModal }))
+);
+const CreateLocationModal = lazy(() =>
+  import('./components/CreateLocationModal').then((m) => ({ default: m.CreateLocationModal }))
+);
+const DeleteLocationRequestModal = lazy(() =>
+  import('./components/DeleteLocationRequestModal').then((m) => ({
+    default: m.DeleteLocationRequestModal,
+  }))
+);
+const MayorAnnouncementModal = lazy(() =>
+  import('./components/MayorAnnouncementModal').then((m) => ({
+    default: m.MayorAnnouncementModal,
+  }))
+);
+const DemolishRequestModal = lazy(() =>
+  import('./components/DemolishRequestModal').then((m) => ({ default: m.DemolishRequestModal }))
+);
+const BalaiRtModal = lazy(() =>
+  import('./components/BalaiRtModal').then((m) => ({ default: m.BalaiRtModal }))
+);
+const MediaPlayerWidget = lazy(() =>
+  import('./components/MediaPlayerWidget').then((m) => ({ default: m.MediaPlayerWidget }))
+);
+const AdminAdsModal = lazy(() =>
+  import('./components/AdminAdsModal').then((m) => ({ default: m.AdminAdsModal }))
+);
+const AdInfoPopup = lazy(() =>
+  import('./components/AdminAdsModal').then((m) => ({ default: m.AdInfoPopup }))
+);
+const KarambolGame = lazy(() =>
+  import('./components/KarambolGame').then((m) => ({ default: m.KarambolGame }))
+);
+const CaturGame = lazy(() =>
+  import('./components/CaturGame').then((m) => ({ default: m.CaturGame }))
+);
 
 const SAVE_KEY = 'warga_dinoyo_save_v1';
 const CENTER_STORAGE_KEY = 'warga_dinoyo_center_v2';
@@ -283,6 +323,10 @@ function initialFlags(): CitizenFlags {
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<KampungEngine | null>(null);
+  const [engineWanted, setEngineWanted] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
+  const [mediaMounted, setMediaMounted] = useState(false);
+  const facilityLevelsRef = useRef<FacilityLevels>({ ...DEFAULT_FACILITY_LEVELS });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchDistRef = useRef<number | null>(null);
   const tapStartRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
@@ -608,53 +652,35 @@ export default function App() {
     return Math.max(0, Math.round(Math.hypot(beaconTarget.x - telemetry.x, beaconTarget.z - telemetry.z)));
   }, [beaconTarget, telemetry.x, telemetry.z]);
 
-  // Mount Three.js engine once
+  // Keep latest facilityLevels ref synced for async engine mount
   useEffect(() => {
-    if (!mountRef.current) return;
-    const engine = new KampungEngine(
-      mountRef.current,
-      mapData,
-      {
-        screen,
-        role,
-        minutes,
-        kasRT01,
-        gotCleaned,
-        rondaVisited,
-        jemuranDone,
-        paketTaken,
-        bolaDone: false,
-        lampuDone,
-        hasKeyItem: flags.hasKeyItem,
-        phoneOpen,
-        phoneAlertPulse,
-        dialogueNpcId: dialogue?.npcId ?? null,
-        beaconTarget,
-        needRolePickup: !flags.roleTaskDone,
-        weatherCondition: weather.condition,
-        damagedFacilities,
-        stolenProps,
-        isRawan: threatNeglectStreak >= 2,
-        adSlots,
-        headlampMode,
-      },
-      {
-        onPromptChange: setActivePrompt,
-        onTelemetry: setTelemetry,
-        onContextLost: setContextLost,
-        onThreatEvent: (ev) => onThreatEventRef.current(ev),
-        onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
-      }
-    );
-    engineRef.current = engine;
+    facilityLevelsRef.current = facilityLevels;
+  }, [facilityLevels]);
+
+  // Latch media player mounted once user opens it so background playback continues
+  useEffect(() => {
+    if (mediaOpen) setMediaMounted(true);
+  }, [mediaOpen]);
+
+  // Ensure engine loads if entering gameplay directly
+  useEffect(() => {
+    if (screen !== 'title' && !engineWanted) {
+      setEngineWanted(true);
+    }
+  }, [screen, engineWanted]);
+
+  // Fetch initial metadata, auth config, rooms & announcements once user clicks Mulai
+  useEffect(() => {
+    if (!engineWanted) return;
+    let active = true;
 
     // Fetch Google auth config independently so slow/failed OSM map calls never hide the login button
     fetchAuthConfig()
       .then((loadedAuthConfig) => {
-        setAuthConfig(loadedAuthConfig);
+        if (active) setAuthConfig(loadedAuthConfig);
       })
       .finally(() => {
-        setAuthConfigLoading(false);
+        if (active) setAuthConfigLoading(false);
       });
 
     // Load room list, delete requests, admin status & proposals WITHOUT forcing a default room
@@ -676,6 +702,7 @@ export default function App() {
         loadedRoomDeletes,
         loadedAnnouncements,
       ]) => {
+        if (!active) return;
         rawMapDataRef.current = realRoadsBase;
         setRawMapData(realRoadsBase);
         setOverrides(loadedOverrides);
@@ -697,12 +724,34 @@ export default function App() {
           }
         }
         overridesRef.current = loadedOverrides;
-        customRoadsRef.current = [];
-        customBuildingsRef.current = [];
-        engine.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
-        engine.updateMap(realRoadsBase, loadedOverrides);
+        if (engineRef.current) {
+          const mergedOv = {
+            ...loadedOverrides,
+            ...deriveOverridesFromCustomBuildings(customBuildingsRef.current),
+          };
+          const merged = mergeCustomBuildingsIntoMap(
+            mergeCustomRoadsIntoMap(realRoadsBase, customRoadsRef.current),
+            customBuildingsRef.current
+          );
+          engineRef.current.updateFacilityLevels(facilityLevelsRef.current);
+          engineRef.current.updateMap(
+            { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+            mergedOv
+          );
+        }
       }
     );
+
+    return () => {
+      active = false;
+    };
+  }, [engineWanted]);
+
+  // Dynamically load & mount Three.js engine + multiplayer only after user clicks Mulai
+  useEffect(() => {
+    if (!engineWanted || !mountRef.current) return;
+    let disposed = false;
+    let createdEngine: KampungEngine | null = null;
 
     const applyWorld = (
       nextBase: MapDataset,
@@ -710,6 +759,8 @@ export default function App() {
       nextBuildings: CustomBuilding[],
       nextOverrides: Record<string, BuildingOverride>
     ) => {
+      const eng = engineRef.current;
+      if (!eng) return;
       const mergedOv = {
         ...nextOverrides,
         ...deriveOverridesFromCustomBuildings(nextBuildings),
@@ -718,7 +769,7 @@ export default function App() {
         mergeCustomRoadsIntoMap(nextBase, nextRoads),
         nextBuildings
       );
-      engine.updateMap(
+      eng.updateMap(
         { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
         mergedOv
       );
@@ -746,9 +797,10 @@ export default function App() {
             saveLocalCustomRoads(ev.roads, ev.room);
             saveLocalCustomBuildings(ev.buildings, ev.room);
             if (ev.facilityLevels) {
+              facilityLevelsRef.current = ev.facilityLevels;
               setFacilityLevels(ev.facilityLevels);
               saveLocalFacilityLevels(ev.facilityLevels, ev.room);
-              engine.updateFacilityLevels(ev.facilityLevels);
+              engineRef.current?.updateFacilityLevels(ev.facilityLevels);
             }
             applyWorld(nextBase, ev.roads, ev.buildings, overridesRef.current);
             if (!sameCenter || nextBase.roads.length === 0) {
@@ -937,9 +989,10 @@ export default function App() {
             break;
           }
           case 'facilities:updated': {
+            facilityLevelsRef.current = ev.facilityLevels;
             setFacilityLevels(ev.facilityLevels);
             saveLocalFacilityLevels(ev.facilityLevels, ev.room);
-            engine.updateFacilityLevels(ev.facilityLevels);
+            engineRef.current?.updateFacilityLevels(ev.facilityLevels);
             break;
           }
           case 'chat:new': {
@@ -1007,19 +1060,73 @@ export default function App() {
     );
     mpRef.current = mp;
 
+    void import('./game/KampungEngine').then(({ KampungEngine: EngineCtor }) => {
+      if (disposed || !mountRef.current) return;
+      const engine = new EngineCtor(
+        mountRef.current,
+        mapData,
+        {
+          screen,
+          role,
+          appearance,
+          minutes,
+          kasRT01,
+          gotCleaned,
+          rondaVisited,
+          jemuranDone,
+          paketTaken,
+          bolaDone: false,
+          lampuDone,
+          hasKeyItem: flags.hasKeyItem,
+          phoneOpen,
+          phoneAlertPulse,
+          dialogueNpcId: dialogue?.npcId ?? null,
+          beaconTarget,
+          needRolePickup: !flags.roleTaskDone,
+          weatherCondition: weather.condition,
+          damagedFacilities,
+          stolenProps,
+          isRawan: threatNeglectStreak >= 2,
+          adSlots,
+          headlampMode,
+        },
+        {
+          onPromptChange: setActivePrompt,
+          onTelemetry: setTelemetry,
+          onContextLost: setContextLost,
+          onThreatEvent: (ev) => onThreatEventRef.current(ev),
+          onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
+        }
+      );
+      createdEngine = engine;
+      engineRef.current = engine;
+      engine.updateFacilityLevels(facilityLevelsRef.current);
+      applyWorld(
+        rawMapDataRef.current,
+        customRoadsRef.current,
+        customBuildingsRef.current,
+        overridesRef.current
+      );
+      setEngineReady(true);
+    });
+
     return () => {
+      disposed = true;
       mp.dispose();
       mpRef.current = null;
-      engine.dispose();
+      if (createdEngine) {
+        createdEngine.dispose();
+      }
       engineRef.current = null;
+      setEngineReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [engineWanted]);
 
   // Push live remote player positions into Three.js engine
   useEffect(() => {
     engineRef.current?.syncRemotePlayers(peers);
-  }, [peers]);
+  }, [peers, engineReady]);
 
   // Broadcast local player movement (throttled inside MultiplayerClient)
   useEffect(() => {
@@ -1077,6 +1184,7 @@ export default function App() {
       headlampMode,
     });
   }, [
+    engineReady,
     screen,
     role,
     appearance,
@@ -1110,8 +1218,9 @@ export default function App() {
     headlampMode,
   ]);
 
-  // Fetch active multi-slot ads & videotrons whenever room changes
+  // Fetch active multi-slot ads & videotrons whenever room changes (deferred until setup menu opens)
   useEffect(() => {
+    if (!engineWanted) return;
     let active = true;
     void fetchAdSlots(roomCode || undefined).then((list) => {
       if (active) setAdSlots(list);
@@ -1119,7 +1228,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [roomCode]);
+  }, [engineWanted, roomCode]);
 
   const finishDay = useCallback(() => {
     const profile = ROLES_BY_ID[role];
@@ -1233,8 +1342,9 @@ export default function App() {
     : 0;
   const hasSecurityAlert = isRawan || warungClosed || stolenProps.length > 0;
 
-  // Real Dinoyo (Kota Malang, WIB / Asia/Jakarta) clock, live prayer schedule & weather sync
+  // Real Dinoyo (Kota Malang, WIB / Asia/Jakarta) clock, live prayer schedule & weather sync (deferred until setup menu opens)
   useEffect(() => {
+    if (!engineWanted) return;
     let active = true;
     const loadEnv = async () => {
       const [sched, wInfo] = await Promise.all([
@@ -1254,7 +1364,7 @@ export default function App() {
       active = false;
       window.clearInterval(weatherId);
     };
-  }, []);
+  }, [engineWanted]);
 
   // Sync audio rain ambience to real Dinoyo weather & mute state
   useEffect(() => {
@@ -3755,6 +3865,9 @@ export default function App() {
             onRetryAuthConfig={handleRetryAuthConfig}
             onGoogleCredential={handleGoogleCredential}
             onLogoutGoogle={handleLogoutGoogle}
+            onMenuOpenChange={(open) => {
+              if (open) setEngineWanted(true);
+            }}
           />
         )}
 
@@ -3938,13 +4051,17 @@ export default function App() {
               </div>
             </header>
 
-            <MediaPlayerWidget
-              open={mediaOpen}
-              onClose={() => setMediaOpen(false)}
-              gameMuted={muted}
-              onToggleGameMute={toggleMute}
-              onPlayingChange={setMediaPlayingLabel}
-            />
+            {mediaMounted && (
+              <Suspense fallback={null}>
+                <MediaPlayerWidget
+                  open={mediaOpen}
+                  onClose={() => setMediaOpen(false)}
+                  gameMuted={muted}
+                  onToggleGameMute={toggleMute}
+                  onPlayingChange={setMediaPlayingLabel}
+                />
+              </Suspense>
+            )}
 
             {/* Live Adzan Banner */}
             {adzanBanner && (
@@ -4271,7 +4388,8 @@ export default function App() {
             )}
 
             {balaiOpen && (
-              <BalaiRtModal
+              <Suspense fallback={null}>
+                <BalaiRtModal
                 balaiLabel={mapData.anchors.balai_rt?.label || 'Balai RT'}
                 peers={peers}
                 chatMessages={chatMessages}
@@ -4317,10 +4435,12 @@ export default function App() {
                 }}
                 onClose={() => setBalaiOpen(false)}
               />
+              </Suspense>
             )}
 
             {activeBoardGame && (
               <div className="absolute inset-0 z-45 flex items-center justify-center bg-black/85 p-2">
+                <Suspense fallback={null}>
                 {activeBoardGame.game === 'karambol' ? (
                   <KarambolGame
                     mode={activeBoardGame.mode}
@@ -4396,11 +4516,13 @@ export default function App() {
                     }}
                   />
                 )}
+                </Suspense>
               </div>
             )}
 
             {fullMapOpen && (
-              <FullMapModal
+              <Suspense fallback={null}>
+                <FullMapModal
                 map={mapData}
                 overrides={effectiveOverrides}
                 customRoads={customRoads}
@@ -4447,10 +4569,12 @@ export default function App() {
                   setMapInitialEditId(null);
                 }}
               />
+              </Suspense>
             )}
 
             {editingBuilding && (
-              <AdminBuildingModal
+              <Suspense fallback={null}>
+                <AdminBuildingModal
                 building={editingBuilding}
                 existing={overrides[editingBuilding.id]}
                 submitting={submittingProposal}
@@ -4484,10 +4608,12 @@ export default function App() {
                 }}
                 onClose={() => setEditingBuilding(null)}
               />
+              </Suspense>
             )}
 
             {demolishTarget && (
-              <DemolishRequestModal
+              <Suspense fallback={null}>
+                <DemolishRequestModal
                 buildingId={demolishTarget.id}
                 buildingLabel={demolishTarget.label}
                 buildingKind={demolishTarget.kind}
@@ -4506,6 +4632,7 @@ export default function App() {
                 }}
                 onClose={() => setDemolishTarget(null)}
               />
+              </Suspense>
             )}
 
             {showSecurityInfo && (
@@ -4594,157 +4721,179 @@ export default function App() {
             )}
 
             {miniGame && (
-              <MiniGameBar
-                miniGame={miniGame}
-                onTap={handleMiniGameTap}
-                onCancel={() => setMiniGame(null)}
-              />
+              <Suspense fallback={null}>
+                <MiniGameBar
+                  miniGame={miniGame}
+                  onTap={handleMiniGameTap}
+                  onCancel={() => setMiniGame(null)}
+                />
+              </Suspense>
             )}
 
             {dialogue && (
-              <DialoguePanel
-                session={dialogue}
-                dompet={dompet}
-                onSelect={handleSelectDialogueChoice}
-                onClose={() => setDialogue(null)}
-              />
+              <Suspense fallback={null}>
+                <DialoguePanel
+                  session={dialogue}
+                  dompet={dompet}
+                  onSelect={handleSelectDialogueChoice}
+                  onClose={() => setDialogue(null)}
+                />
+              </Suspense>
             )}
 
             {phoneOpen && (
-              <PhoneDrawer
-                messages={messages}
-                missions={missions}
-                chatMessages={chatMessages}
-                roomCode={roomCode}
-                roomDisplayName={activeRoomDisplayName}
-                onlineCount={peers.length + 1}
-                mpConnected={mpConnected}
-                selfClientId={clientIdRef.current}
-                guyub={guyub}
-                ghibah={ghibah}
-                dompet={dompet}
-                kasRT01={kasRT01}
-                roleLabel={
-                  playerName.trim()
-                    ? `${playerName.trim()} · ${roleProfile.label}`
-                    : roleProfile.label
-                }
-                buildOrders={getBuildOrders(worldFacilities)}
-                monthNumber={getMonthFromDay(day)}
-                dayInMonth={getDayInMonth(day)}
-                monthlyDuesAmount={calculateMonthlyRtDues(dompet)}
-                duesPaidThisMonth={duesPaidMonth >= getMonthFromDay(day)}
-                facilityLevels={facilityLevels}
-                onDonateToKasRt={handleDonateToKasRt}
-                onUpgradeFacility={handleUpgradeFacility}
-                onPayMonthlyDues={handlePayMonthlyDues}
-                onStartBuildTarget={handleOpenBuildTargetFromPhone}
-                onReply={handleReplyWa}
-                onSendChat={handleSendChat}
-                onClose={() => setPhoneOpen(false)}
-              />
+              <Suspense fallback={null}>
+                <PhoneDrawer
+                  messages={messages}
+                  missions={missions}
+                  chatMessages={chatMessages}
+                  roomCode={roomCode}
+                  roomDisplayName={activeRoomDisplayName}
+                  onlineCount={peers.length + 1}
+                  mpConnected={mpConnected}
+                  selfClientId={clientIdRef.current}
+                  guyub={guyub}
+                  ghibah={ghibah}
+                  dompet={dompet}
+                  kasRT01={kasRT01}
+                  roleLabel={
+                    playerName.trim()
+                      ? `${playerName.trim()} · ${roleProfile.label}`
+                      : roleProfile.label
+                  }
+                  buildOrders={getBuildOrders(worldFacilities)}
+                  monthNumber={getMonthFromDay(day)}
+                  dayInMonth={getDayInMonth(day)}
+                  monthlyDuesAmount={calculateMonthlyRtDues(dompet)}
+                  duesPaidThisMonth={duesPaidMonth >= getMonthFromDay(day)}
+                  facilityLevels={facilityLevels}
+                  onDonateToKasRt={handleDonateToKasRt}
+                  onUpgradeFacility={handleUpgradeFacility}
+                  onPayMonthlyDues={handlePayMonthlyDues}
+                  onStartBuildTarget={handleOpenBuildTargetFromPhone}
+                  onReply={handleReplyWa}
+                  onSendChat={handleSendChat}
+                  onClose={() => setPhoneOpen(false)}
+                />
+              </Suspense>
             )}
           </>
         )}
 
         {/* Day Summary Modal */}
         {screen === 'summary' && summaryData && (
-          <DaySummaryModal
-            summary={summaryData}
-            onNextDay={() =>
-              startDay(role, day + 1, {
-                role,
-                playerName: playerName.trim(),
-                day: day + 1,
-                guyub,
-                ghibah,
-                dompet,
-                kasRT01,
-                totalMissionsDone: totalStatsRef.current.missions,
-                totalJulidSurvived: totalStatsRef.current.julid,
-              })
-            }
-            onChangeRole={() => setScreen('title')}
-          />
+          <Suspense fallback={null}>
+            <DaySummaryModal
+              summary={summaryData}
+              onNextDay={() =>
+                startDay(role, day + 1, {
+                  role,
+                  playerName: playerName.trim(),
+                  day: day + 1,
+                  guyub,
+                  ghibah,
+                  dompet,
+                  kasRT01,
+                  totalMissionsDone: totalStatsRef.current.missions,
+                  totalJulidSurvived: totalStatsRef.current.julid,
+                })
+              }
+              onChangeRole={() => setScreen('title')}
+            />
+          </Suspense>
         )}
 
         {/* Global Location & Admin Modals (accessible from both TitleScreen and Gameplay) */}
         {createLocationOpen && (
-          <CreateLocationModal
-            defaultCreatorName={playerName.trim() || authUser?.name || ''}
-            onCreate={handleCreateLocation}
-            onClose={() => setCreateLocationOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <CreateLocationModal
+              defaultCreatorName={playerName.trim() || authUser?.name || ''}
+              onCreate={handleCreateLocation}
+              onClose={() => setCreateLocationOpen(false)}
+            />
+          </Suspense>
         )}
 
         {deleteTargetRoom && (
-          <DeleteLocationRequestModal
-            room={deleteTargetRoom}
-            isAdmin={adminStatus.authenticated}
-            defaultSubmittedBy={playerName.trim() || authUser?.name || ''}
-            onRequestDelete={handleSubmitRoomDeleteRequest}
-            onDirectDelete={handleDirectDeleteRoom}
-            onClose={() => setDeleteTargetRoom(null)}
-          />
+          <Suspense fallback={null}>
+            <DeleteLocationRequestModal
+              room={deleteTargetRoom}
+              isAdmin={adminStatus.authenticated}
+              defaultSubmittedBy={playerName.trim() || authUser?.name || ''}
+              onRequestDelete={handleSubmitRoomDeleteRequest}
+              onDirectDelete={handleDirectDeleteRoom}
+              onClose={() => setDeleteTargetRoom(null)}
+            />
+          </Suspense>
         )}
 
         {reviewOpen && (
-          <AdminReviewModal
-            map={mapData}
-            proposals={proposals}
-            rooms={rooms}
-            roomDeleteRequests={roomDeleteRequests}
-            announcements={announcements}
-            adminStatus={adminStatus}
-            loadingOsm={loadingOsm}
-            onClaimAdmin={handleClaimAdmin}
-            onLoginAdmin={handleLoginAdmin}
-            onLogoutAdmin={handleLogoutAdmin}
-            onReviewProposal={handleReviewProposal}
-            onReviewRoomDeleteRequest={handleReviewRoomDeleteRequest}
-            onDirectDeleteRoom={handleDirectDeleteRoom}
-            onCreateAnnouncement={handleCreateAnnouncement}
-            onDeleteAnnouncement={handleDeleteAnnouncement}
-            onRefreshOsm={handleRefreshOsm}
-            onClose={() => setReviewOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <AdminReviewModal
+              map={mapData}
+              proposals={proposals}
+              rooms={rooms}
+              roomDeleteRequests={roomDeleteRequests}
+              announcements={announcements}
+              adminStatus={adminStatus}
+              loadingOsm={loadingOsm}
+              onClaimAdmin={handleClaimAdmin}
+              onLoginAdmin={handleLoginAdmin}
+              onLogoutAdmin={handleLogoutAdmin}
+              onReviewProposal={handleReviewProposal}
+              onReviewRoomDeleteRequest={handleReviewRoomDeleteRequest}
+              onDirectDeleteRoom={handleDirectDeleteRoom}
+              onCreateAnnouncement={handleCreateAnnouncement}
+              onDeleteAnnouncement={handleDeleteAnnouncement}
+              onRefreshOsm={handleRefreshOsm}
+              onClose={() => setReviewOpen(false)}
+            />
+          </Suspense>
         )}
 
         {announcementModalOpen && announcements.length > 0 && (
-          <MayorAnnouncementModal
-            announcements={announcements}
-            highlightId={highlightAnnouncementId}
-            isMayor={adminStatus.authenticated}
-            onDelete={handleDeleteAnnouncement}
-            onDismiss={handleDismissAnnouncement}
-          />
+          <Suspense fallback={null}>
+            <MayorAnnouncementModal
+              announcements={announcements}
+              highlightId={highlightAnnouncementId}
+              isMayor={adminStatus.authenticated}
+              onDelete={handleDeleteAnnouncement}
+              onDismiss={handleDismissAnnouncement}
+            />
+          </Suspense>
         )}
 
         {adsModalOpen && adminStatus.authenticated && adminToken && (
-          <AdminAdsModal
-            open={adsModalOpen}
-            onClose={() => {
-              setAdsModalOpen(false);
-              setEditingAdSlot(null);
-            }}
-            adminToken={adminToken}
-            roomCode={roomCode}
-            ads={adSlots}
-            onAdsChange={setAdSlots}
-            onGetPlayerPose={() => engineRef.current?.getPlayerPose() ?? null}
-            initialEditSlot={editingAdSlot}
-          />
+          <Suspense fallback={null}>
+            <AdminAdsModal
+              open={adsModalOpen}
+              onClose={() => {
+                setAdsModalOpen(false);
+                setEditingAdSlot(null);
+              }}
+              adminToken={adminToken}
+              roomCode={roomCode}
+              ads={adSlots}
+              onAdsChange={setAdSlots}
+              onGetPlayerPose={() => engineRef.current?.getPlayerPose() ?? null}
+              initialEditSlot={editingAdSlot}
+            />
+          </Suspense>
         )}
 
-        <AdInfoPopup
-          slot={activeAdInfo}
-          onClose={() => setActiveAdInfo(null)}
-          isAdmin={Boolean(adminStatus.authenticated && adminToken)}
-          onEdit={(slot) => {
-            setEditingAdSlot(slot);
-            setAdsModalOpen(true);
-          }}
-        />
+        {activeAdInfo && (
+          <Suspense fallback={null}>
+            <AdInfoPopup
+              slot={activeAdInfo}
+              onClose={() => setActiveAdInfo(null)}
+              isAdmin={Boolean(adminStatus.authenticated && adminToken)}
+              onEdit={(slot) => {
+                setEditingAdSlot(slot);
+                setAdsModalOpen(true);
+              }}
+            />
+          </Suspense>
+        )}
       </div>
       </div>
     </div>

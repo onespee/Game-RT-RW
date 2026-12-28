@@ -88,6 +88,7 @@ interface TitleScreenProps {
   onRetryAuthConfig?: () => void;
   onGoogleCredential: (credential: string) => void;
   onLogoutGoogle: () => void;
+  onMenuOpenChange?: (open: boolean) => void;
 }
 
 type CustomizeTab = 'dasar' | 'baju' | 'celana' | 'rambut' | 'hijab' | 'aksesoris';
@@ -163,6 +164,7 @@ export function TitleScreen({
   onRetryAuthConfig,
   onGoogleCredential,
   onLogoutGoogle,
+  onMenuOpenChange,
 }: TitleScreenProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -342,6 +344,8 @@ export function TitleScreen({
             src={tuguMalangHero}
             alt="Suasana Alun-Alun Tugu Kota Malang saat senja"
             referrerPolicy="no-referrer"
+            decoding="async"
+            fetchPriority="high"
             onError={() => setHeroImgFailed(true)}
             className="animate-tugu-zoom absolute inset-0 h-full w-full object-cover object-center"
           />
@@ -372,7 +376,10 @@ export function TitleScreen({
         <footer className="relative z-10 flex flex-col items-center gap-3.5 px-6 pb-safe pb-20 text-center">
           <button
             type="button"
-            onClick={() => setMenuOpen(true)}
+            onClick={() => {
+              setMenuOpen(true);
+              onMenuOpenChange?.(true);
+            }}
             className="inline-flex h-13 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl bg-[#f2b705] px-9 text-base font-bold text-[#12161c] shadow-[0_10px_30px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:bg-[#fbbf24] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fde68a] cursor-pointer whitespace-nowrap"
           >
             <Play className="h-5 w-5 fill-current" aria-hidden="true" />
@@ -396,6 +403,7 @@ export function TitleScreen({
             src={tuguMalangHero}
             alt=""
             referrerPolicy="no-referrer"
+            decoding="async"
             onError={() => setHeroImgFailed(true)}
             className="h-full w-full scale-105 object-cover object-center opacity-55"
           />
@@ -411,6 +419,7 @@ export function TitleScreen({
             onClick={() => {
               setPanelMode('main');
               setMenuOpen(false);
+              onMenuOpenChange?.(false);
             }}
             aria-label="Kembali ke tampilan awal"
             title="Kembali"
