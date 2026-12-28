@@ -176,6 +176,18 @@ export function TitleScreen({
             </button>
           )}
         </div>
+        <p className="mt-2.5 text-center text-[10px] text-white/45">
+          Aset 3D:{' '}
+          <a
+            href="https://github.com/PandhuWibowo/asia-3d-assets"
+            target="_blank"
+            rel="noreferrer"
+            className="underline hover:text-white/75"
+          >
+            Asia 3D Assets by PandhuWibowo
+          </a>{' '}
+          (CC BY 4.0)
+        </p>
       </div>
     </div>
   );

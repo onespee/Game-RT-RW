@@ -69,6 +69,7 @@ import {
   getDinoyoNow,
   getMatchingAdzan,
   getNextAdzan,
+  getTrafficScheduleInfo,
 } from './game/dinoyoEnv';
 import {
   applyOverridesToAnchors,
@@ -1131,6 +1132,8 @@ export default function App() {
     () => getNextAdzan(minutes, prayerSchedule),
     [minutes, prayerSchedule]
   );
+
+  const trafficInfo = useMemo(() => getTrafficScheduleInfo(minutes), [minutes]);
 
   // Trigger realistic public facility damage helper
   const triggerRandomFacilityDamage = useCallback(
@@ -3207,6 +3210,17 @@ export default function App() {
                   {damagedFacilities.length > 0 && (
                     <span className="rounded-md bg-red-900/90 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/40">
                       {damagedFacilities.length} Rusak
+                    </span>
+                  )}
+                  {(trafficInfo.level === 'padat' || trafficInfo.level === 'ramai') && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold border ${
+                        trafficInfo.level === 'padat'
+                          ? 'bg-orange-600/90 text-white border-orange-300/60'
+                          : 'bg-amber-900/85 text-amber-100 border-amber-400/45'
+                      }`}
+                    >
+                      {trafficInfo.label}
                     </span>
                   )}
                   <div className="w-28 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">

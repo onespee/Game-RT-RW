@@ -248,3 +248,39 @@ export async function fetchDinoyoWeather(): Promise<WeatherInfo> {
     return { ...FALLBACK_WEATHER, updatedAt: Date.now() };
   }
 }
+
+export interface TrafficScheduleInfo {
+  level: 'sepi' | 'lancar' | 'ramai' | 'padat';
+  label: string;
+  densityRatio: number;
+  speedFactor: number;
+}
+
+/**
+ * Indonesian urban highway traffic pattern based on WIB time of day:
+ * - 06:30–08:30: Rush hour pagi (berangkat sekolah/kuliah/kerja) -> padat merayap
+ * - 12:00–13:30: Jam makan siang -> ramai
+ * - 16:00–18:30: Rush hour sore (pulang kerja/kuliah) -> padat merayap
+ * - 19:00–22:00: Malam santai -> sedang
+ * - 22:00–05:30: Larut malam / subuh -> sepi & lancar
+ */
+export function getTrafficScheduleInfo(minutes: number): TrafficScheduleInfo {
+  const m = ((Math.floor(minutes) % 1440) + 1440) % 1440;
+  if (m >= 390 && m <= 510) {
+    return { level: 'padat', label: 'Macet Pagi', densityRatio: 1.0, speedFactor: 0.68 };
+  }
+  if (m >= 960 && m <= 1110) {
+    return { level: 'padat', label: 'Macet Sore', densityRatio: 1.0, speedFactor: 0.65 };
+  }
+  if (m >= 720 && m <= 810) {
+    return { level: 'ramai', label: 'Ramai Siang', densityRatio: 0.72, speedFactor: 0.85 };
+  }
+  if (m >= 1140 && m <= 1320) {
+    return { level: 'lancar', label: 'Malam Ramai', densityRatio: 0.58, speedFactor: 0.95 };
+  }
+  if (m >= 1320 || m < 330) {
+    return { level: 'sepi', label: 'Jalan Sepi', densityRatio: 0.28, speedFactor: 1.18 };
+  }
+  return { level: 'lancar', label: 'Lancar', densityRatio: 0.5, speedFactor: 1.0 };
+}
+

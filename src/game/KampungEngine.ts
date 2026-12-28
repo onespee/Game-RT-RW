@@ -15,6 +15,8 @@ import {
 } from './types';
 import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
+import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
+import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
   buildBalaiRt,
@@ -1623,12 +1625,14 @@ export class KampungEngine {
 
       if (overriddenKinds.has('poskamling')) {
         if (!this.overrides.prop_motor_1?.demolished) {
-          const motor1 = buildMotorMatic(0xd94e4e);
+          const motor1 = createAsiaPropGroup(ASIA_MODEL_URLS.maxiScooter, 1.18, {
+            fallback: buildMotorMatic(0xd94e4e),
+          });
           motor1.position.set(A.poskamling.x - 3.6, 0, A.poskamling.z + 2.4);
           motor1.rotation.y = 0.6;
           motor1.userData = {
             buildingId: 'prop_motor_1',
-            targetLabel: 'Motor Matic Merah',
+            targetLabel: 'Motor Matic (Skuter)',
             targetKind: 'house' as BuildingKind,
           };
           this.worldGroup.add(motor1);
@@ -1653,17 +1657,53 @@ export class KampungEngine {
 
       if (overriddenKinds.has('warung')) {
         if (!this.overrides.prop_motor_2?.demolished) {
-          const motor2 = buildMotorMatic(0x2b50aa);
+          const motor2 = createAsiaPropGroup(ASIA_MODEL_URLS.underboneMotor, 1.12, {
+            fallback: buildMotorMatic(0x2b50aa),
+          });
           motor2.position.set(A.warung_sri.x + 3.6, 0, A.warung_sri.z + 2.0);
           motor2.rotation.y = -1.1;
           motor2.userData = {
             buildingId: 'prop_motor_2',
-            targetLabel: 'Motor Matic Biru',
+            targetLabel: 'Motor Bebek',
             targetKind: 'house' as BuildingKind,
           };
           this.worldGroup.add(motor2);
           this.buildingObjects.push(motor2);
           this.motor2Mesh = motor2;
+        }
+        if (!this.overrides.prop_bakso_cart?.demolished) {
+          const bakso = createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72);
+          bakso.position.set(A.warung_sri.x - 4.4, 0, A.warung_sri.z + 3.0);
+          bakso.rotation.y = 0.4;
+          bakso.userData = {
+            buildingId: 'prop_bakso_cart',
+            targetLabel: 'Gerobak Bakso Malang',
+            targetKind: 'warung' as BuildingKind,
+          };
+          this.worldGroup.add(bakso);
+          this.buildingObjects.push(bakso);
+        }
+        if (!this.overrides.prop_gas_lpg?.demolished) {
+          const gas = createAsiaPropGroup(ASIA_MODEL_URLS.gasCylinder, 0.58);
+          gas.position.set(A.warung_sri.x + 2.2, 0, A.warung_sri.z - 1.5);
+          gas.userData = {
+            buildingId: 'prop_gas_lpg',
+            targetLabel: 'Tabung Gas LPG',
+            targetKind: 'house' as BuildingKind,
+          };
+          this.worldGroup.add(gas);
+          this.buildingObjects.push(gas);
+        }
+        if (!this.overrides.prop_galon_air?.demolished) {
+          const galon = createAsiaPropGroup(ASIA_MODEL_URLS.waterGallon, 0.52);
+          galon.position.set(A.warung_sri.x + 2.8, 0, A.warung_sri.z - 1.4);
+          galon.userData = {
+            buildingId: 'prop_galon_air',
+            targetLabel: 'Galon Air',
+            targetKind: 'house' as BuildingKind,
+          };
+          this.worldGroup.add(galon);
+          this.buildingObjects.push(galon);
         }
         const mbaSri = NPC_PROFILES.find((n) => n.id === 'mba_sri');
         if (mbaSri) {
@@ -1794,6 +1834,7 @@ export class KampungEngine {
       }
 
       this.applyTaskVisuals();
+      this.rebuildTraffic();
       this.ensurePlayerUnstuck(false);
       return;
     }
@@ -1951,14 +1992,16 @@ export class KampungEngine {
       this.buildingObjects.push(this.paketMesh);
     }
 
-    // Parked motor matic props for authentic kampung feel
+    // Parked authentic Indonesian vehicles & props (Asia 3D Assets GLB with procedural fallback)
     if (!this.overrides.prop_motor_1?.demolished) {
-      const motor1 = buildMotorMatic(0xd94e4e);
+      const motor1 = createAsiaPropGroup(ASIA_MODEL_URLS.maxiScooter, 1.18, {
+        fallback: buildMotorMatic(0xd94e4e),
+      });
       motor1.position.set(A.poskamling.x - 3.2, 0, A.poskamling.z + 2.2);
       motor1.rotation.y = 0.6;
       motor1.userData = {
         buildingId: 'prop_motor_1',
-        targetLabel: 'Motor Matic Merah',
+        targetLabel: 'Motor Matic (Skuter)',
         targetKind: 'house' as BuildingKind,
       };
       this.worldGroup.add(motor1);
@@ -1967,18 +2010,103 @@ export class KampungEngine {
     }
 
     if (!this.overrides.prop_motor_2?.demolished) {
-      const motor2 = buildMotorMatic(0x2b50aa);
+      const motor2 = createAsiaPropGroup(ASIA_MODEL_URLS.underboneMotor, 1.12, {
+        fallback: buildMotorMatic(0x2b50aa),
+      });
       motor2.position.set(A.warung_sri.x + 3.2, 0, A.warung_sri.z + 1.8);
       motor2.rotation.y = -1.1;
       motor2.userData = {
         buildingId: 'prop_motor_2',
-        targetLabel: 'Motor Matic Biru',
+        targetLabel: 'Motor Bebek',
         targetKind: 'house' as BuildingKind,
       };
       this.worldGroup.add(motor2);
       this.buildingObjects.push(motor2);
       this.motor2Mesh = motor2;
     }
+
+    if (!this.overrides.prop_angkot?.demolished) {
+      const angkot = createAsiaPropGroup(ASIA_MODEL_URLS.angkot, 1.98);
+      angkot.position.set(A.poskamling.x - 6.8, 0, A.poskamling.z + 10.5);
+      angkot.rotation.y = Math.PI * 0.5;
+      angkot.userData = {
+        buildingId: 'prop_angkot',
+        targetLabel: 'Angkot Malang',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(angkot);
+      this.buildingObjects.push(angkot);
+    }
+
+    if (!this.overrides.prop_becak?.demolished) {
+      const becak = createAsiaPropGroup(ASIA_MODEL_URLS.becak, 1.55);
+      becak.position.set(A.warung_sri.x + 5.2, 0, A.warung_sri.z + 3.6);
+      becak.rotation.y = -0.8;
+      becak.userData = {
+        buildingId: 'prop_becak',
+        targetLabel: 'Becak Kampung',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(becak);
+      this.buildingObjects.push(becak);
+    }
+
+    if (!this.overrides.prop_bakso_cart?.demolished) {
+      const bakso = createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72);
+      bakso.position.set(A.warung_sri.x - 4.4, 0, A.warung_sri.z + 3.2);
+      bakso.rotation.y = 0.45;
+      bakso.userData = {
+        buildingId: 'prop_bakso_cart',
+        targetLabel: 'Gerobak Bakso Malang',
+        targetKind: 'warung' as BuildingKind,
+      };
+      this.worldGroup.add(bakso);
+      this.buildingObjects.push(bakso);
+    }
+
+    if (!this.overrides.prop_gas_lpg?.demolished) {
+      const gas = createAsiaPropGroup(ASIA_MODEL_URLS.gasCylinder, 0.58);
+      gas.position.set(A.warung_sri.x + 2.2, 0, A.warung_sri.z - 1.5);
+      gas.userData = {
+        buildingId: 'prop_gas_lpg',
+        targetLabel: 'Tabung Gas LPG',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(gas);
+      this.buildingObjects.push(gas);
+    }
+
+    if (!this.overrides.prop_galon_air?.demolished) {
+      const galon = createAsiaPropGroup(ASIA_MODEL_URLS.waterGallon, 0.52);
+      galon.position.set(A.warung_sri.x + 2.8, 0, A.warung_sri.z - 1.4);
+      galon.userData = {
+        buildingId: 'prop_galon_air',
+        targetLabel: 'Galon Air',
+        targetKind: 'house' as BuildingKind,
+      };
+      this.worldGroup.add(galon);
+      this.buildingObjects.push(galon);
+    }
+
+    const bananaSpots: Array<[number, number, number, number]> = [
+      [A.rumah_pemain.x - 5.2, A.rumah_pemain.z + 2.8, 3.3, 0.4],
+      [A.musala.x + 5.6, A.musala.z + 2.4, 3.6, 1.9],
+      [A.warung_sri.x - 6.0, A.warung_sri.z - 3.6, 3.1, 2.7],
+    ];
+    bananaSpots.forEach(([bx, bz, bh, br], idx) => {
+      const pid = `prop_pisang_${idx + 1}`;
+      if (this.overrides[pid]?.demolished) return;
+      const banana = createAsiaPropGroup(ASIA_MODEL_URLS.bananaPlant, bh);
+      banana.position.set(bx, 0, bz);
+      banana.rotation.y = br;
+      banana.userData = {
+        buildingId: pid,
+        targetLabel: `Pohon Pisang #${idx + 1}`,
+        targetKind: 'tanaman_hias' as BuildingKind,
+      };
+      this.worldGroup.add(banana);
+      this.buildingObjects.push(banana);
+    });
 
     // Street lamps (key center lamp doubles as Pemuda's role task!)
     const lampSpots: Array<[number, number]> = [
@@ -2224,12 +2352,21 @@ export class KampungEngine {
 
     if (this.trafficSegments.length === 0) return;
 
-    const carColors = [0xdc2626, 0xe2e8f0, 0x2563eb, 0x334155, 0xd97706, 0x059669];
-    const bikeColors = [0x111827, 0xb91c1c, 0x0284c7, 0x4b5563, 0xeab308];
-    const vehicleCount = Math.min(12, Math.max(4, this.trafficSegments.length));
+    const carColors = [0xdc2626, 0xe2e8f0, 0x2563eb, 0x0284c7, 0x334155, 0xd97706, 0x059669, 0xf8fafc];
+    const bikeColors = [0x111827, 0xb91c1c, 0x0284c7, 0x4b5563, 0xeab308, 0x16a34a];
+    const mainSegIndices = this.trafficSegments
+      .map((s, idx) => (s.allowCars ? idx : -1))
+      .filter((idx) => idx >= 0);
+    // Larger pool so rush hours (06:30-08:30 & 16:00-18:30 WIB) genuinely pack Jalan Raya
+    const basePool = Math.max(this.trafficSegments.length * 2, mainSegIndices.length > 0 ? 18 : 10);
+    const vehicleCount = Math.min(28, basePool);
 
     for (let i = 0; i < vehicleCount; i++) {
-      const segIdx = i % this.trafficSegments.length;
+      // Heavily favor Jalan Raya / main road segments for extra rush-hour vehicles
+      const useMainBias = mainSegIndices.length > 0 && (i % 3 !== 2 || mainSegIndices.length === this.trafficSegments.length);
+      const segIdx = useMainBias
+        ? mainSegIndices[i % mainSegIndices.length]
+        : i % this.trafficSegments.length;
       const seg = this.trafficSegments[segIdx];
       // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only!
       const isCar = seg.allowCars && i % 2 === 0;
@@ -2238,9 +2375,13 @@ export class KampungEngine {
       const color = palette[i % palette.length];
       const built = buildVehicleMesh(kind, color);
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
-      const t = (i * 0.27) % 1;
-      const laneOffset = isCar ? 1.55 : seg.allowCars ? 1.15 : 0.85;
-      const speed = isCar ? 6.2 + (i % 3) * 1.4 : 7.0 + (i % 3) * 1.4;
+      const t = (i * 0.381966) % 1;
+      const laneOffset = isCar
+        ? 1.55 + (i % 3 === 0 ? 0.12 : 0)
+        : seg.allowCars
+          ? 1.05 + (i % 2) * 0.25
+          : 0.85;
+      const speed = isCar ? 6.0 + (i % 3) * 1.3 : 6.8 + (i % 3) * 1.3;
       this.trafficGroup.add(built.group);
       this.vehicles.push({
         kind,
@@ -2269,13 +2410,21 @@ export class KampungEngine {
       !this.state.phoneOpen &&
       !this.state.modalOpen;
     const beamGlow = Math.max(nightFactor * 2.4, isRain ? 1.35 : 0.25);
+    const trafficProfile = getTrafficScheduleInfo(this.state.minutes);
+    const activeCount = Math.max(2, Math.round(this.vehicles.length * trafficProfile.densityRatio));
+    const speedMult = trafficProfile.speedFactor * (isRain ? 0.82 : 1.0);
 
-    for (const v of this.vehicles) {
+    for (let vi = 0; vi < this.vehicles.length; vi++) {
+      const v = this.vehicles[vi];
+      const isActive = vi < activeCount;
+      v.group.visible = isActive;
+      if (!isActive) continue;
+
       const seg = this.trafficSegments[v.segIdx];
       if (!seg) continue;
       if (v.hornCooldown > 0) v.hornCooldown = Math.max(0, v.hornCooldown - dt);
 
-      v.t += (v.speed * dt * v.dir) / Math.max(1, seg.len);
+      v.t += (v.speed * speedMult * dt * v.dir) / Math.max(1, seg.len);
       if (v.t > 1) {
         v.t = 1;
         v.dir = -1;
