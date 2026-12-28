@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Building2,
   ImagePlus,
   Layers,
   LocateFixed,
   MapPin,
+  Move,
   RotateCcw,
   RotateCw,
   Route,
@@ -20,11 +25,12 @@ import {
   BuildStartChoice,
   CustomBuilding,
   CustomRoad,
+  CustomRoadKind,
   MapBuilding,
   MapDataset,
   formatRupiah,
 } from '../game/types';
-import { BUILDING_REWARDS, ROAD_BUILD_REWARD } from '../game/roles';
+import { BUILDING_REWARDS, ROAD_KIND_META } from '../game/roles';
 import { uploadBillboardImage } from '../game/dinoyoMap';
 
 interface FullMapModalProps {
@@ -38,6 +44,7 @@ interface FullMapModalProps {
   onChangeCenter: (lat: number, lon: number) => void;
   onCreateCustomRoad: (input: {
     name: string;
+    kind?: CustomRoadKind;
     width?: number;
     points: Array<{ lat: number; lon: number }>;
   }) => Promise<string | null>;
@@ -68,6 +75,7 @@ interface FullMapModalProps {
   objectiveText: string;
   distanceMeters: number | null;
   initialBuildTarget?: BuildStartChoice | null;
+  initialEditBuildingId?: string | null;
   onClose: () => void;
 }
 
@@ -83,6 +91,11 @@ const KIND_COLOR: Record<string, string> = {
   gapura: '#ef4444',
   minimarket: '#0b5cab',
   billboard: '#f59e0b',
+  jembatan: '#f87171',
+  keramba_ikan: '#06b6d4',
+  tanaman_sayur: '#22c55e',
+  tanaman_hias: '#ec4899',
+  pju: '#facc15',
   house: '#94a3b8',
 };
 
@@ -96,6 +109,11 @@ const KIND_BADGE: Record<string, string> = {
   gapura: 'G',
   minimarket: 'I',
   billboard: 'B',
+  jembatan: 'J',
+  keramba_ikan: 'K',
+  tanaman_sayur: 'S',
+  tanaman_hias: 'F',
+  pju: 'U',
   house: 'H',
 };
 
@@ -110,18 +128,48 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'ruko', label: 'Ruko', defaultH: 6.2 },
   { id: 'gapura', label: 'Gapura', defaultH: 5.2 },
   { id: 'billboard', label: 'Billboard', defaultH: 5.2 },
+  { id: 'jembatan', label: 'Jembatan', defaultH: 1.4 },
+  { id: 'keramba_ikan', label: 'Ternak Ikan', defaultH: 1.2 },
+  { id: 'tanaman_sayur', label: 'Sayuran', defaultH: 1.0 },
+  { id: 'tanaman_hias', label: 'Tmn. Hias', defaultH: 1.4 },
+  { id: 'pju', label: 'PJU', defaultH: 6.2 },
 ];
+
+const ROAD_KIND_ORDER: CustomRoadKind[] = [
+  'jalan_raya',
+  'gang_sedang',
+  'gang_kecil',
+  'trotoar',
+  'sungai',
+];
+
+function getDefaultSizeForKind(kind: BuildingKind): { width: number; depth: number } {
+  switch (kind) {
+    case 'gapura':
+      return { width: 7.5, depth: 1.8 };
+    case 'billboard':
+      return { width: 8.5, depth: 0.9 };
+    case 'minimarket':
+      return { width: 10.5, depth: 8 };
+    case 'jembatan':
+      return { width: 6.0, depth: 6.5 };
+    case 'keramba_ikan':
+      return { width: 5.0, depth: 3.8 };
+    case 'tanaman_sayur':
+      return { width: 4.5, depth: 2.5 };
+    case 'tanaman_hias':
+      return { width: 3.6, depth: 2.2 };
+    case 'pju':
+      return { width: 1.2, depth: 1.2 };
+    default:
+      return { width: 8.5, depth: 7 };
+  }
+}
 
 const SIZE_PRESETS: Array<{ id: 'sm' | 'md' | 'lg'; label: string; w: number; d: number }> = [
   { id: 'sm', label: 'Kecil', w: 6, d: 5 },
   { id: 'md', label: 'Sedang', w: 8.5, d: 7 },
   { id: 'lg', label: 'Besar', w: 12, d: 9 },
-];
-
-const WIDTH_PRESETS: Array<{ label: string; width: number }> = [
-  { label: 'Kecil', width: 4.5 },
-  { label: 'Sedang', width: 5.8 },
-  { label: 'Besar', width: 7.5 },
 ];
 
 interface DraftBuilding {
@@ -228,6 +276,48 @@ function makePlayerIcon(yawRad: number) {
   });
 }
 
+function getFrontHandleLatLng(
+  lat: number,
+  lon: number,
+  depth: number,
+  rotDeg: number
+): [number, number] {
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((lat * Math.PI) / 180);
+  const rad = (rotDeg * Math.PI) / 180;
+  const dirX = -Math.sin(rad);
+  const dirZ = Math.cos(rad);
+  const dist = Math.max(6.5, depth / 2 + 4.8);
+  return [lat - (dirZ * dist) / latScale, lon + (dirX * dist) / lonScale];
+}
+
+function makeMoveHandleIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div title="Geser posisi" style="width:32px;height:32px;border-radius:9999px;background:#22c55e;border:3px solid #0c1a12;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.65);cursor:grab;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#0c1a12" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><path d="M2 12h20"/><path d="M12 2v20"/></svg></div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+  });
+}
+
+function makeRotateHandleIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div title="Putar arah muka" style="width:30px;height:30px;border-radius:9999px;background:#f2b705;border:3px solid #12161c;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.65);cursor:grab;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#12161c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
+}
+
+function makeFrontEdgeDotIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div style="padding:1px 4px;border-radius:4px;background:#f2b705;color:#12161c;font-size:8px;font-weight:800;line-height:1.1;border:1px solid #12161c;box-shadow:0 1px 4px rgba(0,0,0,0.5);white-space:nowrap;">MUKA</div>`,
+    iconSize: [30, 12],
+    iconAnchor: [15, 6],
+  });
+}
+
 export function FullMapModal({
   map,
   overrides,
@@ -250,28 +340,61 @@ export function FullMapModal({
   objectiveText,
   distanceMeters,
   initialBuildTarget,
+  initialEditBuildingId,
   onClose,
 }: FullMapModalProps) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const leafletRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+  const draftLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const draftPolyRef = useRef<L.Polygon | null>(null);
+  const draftGuideLineRef = useRef<L.Polyline | null>(null);
+  const draftMoveMarkerRef = useRef<L.Marker | null>(null);
+  const draftRotateMarkerRef = useRef<L.Marker | null>(null);
+  const draftFrontBadgeRef = useRef<L.Marker | null>(null);
+  const isDraggingDraftRef = useRef(false);
+  const draftBuildingRef = useRef<DraftBuilding | null>(null);
   const playerMarkerRef = useRef<L.Marker | null>(null);
+
+  const initialEditTarget = initialEditBuildingId
+    ? customBuildings.find((cb) => cb.id === initialEditBuildingId) ?? null
+    : null;
 
   const [basemap, setBasemap] = useState<'satellite' | 'osm'>('osm');
   const [mode, setMode] = useState<BuilderMode>(() => {
+    if (initialEditTarget) return 'place_building';
     if (!initialBuildTarget || initialBuildTarget === 'explore') return 'none';
     return initialBuildTarget === 'road' ? 'draw_road' : 'place_building';
   });
 
-  // Road drawing state
+  // Road / Trotoar / Sungai drawing state
   const [draftPoints, setDraftPoints] = useState<Array<{ lat: number; lon: number }>>([]);
+  const [draftRoadKind, setDraftRoadKind] = useState<CustomRoadKind>('gang_sedang');
   const [draftRoadName, setDraftRoadName] = useState('');
-  const [draftRoadWidth, setDraftRoadWidth] = useState(5.8);
+  const [draftRoadWidth, setDraftRoadWidth] = useState(5.2);
 
   // Building placement/edit state
-  const [draftBuilding, setDraftBuilding] = useState<DraftBuilding | null>(null);
+  const [draftBuilding, setDraftBuilding] = useState<DraftBuilding | null>(() =>
+    initialEditTarget
+      ? {
+          editingId: initialEditTarget.id,
+          lat: initialEditTarget.lat,
+          lon: initialEditTarget.lon,
+          label: initialEditTarget.label,
+          kind: initialEditTarget.kind,
+          width: initialEditTarget.width,
+          depth: initialEditTarget.depth,
+          height: initialEditTarget.height,
+          rotDeg: initialEditTarget.rotDeg,
+          imageUrl: initialEditTarget.imageUrl,
+        }
+      : null
+  );
+  draftBuildingRef.current = draftBuilding;
+  const [nudgeStep, setNudgeStep] = useState<0.5 | 2>(0.5);
   const [lastKind, setLastKind] = useState<BuildingKind>(() => {
+    if (initialEditTarget) return initialEditTarget.kind;
     if (initialBuildTarget && initialBuildTarget !== 'explore' && initialBuildTarget !== 'road') {
       return initialBuildTarget;
     }
@@ -307,6 +430,7 @@ export function FullMapModal({
       imageUrl: cb.imageUrl,
     });
     setMode('place_building');
+    leafletRef.current?.panTo([cb.lat, cb.lon], { animate: true });
   };
   const onEditCustomBuildingRef = useRef(openEditBuilding);
   onEditCustomBuildingRef.current = openEditBuilding;
@@ -329,14 +453,7 @@ export function FullMapModal({
           return { ...prev, lat, lon };
         }
         const opt = KIND_OPTIONS.find((k) => k.id === lastKind) ?? KIND_OPTIONS[0];
-        const size =
-          lastKind === 'gapura'
-            ? { width: 7.5, depth: 1.8 }
-            : lastKind === 'billboard'
-              ? { width: 8.5, depth: 0.9 }
-              : lastKind === 'minimarket'
-                ? { width: 10.5, depth: 8 }
-                : { width: 8.5, depth: 7 };
+        const size = getDefaultSizeForKind(lastKind);
         return {
           editingId: null,
           lat,
@@ -358,10 +475,12 @@ export function FullMapModal({
   useEffect(() => {
     if (!mapElRef.current || leafletRef.current) return;
 
-    const initialCenter = localToLatLon(playerX, playerZ, map.center);
+    const initialCenter: [number, number] = initialEditTarget
+      ? [initialEditTarget.lat, initialEditTarget.lon]
+      : localToLatLon(playerX, playerZ, map.center);
     const lmap = L.map(mapElRef.current, {
       center: initialCenter,
-      zoom: 19,
+      zoom: initialEditTarget ? 20 : 19,
       minZoom: 15,
       maxZoom: 20,
       zoomControl: false,
@@ -385,7 +504,11 @@ export function FullMapModal({
     const group = L.layerGroup().addTo(lmap);
     overlayGroupRef.current = group;
 
+    const draftGroup = L.layerGroup().addTo(lmap);
+    draftLayerGroupRef.current = draftGroup;
+
     lmap.on('click', (ev: L.LeafletMouseEvent) => {
+      if (isDraggingDraftRef.current) return;
       if (modeRef.current !== 'none') {
         onMapTapRef.current(
           Math.round(ev.latlng.lat * 1000000) / 1000000,
@@ -403,6 +526,12 @@ export function FullMapModal({
       leafletRef.current = null;
       tileLayerRef.current = null;
       overlayGroupRef.current = null;
+      draftLayerGroupRef.current = null;
+      draftPolyRef.current = null;
+      draftGuideLineRef.current = null;
+      draftMoveMarkerRef.current = null;
+      draftRotateMarkerRef.current = null;
+      draftFrontBadgeRef.current = null;
       playerMarkerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -435,7 +564,17 @@ export function FullMapModal({
 
     // Subtle overlay of loaded real base roads so players can see alignment with the map
     for (const r of map.roads) {
-      if (r.kind === 'custom_gang' || r.points.length < 2) continue;
+      if (
+        r.kind === 'custom_gang' ||
+        r.kind === 'jalan_raya' ||
+        r.kind === 'gang_sedang' ||
+        r.kind === 'gang_kecil' ||
+        r.kind === 'trotoar' ||
+        r.kind === 'sungai' ||
+        r.points.length < 2
+      ) {
+        continue;
+      }
       L.polyline(
         r.points.map((pt) => localToLatLon(pt.x, pt.z, map.center)),
         {
@@ -449,14 +588,49 @@ export function FullMapModal({
 
     for (const cr of customRoads) {
       if (cr.points.length < 2) continue;
-      L.polyline(
-        cr.points.map((pt) => [pt.lat, pt.lon] as [number, number]),
-        { color: '#1e293b', weight: Math.max(8, cr.width * 1.4), opacity: 0.75 }
-      ).addTo(group);
-      const line = L.polyline(
-        cr.points.map((pt) => [pt.lat, pt.lon] as [number, number]),
-        { color: '#cbd5e1', weight: Math.max(5, cr.width), opacity: 0.92 }
-      ).addTo(group);
+      const rk = cr.kind ?? 'gang_sedang';
+      const coords = cr.points.map((pt) => [pt.lat, pt.lon] as [number, number]);
+      const baseColor =
+        rk === 'sungai'
+          ? '#0c4a6e'
+          : rk === 'trotoar'
+            ? '#64748b'
+            : rk === 'gang_kecil'
+              ? '#78350f'
+              : rk === 'jalan_raya'
+                ? '#0f172a'
+                : '#1e293b';
+      const mainColor =
+        rk === 'sungai'
+          ? '#0ea5e9'
+          : rk === 'trotoar'
+            ? '#f1f5f9'
+            : rk === 'gang_kecil'
+              ? '#d6bfa1'
+              : rk === 'jalan_raya'
+                ? '#475569'
+                : '#cbd5e1';
+
+      L.polyline(coords, {
+        color: baseColor,
+        weight: Math.max(rk === 'trotoar' ? 5 : 7, cr.width * 1.4),
+        opacity: 0.8,
+      }).addTo(group);
+      const line = L.polyline(coords, {
+        color: mainColor,
+        weight: Math.max(rk === 'trotoar' ? 3 : 4.5, cr.width),
+        dashArray: rk === 'gang_kecil' ? '6,4' : undefined,
+        opacity: 0.94,
+      }).addTo(group);
+      if (rk === 'jalan_raya') {
+        L.polyline(coords, {
+          color: '#fef08a',
+          weight: 1.5,
+          dashArray: '6,6',
+          opacity: 0.95,
+          interactive: false,
+        }).addTo(group);
+      }
       if (cr.name) {
         line.bindTooltip(cr.name, { permanent: true, direction: 'center', className: 'dinoyo-map-label' });
       }
@@ -531,30 +705,170 @@ export function FullMapModal({
       }).addTo(group);
     });
 
-    if (draftBuilding) {
-      const color = KIND_COLOR[draftBuilding.kind] ?? '#f2b705';
-      const coords = buildRotatedLatLonPoly(
-        draftBuilding.lat,
-        draftBuilding.lon,
-        draftBuilding.width,
-        draftBuilding.depth,
-        draftBuilding.rotDeg
-      ).map((c) => [c.lat, c.lng] as [number, number]);
-      L.polygon(coords, {
-        color: '#f2b705',
-        weight: 3,
-        fillColor: color,
-        fillOpacity: 0.55,
-        interactive: false,
-      }).addTo(group);
-    }
-
     if (beaconTarget) {
       const pLatLng = localToLatLon(playerX, playerZ, map.center);
       const tLatLng = localToLatLon(beaconTarget.x, beaconTarget.z, map.center);
       L.polyline([pLatLng, tLatLng], { color: '#f2b705', weight: 3, dashArray: '6,6' }).addTo(group);
     }
-  }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding, beaconTarget, playerX, playerZ]);
+  }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding?.editingId, beaconTarget, playerX, playerZ]);
+
+  // Dedicated interactive draft building layer with live draggable Move & Rotate handles
+  useEffect(() => {
+    const draftGroup = draftLayerGroupRef.current;
+    if (!draftGroup) return;
+
+    const updateVisuals = (db: DraftBuilding) => {
+      const color = KIND_COLOR[db.kind] ?? '#f2b705';
+      const coords = buildRotatedLatLonPoly(db.lat, db.lon, db.width, db.depth, db.rotDeg).map(
+        (c) => [c.lat, c.lng] as [number, number]
+      );
+      const handleLatLng = getFrontHandleLatLng(db.lat, db.lon, db.depth, db.rotDeg);
+      const frontEdgeMid: [number, number] = [
+        (coords[2][0] + coords[3][0]) / 2,
+        (coords[2][1] + coords[3][1]) / 2,
+      ];
+
+      draftPolyRef.current?.setLatLngs(coords);
+      draftPolyRef.current?.setStyle({ fillColor: color });
+      draftGuideLineRef.current?.setLatLngs([[db.lat, db.lon], handleLatLng]);
+      draftFrontBadgeRef.current?.setLatLng(frontEdgeMid);
+    };
+
+    if (!draftBuilding) {
+      draftGroup.clearLayers();
+      draftPolyRef.current = null;
+      draftGuideLineRef.current = null;
+      draftMoveMarkerRef.current = null;
+      draftRotateMarkerRef.current = null;
+      draftFrontBadgeRef.current = null;
+      return;
+    }
+
+    if (isDraggingDraftRef.current) return;
+
+    const color = KIND_COLOR[draftBuilding.kind] ?? '#f2b705';
+    const coords = buildRotatedLatLonPoly(
+      draftBuilding.lat,
+      draftBuilding.lon,
+      draftBuilding.width,
+      draftBuilding.depth,
+      draftBuilding.rotDeg
+    ).map((c) => [c.lat, c.lng] as [number, number]);
+    const handleLatLng = getFrontHandleLatLng(
+      draftBuilding.lat,
+      draftBuilding.lon,
+      draftBuilding.depth,
+      draftBuilding.rotDeg
+    );
+    const frontEdgeMid: [number, number] = [
+      (coords[2][0] + coords[3][0]) / 2,
+      (coords[2][1] + coords[3][1]) / 2,
+    ];
+
+    if (!draftPolyRef.current) {
+      const poly = L.polygon(coords, {
+        color: '#f2b705',
+        weight: 3,
+        fillColor: color,
+        fillOpacity: 0.52,
+        interactive: false,
+      }).addTo(draftGroup);
+      draftPolyRef.current = poly;
+
+      const guide = L.polyline([[draftBuilding.lat, draftBuilding.lon], handleLatLng], {
+        color: '#f2b705',
+        weight: 2.5,
+        dashArray: '4,4',
+        interactive: false,
+      }).addTo(draftGroup);
+      draftGuideLineRef.current = guide;
+
+      const frontBadge = L.marker(frontEdgeMid, {
+        icon: makeFrontEdgeDotIcon(),
+        interactive: false,
+        zIndexOffset: 1100,
+      }).addTo(draftGroup);
+      draftFrontBadgeRef.current = frontBadge;
+
+      const moveMarker = L.marker([draftBuilding.lat, draftBuilding.lon], {
+        icon: makeMoveHandleIcon(),
+        draggable: true,
+        zIndexOffset: 1200,
+      }).addTo(draftGroup);
+
+      moveMarker.on('dragstart', () => {
+        isDraggingDraftRef.current = true;
+      });
+      moveMarker.on('drag', (ev) => {
+        const cur = draftBuildingRef.current;
+        if (!cur) return;
+        const ll = (ev as L.LeafletEvent & { latlng: L.LatLng }).latlng;
+        const nextLat = Math.round(ll.lat * 1000000) / 1000000;
+        const nextLon = Math.round(ll.lng * 1000000) / 1000000;
+        const nextDraft = { ...cur, lat: nextLat, lon: nextLon };
+        draftBuildingRef.current = nextDraft;
+        updateVisuals(nextDraft);
+        const rotPos = getFrontHandleLatLng(nextLat, nextLon, cur.depth, cur.rotDeg);
+        draftRotateMarkerRef.current?.setLatLng(rotPos);
+      });
+      moveMarker.on('dragend', () => {
+        isDraggingDraftRef.current = false;
+        const ll = moveMarker.getLatLng();
+        const nextLat = Math.round(ll.lat * 1000000) / 1000000;
+        const nextLon = Math.round(ll.lng * 1000000) / 1000000;
+        setDraftBuilding((prev) => (prev ? { ...prev, lat: nextLat, lon: nextLon } : null));
+      });
+      moveMarker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+      });
+      draftMoveMarkerRef.current = moveMarker;
+
+      const rotMarker = L.marker(handleLatLng, {
+        icon: makeRotateHandleIcon(),
+        draggable: true,
+        zIndexOffset: 1250,
+      }).addTo(draftGroup);
+
+      const computeDegFromHandle = (hLat: number, hLng: number, cur: DraftBuilding) => {
+        const latScale = 111320;
+        const lonScale = 111320 * Math.cos((cur.lat * Math.PI) / 180);
+        const dx = (hLng - cur.lon) * lonScale;
+        const dz = -(hLat - cur.lat) * latScale;
+        return ((Math.round((Math.atan2(-dx, dz) * 180) / Math.PI) % 360) + 360) % 360;
+      };
+
+      rotMarker.on('dragstart', () => {
+        isDraggingDraftRef.current = true;
+      });
+      rotMarker.on('drag', (ev) => {
+        const cur = draftBuildingRef.current;
+        if (!cur) return;
+        const ll = (ev as L.LeafletEvent & { latlng: L.LatLng }).latlng;
+        const nextRot = computeDegFromHandle(ll.lat, ll.lng, cur);
+        const nextDraft = { ...cur, rotDeg: nextRot };
+        draftBuildingRef.current = nextDraft;
+        updateVisuals(nextDraft);
+      });
+      rotMarker.on('dragend', () => {
+        isDraggingDraftRef.current = false;
+        const cur = draftBuildingRef.current;
+        if (!cur) return;
+        const ll = rotMarker.getLatLng();
+        const nextRot = computeDegFromHandle(ll.lat, ll.lng, cur);
+        const snappedPos = getFrontHandleLatLng(cur.lat, cur.lon, cur.depth, nextRot);
+        rotMarker.setLatLng(snappedPos);
+        setDraftBuilding((prev) => (prev ? { ...prev, rotDeg: nextRot } : null));
+      });
+      rotMarker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+      });
+      draftRotateMarkerRef.current = rotMarker;
+    } else {
+      updateVisuals(draftBuilding);
+      draftMoveMarkerRef.current?.setLatLng([draftBuilding.lat, draftBuilding.lon]);
+      draftRotateMarkerRef.current?.setLatLng(handleLatLng);
+    }
+  }, [draftBuilding]);
 
   useEffect(() => {
     const lmap = leafletRef.current;
@@ -597,12 +911,13 @@ export function FullMapModal({
 
   const handleSaveDraftRoad = async () => {
     const cleanName = draftRoadName.trim();
+    const meta = ROAD_KIND_META[draftRoadKind];
     if (!cleanName) {
-      setFormError('Isi nama gang (mis. Gang 18, Gang Masjid).');
+      setFormError(`Isi nama terlebih dahulu (${meta.placeholder}).`);
       return;
     }
     if (draftPoints.length < 2) {
-      setFormError('Ketuk minimal 2 titik di peta untuk membentuk garis gang.');
+      setFormError('Ketuk minimal 2 titik di peta untuk membentuk garis.');
       return;
     }
     setSaving(true);
@@ -610,6 +925,7 @@ export function FullMapModal({
     try {
       const err = await onCreateCustomRoad({
         name: cleanName,
+        kind: draftRoadKind,
         width: draftRoadWidth,
         points: draftPoints,
       });
@@ -774,7 +1090,7 @@ export function FullMapModal({
               }`}
             >
               <Route className="h-3.5 w-3.5" />
-              {mode === 'draw_road' ? 'Batal' : '+ Gang'}
+              {mode === 'draw_road' ? 'Batal' : '+ Jalur'}
             </button>
             <button
               type="button"
@@ -792,29 +1108,41 @@ export function FullMapModal({
         </div>
 
         {/* Bottom Contextual Builder Panel */}
-        <div className="space-y-2 border-t border-white/10 p-3 text-xs">
+        <div className="thin-scroll max-h-[48%] space-y-2 overflow-y-auto border-t border-white/10 p-3 text-xs">
           {mode === 'draw_road' ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold text-[#e2e8f0]">
-                  Ketuk garis gang di peta ({draftPoints.length} titik)
-                </p>
-                <div className="flex items-center gap-1">
-                  {WIDTH_PRESETS.map((wp) => (
+              <div className="grid grid-cols-3 gap-1">
+                {ROAD_KIND_ORDER.map((rk) => {
+                  const meta = ROAD_KIND_META[rk];
+                  const active = draftRoadKind === rk;
+                  return (
                     <button
-                      key={wp.label}
+                      key={rk}
                       type="button"
-                      onClick={() => setDraftRoadWidth(wp.width)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-                        Math.abs(draftRoadWidth - wp.width) < 0.2
-                          ? 'bg-[#e2e8f0] text-[#0f172a]'
-                          : 'bg-white/10 text-white/75'
+                      onClick={() => {
+                        setDraftRoadKind(rk);
+                        setDraftRoadWidth(meta.defaultWidth);
+                      }}
+                      className={`rounded-lg border px-1.5 py-1 text-[10px] font-bold transition-colors truncate ${
+                        active
+                          ? rk === 'sungai'
+                            ? 'border-[#38bdf8] bg-[#0ea5e9] text-[#082f49]'
+                            : rk === 'trotoar'
+                              ? 'border-white bg-[#f1f5f9] text-[#0f172a]'
+                              : 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                          : 'border-white/15 bg-white/5 text-white/80'
                       }`}
                     >
-                      {wp.label}
+                      {meta.shortLabel}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="font-semibold text-[#e2e8f0] truncate">
+                  {ROAD_KIND_META[draftRoadKind].note} ({draftPoints.length} titik)
+                </span>
+                <span className="shrink-0 font-mono text-white/65">{draftRoadWidth.toFixed(1)}m</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <input
@@ -822,7 +1150,7 @@ export function FullMapModal({
                   value={draftRoadName}
                   onChange={(e) => setDraftRoadName(e.target.value)}
                   maxLength={40}
-                  placeholder="Nama gang (mis. Gang 18, Gang Masjid)"
+                  placeholder={ROAD_KIND_META[draftRoadKind].placeholder}
                   className="h-9 min-w-0 flex-1 rounded-xl border border-white/20 bg-[#0f141a] px-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#cbd5e1] focus:outline-none"
                 />
                 <button
@@ -845,7 +1173,8 @@ export function FullMapModal({
               </div>
               {formError && <p className="text-[11px] font-semibold text-[#fca5a5]">{formError}</p>}
               <p className="text-[10px] text-[#6ee7b7]">
-                Upah gambar gang baru: +{formatRupiah(ROAD_BUILD_REWARD)}
+                Upah bangun {ROAD_KIND_META[draftRoadKind].label}: +
+                {formatRupiah(ROAD_KIND_META[draftRoadKind].reward)}
               </p>
             </div>
           ) : mode === 'place_building' ? (
@@ -892,16 +1221,7 @@ export function FullMapModal({
                           onClick={() =>
                             setDraftBuilding((prev) => {
                               if (!prev) return null;
-                              const nextSize =
-                                opt.id === 'gapura'
-                                  ? { width: 7.5, depth: 1.8 }
-                                  : opt.id === 'billboard'
-                                    ? { width: 8.5, depth: 0.9 }
-                                    : opt.id === 'minimarket'
-                                      ? { width: 10.5, depth: 8 }
-                                      : prev.kind === 'gapura' || prev.kind === 'billboard'
-                                        ? { width: 8.5, depth: 7 }
-                                        : {};
+                              const nextSize = getDefaultSizeForKind(opt.id);
                               return {
                                 ...prev,
                                 kind: opt.id,
@@ -992,39 +1312,18 @@ export function FullMapModal({
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1">
                       {SIZE_PRESETS.map((sp) => {
-                        const isGapura = draftBuilding.kind === 'gapura';
-                        const isBillboard = draftBuilding.kind === 'billboard';
-                        const isMini = draftBuilding.kind === 'minimarket';
-                        const targetW = isGapura
-                          ? sp.id === 'sm'
-                            ? 6
-                            : sp.id === 'md'
-                              ? 7.5
-                              : 10
-                          : isBillboard
-                            ? sp.id === 'sm'
-                              ? 6
-                              : sp.id === 'md'
-                                ? 8.5
-                                : 11.5
-                            : isMini
-                              ? sp.id === 'sm'
-                                ? 8.5
-                                : sp.id === 'md'
-                                  ? 10.5
-                                  : 13.5
-                              : sp.w;
-                        const targetD = isGapura
-                          ? 1.8
-                          : isBillboard
-                            ? 0.9
-                            : isMini
-                              ? sp.id === 'sm'
-                                ? 6.5
-                                : sp.id === 'md'
-                                  ? 8
-                                  : 9.5
-                              : sp.d;
+                        const base = getDefaultSizeForKind(draftBuilding.kind);
+                        const mult = sp.id === 'sm' ? 0.78 : sp.id === 'md' ? 1.0 : 1.32;
+                        const targetW =
+                          draftBuilding.kind === 'pju'
+                            ? 1.2
+                            : Math.round(base.width * mult * 10) / 10;
+                        const targetD =
+                          draftBuilding.kind === 'gapura' ||
+                          draftBuilding.kind === 'billboard' ||
+                          draftBuilding.kind === 'pju'
+                            ? base.depth
+                            : Math.round(base.depth * mult * 10) / 10;
                         const active = Math.abs(draftBuilding.width - targetW) < 0.6;
                         return (
                           <button
@@ -1045,33 +1344,144 @@ export function FullMapModal({
                       })}
                     </div>
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftBuilding((prev) =>
-                            prev ? { ...prev, rotDeg: (prev.rotDeg + 345) % 360 } : null
-                          )
-                        }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white"
-                        aria-label="Putar kiri"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-8 text-center font-mono text-[10px] text-white/75">
+                      <span className="text-[10px] font-semibold text-white/60">Arah:</span>
+                      <span className="w-8 text-right font-mono text-[10px] font-bold text-[#fcd34d]">
                         {draftBuilding.rotDeg}°
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftBuilding((prev) =>
-                            prev ? { ...prev, rotDeg: (prev.rotDeg + 15) % 360 } : null
-                          )
-                        }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white"
-                        aria-label="Putar kanan"
-                      >
-                        <RotateCw className="h-3.5 w-3.5" />
-                      </button>
+                    </div>
+                  </div>
+
+                  {/* Direct Position Nudge & Rotation Controls */}
+                  <div className="rounded-xl border border-white/12 bg-[#0f141a]/90 p-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-white/70">
+                      <span className="flex items-center gap-1 font-semibold text-[#86efac]">
+                        <Move className="h-3 w-3" />
+                        Geser titik hijau · Putar titik kuning
+                      </span>
+                    </div>
+
+                    {/* Smooth Rotation Slider + Quick Angle Buttons */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftBuilding((prev) =>
+                              prev ? { ...prev, rotDeg: (prev.rotDeg + 345) % 360 } : null
+                            )
+                          }
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white active:scale-95"
+                          aria-label="Putar kiri 15 derajat"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="range"
+                          min={0}
+                          max={359}
+                          step={1}
+                          value={draftBuilding.rotDeg}
+                          onChange={(e) => {
+                            const nextDeg = Number(e.target.value);
+                            setDraftBuilding((prev) =>
+                              prev ? { ...prev, rotDeg: nextDeg } : null
+                            );
+                          }}
+                          aria-label="Sudut rotasi bangunan"
+                          className="h-2 min-w-0 flex-1 cursor-pointer accent-[#f2b705]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftBuilding((prev) =>
+                              prev ? { ...prev, rotDeg: (prev.rotDeg + 15) % 360 } : null
+                            )
+                          }
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white active:scale-95"
+                          aria-label="Putar kanan 15 derajat"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        {[
+                          { label: '-90°', delta: 270 },
+                          { label: '-15°', delta: 345 },
+                          { label: '0°', absolute: 0 },
+                          { label: '+15°', delta: 15 },
+                          { label: '+90°', delta: 90 },
+                        ].map((btn) => (
+                          <button
+                            key={btn.label}
+                            type="button"
+                            onClick={() =>
+                              setDraftBuilding((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      rotDeg:
+                                        btn.absolute !== undefined
+                                          ? btn.absolute
+                                          : (prev.rotDeg + (btn.delta ?? 0)) % 360,
+                                    }
+                                  : null
+                              )
+                            }
+                            className="flex-1 rounded-lg border border-white/12 bg-white/5 py-1 text-[10px] font-bold text-white/85 hover:bg-white/12 active:scale-95"
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Fine Position Nudge D-pad */}
+                    <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-1.5">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] font-semibold text-white/60">Geser:</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNudgeStep((s) => (s === 0.5 ? 2 : 0.5))
+                          }
+                          className="rounded-md border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#86efac]"
+                        >
+                          {nudgeStep}m
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { label: 'Geser kiri', east: -nudgeStep, south: 0, Icon: ArrowLeft },
+                            { label: 'Geser atas', east: 0, south: -nudgeStep, Icon: ArrowUp },
+                            { label: 'Geser bawah', east: 0, south: nudgeStep, Icon: ArrowDown },
+                            { label: 'Geser kanan', east: nudgeStep, south: 0, Icon: ArrowRight },
+                          ] as const
+                        ).map(({ label, east, south, Icon }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            aria-label={label}
+                            onClick={() =>
+                              setDraftBuilding((prev) => {
+                                if (!prev) return null;
+                                const latScale = 111320;
+                                const lonScale = 111320 * Math.cos((prev.lat * Math.PI) / 180);
+                                return {
+                                  ...prev,
+                                  lat:
+                                    Math.round((prev.lat - south / latScale) * 1000000) / 1000000,
+                                  lon:
+                                    Math.round((prev.lon + east / lonScale) * 1000000) / 1000000,
+                                };
+                              })
+                            }
+                            className="flex h-7 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white hover:bg-white/15 active:scale-95"
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -1090,7 +1500,17 @@ export function FullMapModal({
                           ? 'Nama toko (default: Indomaret)'
                           : draftBuilding.kind === 'billboard'
                             ? 'Judul billboard (opsional)'
-                            : 'Label (mis. Rumah Pak Budi, Warung Madura)'
+                            : draftBuilding.kind === 'jembatan'
+                              ? 'Nama jembatan (mis. Jembatan Gang 18)'
+                              : draftBuilding.kind === 'keramba_ikan'
+                                ? 'Nama kolam (mis. Ternak Lele / Nila)'
+                                : draftBuilding.kind === 'tanaman_sayur'
+                                  ? 'Label (mis. Kebun Sayur PKK)'
+                                  : draftBuilding.kind === 'tanaman_hias'
+                                    ? 'Label (mis. Taman Bunga RT)'
+                                    : draftBuilding.kind === 'pju'
+                                      ? 'Label PJU (opsional)'
+                                      : 'Label (mis. Rumah Pak Budi, Warung Madura)'
                       }
                       className="h-9 min-w-0 flex-1 rounded-xl border border-white/20 bg-[#0f141a] px-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#4ade80] focus:outline-none"
                     />
@@ -1124,28 +1544,35 @@ export function FullMapModal({
                 {mode === 'pick_center'
                   ? 'Ketuk titik RT/gang di peta untuk memindahkan pusat lahan kosong.'
                   : !hasAnyItem
-                    ? 'Lahan masih kosong! Tekan + Gang untuk gambar jalan atau + Bangunan untuk taruh rumah/warung.'
-                    : 'Ketuk + Gang / + Bangunan untuk lanjut membangun. Ketuk bangunan di peta untuk edit/hapus.'}
+                    ? 'Lahan masih kosong! Tekan + Jalur untuk jalan raya/gang/trotoar/sungai atau + Bangunan untuk rumah, jembatan, tanaman, PJU & ternak ikan.'
+                    : 'Ketuk + Jalur / + Bangunan untuk lanjut membangun. Ketuk bangunan di peta untuk geser, putar, atau hapus.'}
               </p>
 
               {hasAnyItem && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {customRoads.map((cr) => (
-                    <span
-                      key={cr.id}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/25 bg-[#1e293b] px-2 py-0.5 text-[10px] font-semibold text-white"
-                    >
-                      {cr.name}
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteCustomRoad(cr.id)}
-                        className="text-white/55 hover:text-[#fca5a5]"
-                        aria-label={`Hapus ${cr.name}`}
+                  {customRoads.map((cr) => {
+                    const meta = ROAD_KIND_META[cr.kind ?? 'gang_sedang'] ?? ROAD_KIND_META.gang_sedang;
+                    return (
+                      <span
+                        key={cr.id}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/25 bg-[#1e293b] px-2 py-0.5 text-[10px] font-semibold text-white"
                       >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
+                        <span
+                          style={{ backgroundColor: meta.color }}
+                          className="inline-block h-2 w-2 rounded-full"
+                        />
+                        {cr.name}
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteCustomRoad(cr.id)}
+                          className="text-white/55 hover:text-[#fca5a5]"
+                          aria-label={`Hapus ${cr.name}`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
                   {customBuildings.map((cb) => (
                     <button
                       key={cb.id}

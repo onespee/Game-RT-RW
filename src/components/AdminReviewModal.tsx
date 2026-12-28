@@ -40,6 +40,11 @@ const KIND_LABEL: Record<string, string> = {
   gapura: 'Gapura Gang',
   minimarket: 'Indomaret / Minimarket',
   billboard: 'Billboard Jalan',
+  jembatan: 'Jembatan Sungai',
+  keramba_ikan: 'Ternak Ikan (Keramba)',
+  tanaman_sayur: 'Tanaman Sayur',
+  tanaman_hias: 'Tanaman Hias',
+  pju: 'Lampu Jalan (PJU)',
 };
 
 function formatTimeShort(ts: number): string {

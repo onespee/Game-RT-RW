@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Move, X } from 'lucide-react';
 import {
   BuildingKind,
   BuildingOverride,
@@ -16,6 +16,7 @@ interface AdminBuildingModalProps {
     kind: BuildingKind;
   }) => Promise<string | null>;
   onResetDirect: (buildingId: string) => void;
+  onOpenMapTransform?: () => void;
   onClose: () => void;
 }
 
@@ -30,6 +31,11 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'gapura', label: 'Gapura Gang', note: 'Gerbang masuk bisa dilewati' },
   { id: 'minimarket', label: 'Indomaret', note: 'Minimarket kanopi merah-biru-kuning' },
   { id: 'billboard', label: 'Billboard Jalan', note: 'Reklame tiang bisa pasang gambar' },
+  { id: 'jembatan', label: 'Jembatan Sungai', note: 'Bisa dilewati melintasi sungai' },
+  { id: 'keramba_ikan', label: 'Ternak Ikan', note: 'Keramba jaring apung di sungai' },
+  { id: 'tanaman_sayur', label: 'Tanaman Sayur', note: 'Bedengan kangkung, sawi & tomat' },
+  { id: 'tanaman_hias', label: 'Tanaman Hias', note: 'Pot bunga & taman hias' },
+  { id: 'pju', label: 'Lampu Jalan (PJU)', note: 'Otomatis menyala malam hari' },
 ];
 
 export function AdminBuildingModal({
@@ -38,6 +44,7 @@ export function AdminBuildingModal({
   submitting,
   onSaveDirect,
   onResetDirect,
+  onOpenMapTransform,
   onClose,
 }: AdminBuildingModalProps) {
   const [label, setLabel] = useState(existing?.label ?? building.name ?? '');
@@ -93,6 +100,17 @@ export function AdminBuildingModal({
         <p className="mt-2.5 rounded-xl border border-emerald-400/30 bg-emerald-950/35 px-2.5 py-1.5 text-[11px] leading-snug text-emerald-100">
           Ketik nama bebas dan langsung tersimpan tanpa menunggu persetujuan Admin (sementara).
         </p>
+
+        {onOpenMapTransform && (
+          <button
+            type="button"
+            onClick={onOpenMapTransform}
+            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#4ade80]/50 bg-[#4ade80]/15 px-3 text-xs font-bold text-[#86efac] hover:bg-[#4ade80]/25 active:scale-[0.98]"
+          >
+            <Move className="h-4 w-4" />
+            Geser &amp; Putar Posisi di Peta
+          </button>
+        )}
 
         <div className="mt-3 space-y-2.5">
           <label className="block">

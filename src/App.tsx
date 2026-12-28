@@ -27,6 +27,7 @@ import {
   CitizenFlags,
   CustomBuilding,
   CustomRoad,
+  CustomRoadKind,
   DamageableFacilityId,
   DaySummaryData,
   DialogueChoice,
@@ -106,6 +107,7 @@ import {
   DEFAULT_FACILITY_LEVELS,
   FACILITY_UPGRADES,
   ROAD_BUILD_REWARD,
+  ROAD_KIND_META,
   calculateMonthlyRtDues,
   computeWorldFacilities,
   createDailyMissions,
@@ -314,6 +316,7 @@ export default function App() {
   const [fullMapOpen, setFullMapOpen] = useState(false);
   const [startBuildChoice, setStartBuildChoice] = useState<BuildStartChoice>('rumah_pemain');
   const [mapInitialTarget, setMapInitialTarget] = useState<BuildStartChoice | null>(null);
+  const [mapInitialEditId, setMapInitialEditId] = useState<string | null>(null);
   const [duesPaidMonth, setDuesPaidMonth] = useState<number>(() => loadSave()?.duesPaidMonth ?? 0);
   const [proposeMode, setProposeMode] = useState(false);
   const [alleyCamMode, setAlleyCamMode] = useState(false);
@@ -1585,6 +1588,7 @@ export default function App() {
   const handleCreateCustomRoad = useCallback(
     async (input: {
       name: string;
+      kind?: CustomRoadKind;
       width?: number;
       points: Array<{ lat: number; lon: number }>;
     }): Promise<string | null> => {
@@ -1595,10 +1599,11 @@ export default function App() {
       setCustomRoads(res.roads);
       customRoadsRef.current = res.roads;
       syncCustomWorld(rawMapData, res.roads, customBuildings, overrides);
-      applyDelta({ dompet: ROAD_BUILD_REWARD, guyub: 4 });
+      const meta = ROAD_KIND_META[input.kind ?? 'gang_sedang'] ?? ROAD_KIND_META.gang_sedang;
+      applyDelta({ dompet: meta.reward, guyub: meta.guyub });
       showToast({
-        title: `Gang ditambahkan! +${formatRupiah(ROAD_BUILD_REWARD)}`,
-        body: `"${res.road.name}" aktif di ruang ${code}. Uang saku masuk dompet!`,
+        title: `${meta.label} ditambahkan! +${formatRupiah(meta.reward)}`,
+        body: `"${res.road.name}" — ${meta.note}.`,
         tone: 'good',
       });
       return null;
@@ -2619,7 +2624,7 @@ export default function App() {
       <aside className="hidden lg:flex w-64 flex-col gap-5 text-[#f4f6f8]">
         <div>
           <p className="text-xs font-medium text-[#fcd34d]">Dinoyo RT 1 / RW 5</p>
-          <h1 className="font-display mt-1 text-3xl font-bold leading-tight">Warga Teladan</h1>
+          <h1 className="font-display mt-1 text-3xl font-bold leading-tight">OYI, REK!</h1>
           <p className="mt-2 text-xs leading-relaxed text-white/65">
             Mulai dari lahan kosong di RT 1 / RW 5 Dinoyo. Gambar gang & bangun rumah sendiri sesuai
             peta asli Google Maps.
@@ -3195,9 +3200,11 @@ export default function App() {
                 objectiveText={beaconTarget?.label ?? activeMission?.title ?? 'Bangun RT 1 / RW 5'}
                 distanceMeters={distanceMeters}
                 initialBuildTarget={mapInitialTarget}
+                initialEditBuildingId={mapInitialEditId}
                 onClose={() => {
                   setFullMapOpen(false);
                   setMapInitialTarget(null);
+                  setMapInitialEditId(null);
                 }}
               />
             )}
@@ -3224,6 +3231,18 @@ export default function App() {
                 submitting={submittingProposal}
                 onSaveDirect={handleSaveOverrideDirect}
                 onResetDirect={handleResetOverrideAdmin}
+                onOpenMapTransform={
+                  customBuildings.some((cb) => cb.id === editingBuilding.id)
+                    ? () => {
+                        audio.playTap();
+                        const targetId = editingBuilding.id;
+                        setEditingBuilding(null);
+                        setMapInitialTarget(null);
+                        setMapInitialEditId(targetId);
+                        setFullMapOpen(true);
+                      }
+                    : undefined
+                }
                 onClose={() => setEditingBuilding(null)}
               />
             )}

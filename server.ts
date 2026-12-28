@@ -48,6 +48,19 @@ const ALLOWED_KINDS = new Set([
   'gapura',
   'minimarket',
   'billboard',
+  'jembatan',
+  'tanaman_sayur',
+  'tanaman_hias',
+  'pju',
+  'keramba_ikan',
+]);
+
+const ALLOWED_ROAD_KINDS = new Set([
+  'jalan_raya',
+  'gang_sedang',
+  'gang_kecil',
+  'trotoar',
+  'sungai',
 ]);
 
 const ALLOWED_ROLES = new Set([
@@ -82,6 +95,7 @@ type StoredAdminAuth = { salt: string; hash: string; createdAt: number };
 type StoredCustomRoad = {
   id: string;
   name: string;
+  kind?: string;
   width: number;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
@@ -1167,30 +1181,32 @@ async function startServer() {
   app.post('/api/osm/custom-roads', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = String(body.name ?? '').trim().slice(0, 40);
-    const rawWidth = Number(body.width ?? 5.6);
-    const width = Number.isFinite(rawWidth) ? Math.min(9, Math.max(3.5, rawWidth)) : 5.6;
+    const rawKind = String(body.kind ?? 'gang_sedang').trim();
+    const kind = ALLOWED_ROAD_KINDS.has(rawKind) ? rawKind : 'gang_sedang';
+    const rawWidth = Number(body.width ?? 5.2);
+    const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(1.5, rawWidth)) : 5.2;
     const rawPoints = body.points;
 
     if (!name) {
-      res.status(400).json({ error: 'Isi nama gang/jalan terlebih dahulu (mis. Gang 18).' });
+      res.status(400).json({ error: 'Isi nama jalur terlebih dahulu (mis. Jl. Dinoyo, Trotoar, Sungai).' });
       return;
     }
     if (!Array.isArray(rawPoints) || rawPoints.length < 2 || rawPoints.length > 30) {
-      res.status(400).json({ error: 'Titik garis jalan harus berjumlah 2 sampai 30 titik.' });
+      res.status(400).json({ error: 'Titik garis jalur harus berjumlah 2 sampai 30 titik.' });
       return;
     }
 
     const points: Array<{ lat: number; lon: number }> = [];
     for (const pt of rawPoints) {
       if (!pt || typeof pt !== 'object') {
-        res.status(400).json({ error: 'Format titik jalan tidak valid.' });
+        res.status(400).json({ error: 'Format titik jalur tidak valid.' });
         return;
       }
       const p = pt as { lat?: unknown; lon?: unknown };
       const lat = Number(p.lat);
       const lon = Number(p.lon);
       if (!Number.isFinite(lat) || lat < -85 || lat > 85 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-        res.status(400).json({ error: 'Koordinat titik jalan di luar jangkauan.' });
+        res.status(400).json({ error: 'Koordinat titik jalur di luar jangkauan.' });
         return;
       }
       points.push({
@@ -1202,6 +1218,7 @@ async function startServer() {
     const road: StoredCustomRoad = {
       id: `cr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       name,
+      kind,
       width: Math.round(width * 10) / 10,
       points,
       createdAt: Date.now(),
@@ -1259,9 +1276,9 @@ async function startServer() {
       return;
     }
 
-    const width = Number.isFinite(rawW) ? Math.min(24, Math.max(3, rawW)) : 8.5;
+    const width = Number.isFinite(rawW) ? Math.min(24, Math.max(0.8, rawW)) : 8.5;
     const depth = Number.isFinite(rawD) ? Math.min(24, Math.max(0.6, rawD)) : 7;
-    const height = Number.isFinite(rawH) ? Math.min(16, Math.max(2.8, rawH)) : 4.2;
+    const height = Number.isFinite(rawH) ? Math.min(16, Math.max(0.5, rawH)) : 4.2;
     const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
     const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
 
@@ -1333,9 +1350,9 @@ async function startServer() {
       kind,
       lat: Math.round(rawLat * 1000000) / 1000000,
       lon: Math.round(rawLon * 1000000) / 1000000,
-      width: Number.isFinite(rawW) ? Math.round(Math.min(24, Math.max(3, rawW)) * 10) / 10 : prev.width,
+      width: Number.isFinite(rawW) ? Math.round(Math.min(24, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
       depth: Number.isFinite(rawD) ? Math.round(Math.min(24, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-      height: Number.isFinite(rawH) ? Math.round(Math.min(16, Math.max(2.8, rawH)) * 10) / 10 : prev.height,
+      height: Number.isFinite(rawH) ? Math.round(Math.min(16, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
       rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
       imageUrl: nextImageUrl,
     };

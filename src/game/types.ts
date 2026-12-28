@@ -29,9 +29,17 @@ export interface MapRoad {
   points: Vec2[];
 }
 
+export type CustomRoadKind =
+  | 'jalan_raya'
+  | 'gang_sedang'
+  | 'gang_kecil'
+  | 'trotoar'
+  | 'sungai';
+
 export interface CustomRoad {
   id: string;
   name: string;
+  kind?: CustomRoadKind;
   width: number;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
@@ -61,7 +69,12 @@ export type BuildingKind =
   | 'ruko'
   | 'gapura'
   | 'minimarket'
-  | 'billboard';
+  | 'billboard'
+  | 'jembatan'
+  | 'tanaman_sayur'
+  | 'tanaman_hias'
+  | 'pju'
+  | 'keramba_ikan';
 
 export interface BuildingOverride {
   buildingId: string;

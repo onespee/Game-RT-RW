@@ -3127,4 +3127,449 @@ export function buildDamageMarkerSprite(label: string): THREE.Sprite {
   return sprite;
 }
 
+export function createRiverTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 256, 0);
+    grad.addColorStop(0, '#0c5c75');
+    grad.addColorStop(0.25, '#0d7fa1');
+    grad.addColorStop(0.5, '#1498bd');
+    grad.addColorStop(0.75, '#0d7fa1');
+    grad.addColorStop(1, '#0c5c75');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle flowing ripples & white foam streaks along Y
+    for (let i = 0; i < 48; i++) {
+      const x = (i * 53) % 256;
+      const y = (i * 71) % 256;
+      const w = 6 + (i % 5) * 4;
+      const h = 24 + (i % 4) * 14;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(224,247,250,0.38)' : 'rgba(125,211,252,0.22)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, w * 0.45, h, 4);
+      ctx.fill();
+      if (y + h > 256) {
+        ctx.beginPath();
+        ctx.roundRect(x, y - 256, w * 0.45, h, 4);
+        ctx.fill();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2);
+  return tex;
+}
+
+export function buildJembatan(
+  width: number,
+  depth: number,
+  label?: string
+): THREE.Group {
+  const g = new THREE.Group();
+  const w = Math.max(3.6, width);
+  const d = Math.max(3.0, depth);
+  const deckH = 0.42;
+
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.85 });
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0x9c6c42, roughness: 0.88 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.45 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65 });
+
+  // Main deck slab raised gently above river
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), plankMat);
+  deck.position.y = deckH;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  g.add(deck);
+
+  // Ramp slopes on front (+Z) and back (-Z) ends so player walks smoothly onto bridge
+  const rampLen = 1.15;
+  [-1, 1].forEach((side) => {
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, rampLen), concreteMat);
+    ramp.position.set(0, deckH * 0.48, side * (d / 2 + rampLen * 0.42));
+    ramp.rotation.x = side * 0.28;
+    ramp.receiveShadow = true;
+    g.add(ramp);
+  });
+
+  // Side concrete curbs
+  const curbGeo = new THREE.BoxGeometry(0.28, 0.24, d + 0.1);
+  [-1, 1].forEach((side) => {
+    const curb = new THREE.Mesh(curbGeo, concreteMat);
+    curb.position.set(side * (w / 2 - 0.14), deckH + 0.18, 0);
+    curb.castShadow = true;
+    g.add(curb);
+  });
+
+  // Bridge side railings & posts along left/right edges (open on front +Z & back -Z)
+  const postCount = Math.max(2, Math.round(d / 2.2) + 1);
+  [-1, 1].forEach((side) => {
+    const px = side * (w / 2 - 0.14);
+    for (let i = 0; i < postCount; i++) {
+      const pz = -d / 2 + 0.18 + (i / (postCount - 1)) * (d - 0.36);
+      const isEnd = i === 0 || i === postCount - 1;
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(isEnd ? 0.24 : 0.14, isEnd ? 1.18 : 1.0, isEnd ? 0.24 : 0.14),
+        isEnd ? accentMat : concreteMat
+      );
+      post.position.set(px, deckH + (isEnd ? 0.68 : 0.6), pz);
+      post.castShadow = true;
+      g.add(post);
+    }
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, d - 0.2), railMat);
+    topRail.position.set(px, deckH + 1.02, 0);
+    g.add(topRail);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, d - 0.2), railMat);
+    midRail.position.set(px, deckH + 0.64, 0);
+    g.add(midRail);
+  });
+
+  // Support arches/piers underneath sides
+  const pierGeo = new THREE.BoxGeometry(w, 0.4, 0.45);
+  [-d * 0.32, d * 0.32].forEach((pz) => {
+    const pier = new THREE.Mesh(pierGeo, concreteMat);
+    pier.position.set(0, 0.15, pz);
+    g.add(pier);
+  });
+
+  if (label) {
+    const sprite = buildBuildingLabelSprite(label, '#f87171');
+    sprite.position.set(0, 2.35, 0);
+    sprite.scale.multiplyScalar(0.8);
+    g.add(sprite);
+  }
+  return g;
+}
+
+export function buildTanamanSayur(width: number, depth: number): THREE.Group {
+  const g = new THREE.Group();
+  const w = Math.max(2.0, width);
+  const d = Math.max(1.5, depth);
+
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.96 });
+  const leafMats = [
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.75 }),
+  ];
+  const stakeMat = new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.9 });
+  const tomatoMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+
+  // Raised wooden planter frame + rich dark soil
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.32, d), woodMat);
+  bed.position.y = 0.16;
+  bed.castShadow = true;
+  bed.receiveShadow = true;
+  g.add(bed);
+
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(w - 0.24, 0.12, d - 0.24), soilMat);
+  soil.position.y = 0.29;
+  soil.receiveShadow = true;
+  g.add(soil);
+
+  // Neat rows of leafy vegetables (sawi, kangkung, tomat/cabai)
+  const cols = Math.max(2, Math.floor((w - 0.5) / 0.75));
+  const rows = Math.max(2, Math.floor((d - 0.4) / 0.65));
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const px = -w / 2 + 0.5 + (cols === 1 ? 0 : (c / (cols - 1)) * (w - 1.0));
+      const pz = -d / 2 + 0.45 + (rows === 1 ? 0 : (r / (rows - 1)) * (d - 0.9));
+      const isTomato = (r + c) % 3 === 0;
+      const mat = leafMats[(r + c) % leafMats.length];
+
+      const clump = new THREE.Mesh(new THREE.DodecahedronGeometry(isTomato ? 0.24 : 0.2, 0), mat);
+      clump.scale.set(1.1, isTomato ? 1.35 : 0.75, 1.1);
+      clump.position.set(px, isTomato ? 0.6 : 0.46, pz);
+      clump.castShadow = true;
+      g.add(clump);
+
+      if (isTomato) {
+        const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.85, 6), stakeMat);
+        stake.position.set(px + 0.06, 0.72, pz);
+        g.add(stake);
+
+        const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), tomatoMat);
+        fruit.position.set(px - 0.12, 0.62, pz + 0.14);
+        g.add(fruit);
+      }
+    }
+  }
+
+  // Watering can beside front corner
+  const canMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.45 });
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.28, 10), canMat);
+  can.position.set(w / 2 - 0.3, 0.48, d / 2 - 0.28);
+  g.add(can);
+
+  return g;
+}
+
+export function buildTanamanHias(width: number, depth: number): THREE.Group {
+  const g = new THREE.Group();
+  const w = Math.max(1.8, width);
+  const d = Math.max(1.4, depth);
+
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.82 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.95 });
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.75 });
+  const shrubMats = [
+    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.78 }),
+  ];
+  const flowerMats = [
+    new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.55 }),
+  ];
+
+  // Clean bordered flower bed
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), curbMat);
+  frame.position.y = 0.11;
+  frame.castShadow = true;
+  frame.receiveShadow = true;
+  g.add(frame);
+
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(w - 0.22, 0.1, d - 0.22), soilMat);
+  soil.position.y = 0.2;
+  soil.receiveShadow = true;
+  g.add(soil);
+
+  const cols = Math.max(2, Math.floor(w / 0.95));
+  for (let c = 0; c < cols; c++) {
+    const px = -w / 2 + 0.55 + (cols === 1 ? 0 : (c / (cols - 1)) * (w - 1.1));
+    const pz = (c % 2 === 0 ? -1 : 1) * Math.min(0.45, d * 0.2);
+
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.19, 0.34, 10), potMat);
+    pot.position.set(px, 0.38, pz);
+    pot.castShadow = true;
+    g.add(pot);
+
+    const bush = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.38 + (c % 2) * 0.08, 1),
+      shrubMats[c % shrubMats.length]
+    );
+    bush.position.set(px, 0.78 + (c % 2) * 0.14, pz);
+    bush.castShadow = true;
+    g.add(bush);
+
+    for (let f = 0; f < 3; f++) {
+      const ang = (f / 3) * Math.PI * 2 + c;
+      const flower = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 8, 6),
+        flowerMats[(c + f) % flowerMats.length]
+      );
+      flower.position.set(
+        px + Math.cos(ang) * 0.26,
+        0.92 + (c % 2) * 0.12 + (f % 2) * 0.1,
+        pz + Math.sin(ang) * 0.24
+      );
+      g.add(flower);
+    }
+  }
+
+  return g;
+}
+
+export function buildPju(height = 6.2): {
+  group: THREE.Group;
+  lampBulb: THREE.MeshStandardMaterial;
+} {
+  const g = new THREE.Group();
+  const h = Math.max(4.4, Math.min(9.0, height));
+
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+  const poleMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    metalness: 0.65,
+    roughness: 0.35,
+  });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.55,
+    roughness: 0.4,
+  });
+  const lampBulb = new THREE.MeshStandardMaterial({
+    color: 0xfff8d6,
+    emissive: 0xffd166,
+    emissiveIntensity: 0.45,
+    roughness: 0.2,
+  });
+
+  // Concrete footing base
+  const footing = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.48, 10), baseMat);
+  footing.position.y = 0.24;
+  footing.castShadow = true;
+  footing.receiveShadow = true;
+  g.add(footing);
+
+  // Tall tapered galvanized steel pole
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, h, 10), poleMat);
+  pole.position.y = h / 2 + 0.35;
+  pole.castShadow = true;
+  g.add(pole);
+
+  // Bracket arm reaching out toward local +Z (matches MUKA rotation handle!)
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 1.55), poleMat);
+  arm.position.set(0, h + 0.42, 0.72);
+  arm.rotation.x = -0.16;
+  arm.castShadow = true;
+  g.add(arm);
+
+  // Solar panel mounted on top
+  const panel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.72, 0.05, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.2 })
+  );
+  panel.position.set(0, h + 0.72, 0.02);
+  panel.rotation.x = 0.25;
+  g.add(panel);
+
+  // Modern LED luminaire head
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.72), headMat);
+  head.position.set(0, h + 0.52, 1.55);
+  head.castShadow = true;
+  g.add(head);
+
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.56), lampBulb);
+  lens.position.set(0, h + 0.43, 1.55);
+  g.add(lens);
+
+  return { group: g, lampBulb };
+}
+
+export function buildKerambaIkan(
+  width: number,
+  depth: number,
+  label?: string
+): {
+  group: THREE.Group;
+  fishList: Array<{ mesh: THREE.Object3D; rx: number; rz: number; speed: number; phase: number }>;
+} {
+  const g = new THREE.Group();
+  const w = Math.max(3.0, width);
+  const d = Math.max(2.4, depth);
+
+  const bambooMat = new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.85 });
+  const drumMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
+  const netMat = new THREE.MeshStandardMaterial({
+    color: 0x059669,
+    roughness: 0.85,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0891b2,
+    roughness: 0.22,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.82,
+  });
+
+  // Floating pond/cage water inside
+  const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 0.22, d - 0.3), waterMat);
+  water.position.y = 0.14;
+  water.receiveShadow = true;
+  g.add(water);
+
+  // Floating blue plastic drums at 4 corners
+  const drumGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.62, 10);
+  drumGeo.rotateZ(Math.PI / 2);
+  [
+    [-w / 2, -d / 2 + 0.2],
+    [w / 2, -d / 2 + 0.2],
+    [-w / 2, d / 2 - 0.2],
+    [w / 2, d / 2 - 0.2],
+  ].forEach(([dx, dz]) => {
+    const drum = new THREE.Mesh(drumGeo, drumMat);
+    drum.position.set(dx, 0.22, dz);
+    drum.castShadow = true;
+    g.add(drum);
+  });
+
+  // Bamboo perimeter frame & net walls
+  const railH = 0.46;
+  const frontBackGeo = new THREE.BoxGeometry(w + 0.3, 0.14, 0.16);
+  const sideGeo = new THREE.BoxGeometry(0.16, 0.14, d + 0.3);
+  [-1, 1].forEach((side) => {
+    const fb = new THREE.Mesh(frontBackGeo, bambooMat);
+    fb.position.set(0, railH, side * (d / 2));
+    fb.castShadow = true;
+    g.add(fb);
+
+    const sd = new THREE.Mesh(sideGeo, bambooMat);
+    sd.position.set(side * (w / 2), railH, 0);
+    sd.castShadow = true;
+    g.add(sd);
+
+    const netFB = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 0.52), netMat);
+    netFB.position.set(0, 0.36, side * (d / 2 - 0.08));
+    g.add(netFB);
+
+    const netS = new THREE.Mesh(new THREE.PlaneGeometry(d - 0.1, 0.52), netMat);
+    netS.rotation.y = Math.PI / 2;
+    netS.position.set(side * (w / 2 - 0.08), 0.36, 0);
+    g.add(netS);
+  });
+
+  // Corner bamboo stakes + feed bucket
+  [-1, 1].forEach((sx) => {
+    [-1, 1].forEach((sz) => {
+      const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.05, 6), bambooMat);
+      stake.position.set(sx * (w / 2), 0.52, sz * (d / 2));
+      g.add(stake);
+    });
+  });
+
+  const bucket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.14, 0.3, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 })
+  );
+  bucket.position.set(w / 2 - 0.32, 0.55, d / 2 - 0.32);
+  g.add(bucket);
+
+  // Swimming fish (nila merah / koi / mas) inside the cage
+  const fishColors = [0xf97316, 0xfacc15, 0xe2e8f0, 0xef4444, 0xfb923c];
+  const fishList: Array<{ mesh: THREE.Object3D; rx: number; rz: number; speed: number; phase: number }> = [];
+  const count = 6;
+  for (let i = 0; i < count; i++) {
+    const fg = new THREE.Group();
+    const fMat = new THREE.MeshStandardMaterial({ color: fishColors[i % fishColors.length], roughness: 0.35 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), fMat);
+    body.scale.set(0.6, 0.55, 1.75);
+    fg.add(body);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.16, 4), fMat);
+    tail.rotation.x = Math.PI / 2;
+    tail.position.z = -0.22;
+    fg.add(tail);
+    fg.position.y = 0.27;
+    g.add(fg);
+
+    fishList.push({
+      mesh: fg,
+      rx: Math.max(0.55, (w - 1.2) * (0.28 + (i % 3) * 0.1)),
+      rz: Math.max(0.45, (d - 1.1) * (0.26 + ((i + 1) % 3) * 0.1)),
+      speed: (i % 2 === 0 ? 1 : -1) * (0.7 + (i % 3) * 0.28),
+      phase: (i / count) * Math.PI * 2,
+    });
+  }
+
+  const sprite = buildBuildingLabelSprite(label || 'TERNAK IKAN', '#06b6d4');
+  sprite.position.set(0, 1.85, 0);
+  sprite.scale.multiplyScalar(0.75);
+  g.add(sprite);
+
+  return { group: g, fishList };
+}
+
 

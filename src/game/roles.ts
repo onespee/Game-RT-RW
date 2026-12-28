@@ -4,6 +4,7 @@ import {
   BuildStartChoice,
   CustomBuilding,
   CustomRoad,
+  CustomRoadKind,
   DayPhase,
   FacilityKey,
   FacilityLevels,
@@ -463,6 +464,106 @@ export const BUILDING_REWARDS: Record<
     shortLabel: 'Indomaret',
     sender: 'Pak RW 05',
     guyub: 16,
+  },
+  jembatan: {
+    reward: 35000,
+    label: 'Jembatan Sungai',
+    shortLabel: 'Jembatan',
+    sender: 'Pak RW 05',
+    guyub: 15,
+  },
+  keramba_ikan: {
+    reward: 30000,
+    label: 'Ternak Ikan (Keramba)',
+    shortLabel: 'Keramba Ikan',
+    sender: 'Karang Taruna',
+    guyub: 12,
+  },
+  tanaman_sayur: {
+    reward: 15000,
+    label: 'Kebun Sayur',
+    shortLabel: 'Tanaman Sayur',
+    sender: 'Ibu PKK',
+    guyub: 10,
+  },
+  tanaman_hias: {
+    reward: 12000,
+    label: 'Tanaman Hias',
+    shortLabel: 'Tanaman Hias',
+    sender: 'Ibu PKK',
+    guyub: 9,
+  },
+  pju: {
+    reward: 18000,
+    label: 'Lampu Jalan (PJU)',
+    shortLabel: 'PJU',
+    sender: 'Pak RT 01',
+    guyub: 11,
+  },
+};
+
+export const ROAD_KIND_META: Record<
+  CustomRoadKind,
+  {
+    label: string;
+    shortLabel: string;
+    defaultWidth: number;
+    color: string;
+    note: string;
+    reward: number;
+    guyub: number;
+    placeholder: string;
+  }
+> = {
+  jalan_raya: {
+    label: 'Jalan Raya',
+    shortLabel: 'Jl. Raya',
+    defaultWidth: 8.0,
+    color: '#475569',
+    note: 'Mobil & motor lewat',
+    reward: 25000,
+    guyub: 8,
+    placeholder: 'Nama jalan (mis. Jl. Raya Dinoyo)',
+  },
+  gang_sedang: {
+    label: 'Gang Sedang',
+    shortLabel: 'Gang Sedang',
+    defaultWidth: 5.2,
+    color: '#94a3b8',
+    note: 'Hanya motor lewat (tanpa mobil)',
+    reward: ROAD_BUILD_REWARD,
+    guyub: 5,
+    placeholder: 'Nama gang (mis. Gang 18, Gang Masjid)',
+  },
+  gang_kecil: {
+    label: 'Gang Kecil',
+    shortLabel: 'Gang Kecil',
+    defaultWidth: 3.0,
+    color: '#d6bfa1',
+    note: 'Hanya jalan kaki',
+    reward: 12000,
+    guyub: 5,
+    placeholder: 'Nama gang kecil (mis. Gang Buntu)',
+  },
+  trotoar: {
+    label: 'Trotoar',
+    shortLabel: 'Trotoar',
+    defaultWidth: 2.2,
+    color: '#e2e8f0',
+    note: 'Jalur khusus pejalan kaki',
+    reward: 12000,
+    guyub: 6,
+    placeholder: 'Nama trotoar (mis. Trotoar Jl. MT Haryono)',
+  },
+  sungai: {
+    label: 'Aliran Sungai',
+    shortLabel: 'Sungai',
+    defaultWidth: 4.6,
+    color: '#0ea5e9',
+    note: 'Bisa usaha ternak ikan & jembatan',
+    reward: 20000,
+    guyub: 8,
+    placeholder: 'Nama sungai (mis. Kali Brantas / Selokan RT)',
   },
 };
 

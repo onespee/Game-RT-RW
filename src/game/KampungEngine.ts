@@ -26,24 +26,30 @@ import {
   buildExtrudedHouse,
   buildGapura,
   buildGotSpot,
+  buildJembatan,
   buildJemuran,
+  buildKerambaIkan,
   buildLandmarkZone,
   buildMallLandmark,
   buildMinimarket,
   buildMotorMatic,
   buildMusala,
   buildNpcGroup,
+  buildPju,
   buildPortalGang,
   buildPoskamling,
   buildRoadLabelSprite,
   buildRuko,
   buildRumahPemain,
   buildStreetLamp,
+  buildTanamanHias,
+  buildTanamanSayur,
   buildTree,
   buildTroublemakerRig,
   buildVehicleMesh,
   buildWarungMbaSri,
   CharacterRig,
+  createRiverTexture,
 } from './models';
 
 export interface ThreatEventPayload {
@@ -306,7 +312,17 @@ export class KampungEngine {
   private rainLines: THREE.LineSegments | null = null;
   private rainPositions: Float32Array | null = null;
 
-  // Traffic (mobil & motor on main roads)
+  // River & fish pond animation state
+  private riverTex: THREE.CanvasTexture | null = null;
+  private swimmingFish: Array<{
+    mesh: THREE.Object3D;
+    rx: number;
+    rz: number;
+    speed: number;
+    phase: number;
+  }> = [];
+
+  // Traffic (mobil & motor on main roads / motor only on gang sedang)
   private trafficGroup = new THREE.Group();
   private trafficSegments: Array<{
     ax: number;
@@ -316,6 +332,7 @@ export class KampungEngine {
     dx: number;
     dz: number;
     len: number;
+    allowCars: boolean;
   }> = [];
   private vehicles: Array<{
     kind: 'mobil' | 'motor';
@@ -879,6 +896,7 @@ export class KampungEngine {
     this.gotTrashGroups = [];
     this.jemuranClothes = null;
     this.paketMesh = null;
+    this.swimmingFish = [];
 
     // Ground plane extending beyond playable zone to horizon fog
     const ground = new THREE.Mesh(
@@ -918,10 +936,72 @@ export class KampungEngine {
     const placedRoadLabels: Array<{ name: string; x: number; z: number }> = [];
     const genericRoadNames = new Set(['Jalan Dinoyo', 'Gang Dinoyo', '']);
 
+    const highwayCenterStripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const gangKecilMat = new THREE.MeshStandardMaterial({
+      color: 0xc8b39b,
+      map: this.textures.asphalt,
+      roughness: 0.94,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const trotoarMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe2ea,
+      roughness: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const trotoarCurbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+    const riverBankMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+    if (!this.riverTex) {
+      this.riverTex = createRiverTexture();
+    }
+    const riverWaterMat = new THREE.MeshStandardMaterial({
+      map: this.riverTex,
+      roughness: 0.22,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.9,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const highwayMat = new THREE.MeshStandardMaterial({
+      color: 0x3b424c,
+      map: this.textures.asphalt,
+      roughness: 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
     for (const r of this.map.roads) {
-      const isCustom = r.kind === 'custom_gang';
-      const segMat = isCustom ? customRoadMat : roadMat;
-      const segY = isCustom ? 0.048 : 0.04;
+      const isTrotoar = r.kind === 'trotoar';
+      const isSungai = r.kind === 'sungai';
+      const isJalanRaya = r.kind === 'jalan_raya';
+      const isGangKecil = r.kind === 'gang_kecil';
+      const isCustom =
+        r.kind === 'custom_gang' ||
+        isJalanRaya ||
+        r.kind === 'gang_sedang' ||
+        isGangKecil ||
+        isTrotoar ||
+        isSungai;
+
+      const segMat = isSungai
+        ? riverWaterMat
+        : isTrotoar
+          ? trotoarMat
+          : isGangKecil
+            ? gangKecilMat
+            : isJalanRaya
+              ? highwayMat
+              : isCustom
+                ? customRoadMat
+                : roadMat;
+      const segY = isSungai ? 0.03 : isTrotoar ? 0.11 : isCustom ? 0.048 : 0.04;
+      const segHeight = isTrotoar ? 0.18 : isSungai ? 0.06 : 0.08;
       let bestSegMid: { x: number; z: number; len: number } | null = null;
 
       for (let i = 0; i < r.points.length - 1; i++) {
@@ -935,7 +1015,7 @@ export class KampungEngine {
         const mz = (a.z + b.z) / 2;
         const angle = Math.atan2(dx, dz);
         const seg = new THREE.Mesh(
-          new THREE.BoxGeometry(r.width, 0.08, len + r.width * 0.5),
+          new THREE.BoxGeometry(r.width, segHeight, len + r.width * 0.45),
           segMat
         );
         seg.position.set(mx, segY, mz);
@@ -943,15 +1023,50 @@ export class KampungEngine {
         seg.receiveShadow = true;
         this.worldGroup.add(seg);
 
-        // Lv 2+: crisp sidewalk curbs on both edges
-        if (curbMat && len >= 3.2) {
+        // River stone embankments (tanggul batu kali)
+        if (isSungai && len >= 1.5) {
+          const nx = dz / len;
+          const nz = -dx / len;
+          const bankOffset = r.width / 2 + 0.24;
+          [-1, 1].forEach((side) => {
+            const bank = new THREE.Mesh(
+              new THREE.BoxGeometry(0.48, 0.34, len + 0.4),
+              riverBankMat
+            );
+            bank.position.set(mx + nx * bankOffset * side, 0.12, mz + nz * bankOffset * side);
+            bank.rotation.y = angle;
+            bank.castShadow = true;
+            bank.receiveShadow = true;
+            this.worldGroup.add(bank);
+          });
+        }
+
+        // Trotoar side curb trim
+        if (isTrotoar && len >= 1.5) {
+          const nx = dz / len;
+          const nz = -dx / len;
+          const edgeOffset = r.width / 2 + 0.08;
+          [-1, 1].forEach((side) => {
+            const edge = new THREE.Mesh(
+              new THREE.BoxGeometry(0.16, 0.22, len + 0.1),
+              trotoarCurbMat
+            );
+            edge.position.set(mx + nx * edgeOffset * side, 0.11, mz + nz * edgeOffset * side);
+            edge.rotation.y = angle;
+            this.worldGroup.add(edge);
+          });
+        }
+
+        // Lv 2+ curbs on vehicle roads (not sungai/trotoar/gang_kecil)
+        if (!isSungai && !isTrotoar && !isGangKecil && (curbMat || isJalanRaya) && len >= 3.2) {
           const nx = dz / len;
           const nz = -dx / len;
           const curbOffset = r.width / 2 + 0.14;
+          const activeCurb = curbMat ?? trotoarCurbMat;
           [-1, 1].forEach((side) => {
             const curb = new THREE.Mesh(
               new THREE.BoxGeometry(0.28, 0.15, len),
-              curbMat
+              activeCurb
             );
             curb.position.set(mx + nx * curbOffset * side, segY + 0.055, mz + nz * curbOffset * side);
             curb.rotation.y = angle;
@@ -960,8 +1075,13 @@ export class KampungEngine {
           });
         }
 
-        // Lv 3: Boulevard dashed center lane stripes
-        if (stripeMat && len >= 4.0) {
+        // Dashed center stripes: ALWAYS on Jalan Raya (yellow) and on Lv 3 roads (white)
+        const activeStripe = isJalanRaya
+          ? highwayCenterStripeMat
+          : !isSungai && !isTrotoar && !isGangKecil
+            ? stripeMat
+            : null;
+        if (activeStripe && len >= 4.0) {
           const ux = dx / len;
           const uz = dz / len;
           const step = 4.2;
@@ -970,7 +1090,7 @@ export class KampungEngine {
             const sz = a.z + uz * d;
             const dash = new THREE.Mesh(
               new THREE.BoxGeometry(0.18, 0.02, Math.min(1.9, len - d)),
-              stripeMat
+              activeStripe
             );
             dash.position.set(sx, segY + 0.052, sz);
             dash.rotation.y = angle;
@@ -1065,6 +1185,9 @@ export class KampungEngine {
       }
       const bw = Math.max(3.6, maxX - minX);
       const bd = Math.max(3.6, maxZ - minZ);
+      const poly0 = b.polygon[0];
+      const poly1 = b.polygon[1];
+      const buildingRotY = poly0 && poly1 ? -Math.atan2(poly1.z - poly0.z, poly1.x - poly0.x) : 0;
 
       let obj: THREE.Group;
       let badgeColor = '#f2b705';
@@ -1074,6 +1197,7 @@ export class KampungEngine {
       if (ov?.kind === 'poskamling') {
         const pk = buildPoskamling(this.textures, this.facilityLevels.poskamling);
         pk.group.position.set(b.cx, 0, b.cz);
+        pk.group.rotation.y = buildingRotY;
         this.kentonganMesh = pk.kentonganMesh;
         this.lampBulbMats.push(pk.lampBulb);
         const posLight = new THREE.PointLight(
@@ -1082,18 +1206,19 @@ export class KampungEngine {
           this.facilityLevels.poskamling === 3 ? 18 : 14,
           1.7
         );
-        posLight.position.set(b.cx, this.facilityLevels.poskamling === 3 ? 4.4 : 2.8, b.cz + 0.8);
-        this.worldGroup.add(posLight);
+        posLight.position.set(0, this.facilityLevels.poskamling === 3 ? 4.4 : 2.8, 0.8);
+        pk.group.add(posLight);
         this.nightLights.push(posLight);
         obj = pk.group;
         badgeColor = '#a3e635';
       } else if (ov?.kind === 'warung') {
         const w = buildWarungMbaSri(this.textures);
         w.group.position.set(b.cx, 0, b.cz);
+        w.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(w.lampBulb);
         const wLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
-        wLight.position.set(b.cx + 2, 2.4, b.cz);
-        this.worldGroup.add(wLight);
+        wLight.position.set(2, 2.4, 0);
+        w.group.add(wLight);
         this.nightLights.push(wLight);
         obj = w.group;
         badgeColor = '#fb923c';
@@ -1105,14 +1230,16 @@ export class KampungEngine {
           obj.scale.set(s, s * 0.9, s);
         }
         obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
         badgeColor = '#34d399';
       } else if (effectiveKind === 'balai_rt') {
         const br = buildBalaiRt(ov?.label || b.name || 'BALAI RT', this.textures);
         br.group.position.set(b.cx, 0, b.cz);
+        br.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(br.lampBulb);
         const brLight = new THREE.PointLight(0xffd27d, 0, 18, 1.6);
-        brLight.position.set(b.cx, 3.0, b.cz + 1.0);
-        this.worldGroup.add(brLight);
+        brLight.position.set(0, 3.0, 1.0);
+        br.group.add(brLight);
         this.nightLights.push(brLight);
         obj = br.group;
         badgeColor = '#eab308';
@@ -1153,10 +1280,15 @@ export class KampungEngine {
       } else if (ov?.kind === 'rumah_pemain') {
         obj = buildRumahPemain(this.textures);
         obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
         badgeColor = '#4ade80';
       } else if (effectiveKind === 'ruko' || (effectiveKind === 'warung' && !ov)) {
-        obj = buildRuko(bw, bd, b.height, this.textures);
+        const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+        const poly2 = b.polygon[2];
+        const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+        obj = buildRuko(edgeW, edgeD, b.height, this.textures);
         obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
         badgeColor = effectiveKind === 'warung' ? '#fb923c' : '#38bdf8';
       } else if (ov?.kind === 'gapura') {
         const p0 = b.polygon[0];
@@ -1214,6 +1346,55 @@ export class KampungEngine {
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = rotY;
         badgeColor = '#f59e0b';
+      } else if (ov?.kind === 'jembatan') {
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        obj = buildJembatan(edgeW, edgeD, ov.label || b.name);
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
+        badgeColor = '#f87171';
+      } else if (ov?.kind === 'keramba_ikan') {
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        const km = buildKerambaIkan(edgeW, edgeD, ov.label || b.name);
+        obj = km.group;
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
+        this.swimmingFish.push(...km.fishList);
+        badgeColor = '#06b6d4';
+      } else if (ov?.kind === 'tanaman_sayur') {
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        obj = buildTanamanSayur(edgeW, edgeD);
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
+        badgeColor = '#22c55e';
+      } else if (ov?.kind === 'tanaman_hias') {
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        obj = buildTanamanHias(edgeW, edgeD);
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
+        badgeColor = '#ec4899';
+      } else if (ov?.kind === 'pju') {
+        const pju = buildPju(b.height || 6.2);
+        pju.group.position.set(b.cx, 0, b.cz);
+        pju.group.rotation.y = buildingRotY;
+        this.lampBulbMats.push(pju.lampBulb);
+        const pjuLight = new THREE.PointLight(0xffe8a3, 0, 22, 1.5);
+        pjuLight.position.set(0, Math.min(8.5, (b.height || 6.2) + 0.1), 1.55);
+        pju.group.add(pjuLight);
+        this.nightLights.push(pjuLight);
+        obj = pju.group;
+        badgeColor = '#facc15';
       } else {
         obj = buildExtrudedHouse(b, this.textures, this.windowMats);
         isWorldOriginMesh = true;
@@ -1224,7 +1405,9 @@ export class KampungEngine {
         displayLabel &&
         effectiveKind !== 'gapura' &&
         effectiveKind !== 'minimarket' &&
-        effectiveKind !== 'billboard'
+        effectiveKind !== 'billboard' &&
+        effectiveKind !== 'jembatan' &&
+        effectiveKind !== 'keramba_ikan'
       ) {
         const sprite = buildBuildingLabelSprite(displayLabel, badgeColor);
         const isMajorLandmark = Boolean(b.landmarkType && !ov);
@@ -1282,8 +1465,14 @@ export class KampungEngine {
         Number.isFinite(b.cx) &&
         Number.isFinite(b.cz);
 
-      // Exact polygon collision — never block players inside walkable campus/school zones, Poskamling, or Gapura
-      if (validBounds && !isWalkableZone && ov?.kind !== 'poskamling' && ov?.kind !== 'gapura') {
+      // Exact polygon collision — never block players inside walkable campus/school zones, Poskamling, Gapura, or Jembatan
+      if (
+        validBounds &&
+        !isWalkableZone &&
+        ov?.kind !== 'poskamling' &&
+        ov?.kind !== 'gapura' &&
+        ov?.kind !== 'jembatan'
+      ) {
         if (ov?.kind === 'billboard') {
           // Narrow concrete monopole footing so players can walk smoothly past roadside billboards
           this.colliders.push({
@@ -1293,6 +1482,15 @@ export class KampungEngine {
             minZ: b.cz - 0.78,
             maxZ: b.cz + 0.78,
           });
+        } else if (ov?.kind === 'pju') {
+          // Narrow streetlamp pole footing
+          this.colliders.push({
+            kind: 'box',
+            minX: b.cx - 0.35,
+            maxX: b.cx + 0.35,
+            minZ: b.cz - 0.35,
+            maxZ: b.cz + 0.35,
+          });
         } else if (
           ov?.kind === 'rumah_pemain' ||
           ov?.kind === 'warung' ||
@@ -1301,12 +1499,34 @@ export class KampungEngine {
         ) {
           const halfW = ov.kind === 'balai_rt' ? 4.2 : 2.3;
           const halfD = ov.kind === 'balai_rt' ? 3.5 : 2.0;
+          const cos = Math.cos(-buildingRotY);
+          const sin = Math.sin(-buildingRotY);
+          const rotPts = [
+            { x: -halfW, z: -halfD },
+            { x: halfW, z: -halfD },
+            { x: halfW, z: halfD },
+            { x: -halfW, z: halfD },
+          ].map((c) => ({
+            x: b.cx + (c.x * cos - c.z * sin),
+            z: b.cz + (c.x * sin + c.z * cos),
+          }));
+          let pMinX = Infinity;
+          let pMaxX = -Infinity;
+          let pMinZ = Infinity;
+          let pMaxZ = -Infinity;
+          for (const rp of rotPts) {
+            if (rp.x < pMinX) pMinX = rp.x;
+            if (rp.x > pMaxX) pMaxX = rp.x;
+            if (rp.z < pMinZ) pMinZ = rp.z;
+            if (rp.z > pMaxZ) pMaxZ = rp.z;
+          }
           this.colliders.push({
-            kind: 'box',
-            minX: b.cx - halfW,
-            maxX: b.cx + halfW,
-            minZ: b.cz - halfD,
-            maxZ: b.cz + halfD,
+            kind: 'poly',
+            points: rotPts,
+            minX: pMinX,
+            maxX: pMaxX,
+            minZ: pMinZ,
+            maxZ: pMaxZ,
           });
         } else if (b.polygon.length >= 3) {
           this.colliders.push({
@@ -1725,7 +1945,8 @@ export class KampungEngine {
     this.vehicles = [];
     this.trafficSegments = [];
 
-    const mainRoadKinds = new Set([
+    const carAllowedKinds = new Set([
+      'jalan_raya',
       'primary',
       'secondary',
       'tertiary',
@@ -1733,7 +1954,13 @@ export class KampungEngine {
       'primary_link',
       'secondary_link',
       'unclassified',
+    ]);
+    const motorOnlyKinds = new Set([
+      'gang_sedang',
+      'custom_gang',
       'residential',
+      'service',
+      'living_street',
     ]);
 
     const candidates: Array<{
@@ -1744,19 +1971,33 @@ export class KampungEngine {
       dx: number;
       dz: number;
       len: number;
+      allowCars: boolean;
       score: number;
     }> = [];
 
     for (const r of this.map.roads) {
-      const isMain = mainRoadKinds.has(r.kind) || r.width >= 5.2;
-      const weight = (r.kind === 'primary' || r.kind === 'trunk' ? 3 : r.kind === 'secondary' ? 2.4 : isMain ? 1.5 : 0.7) * Math.max(1, r.width / 4);
+      const allowCars = carAllowedKinds.has(r.kind);
+      const allowMotor = allowCars || motorOnlyKinds.has(r.kind);
+      // gang_kecil, trotoar, sungai, footway, path, pedestrian, alley -> WALKING ONLY (no vehicles!)
+      if (!allowMotor) continue;
+
+      const isCustomVehicleRoad = r.kind === 'jalan_raya' || r.kind === 'gang_sedang' || r.kind === 'custom_gang';
+      const minLen = isCustomVehicleRoad ? 10 : 18;
+      const weight =
+        (r.kind === 'jalan_raya' || r.kind === 'primary' || r.kind === 'trunk'
+          ? 3.2
+          : r.kind === 'secondary'
+            ? 2.4
+            : allowCars
+              ? 1.8
+              : 1.1) * Math.max(1, r.width / 4);
       for (let i = 0; i < r.points.length - 1; i++) {
         const a = r.points[i];
         const b = r.points[i + 1];
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const len = Math.hypot(dx, dz);
-        if (len >= 18) {
+        if (len >= minLen) {
           candidates.push({
             ax: a.x,
             az: a.z,
@@ -1765,6 +2006,7 @@ export class KampungEngine {
             dx: dx / len,
             dz: dz / len,
             len,
+            allowCars,
             score: len * weight,
           });
         }
@@ -1772,7 +2014,7 @@ export class KampungEngine {
     }
 
     candidates.sort((u, v) => v.score - u.score);
-    const picked = candidates.slice(0, 12);
+    const picked = candidates.slice(0, 14);
     for (const s of picked) {
       this.trafficSegments.push({
         ax: s.ax,
@@ -1782,6 +2024,7 @@ export class KampungEngine {
         dx: s.dx,
         dz: s.dz,
         len: s.len,
+        allowCars: s.allowCars,
       });
     }
 
@@ -1789,20 +2032,21 @@ export class KampungEngine {
 
     const carColors = [0xdc2626, 0xe2e8f0, 0x2563eb, 0x334155, 0xd97706, 0x059669];
     const bikeColors = [0x111827, 0xb91c1c, 0x0284c7, 0x4b5563, 0xeab308];
-    const vehicleCount = Math.min(10, Math.max(4, this.trafficSegments.length));
+    const vehicleCount = Math.min(12, Math.max(4, this.trafficSegments.length));
 
     for (let i = 0; i < vehicleCount; i++) {
-      const isCar = i % 2 === 0;
+      const segIdx = i % this.trafficSegments.length;
+      const seg = this.trafficSegments[segIdx];
+      // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only!
+      const isCar = seg.allowCars && i % 2 === 0;
       const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
       const built = buildVehicleMesh(kind, color);
-      const segIdx = i % this.trafficSegments.length;
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       const t = (i * 0.27) % 1;
-      const seg = this.trafficSegments[segIdx];
-      const laneOffset = isCar ? 1.55 : 1.15;
-      const speed = isCar ? 6.2 + (i % 3) * 1.4 : 7.8 + (i % 3) * 1.6;
+      const laneOffset = isCar ? 1.55 : seg.allowCars ? 1.15 : 0.85;
+      const speed = isCar ? 6.2 + (i % 3) * 1.4 : 7.0 + (i % 3) * 1.4;
       this.trafficGroup.add(built.group);
       this.vehicles.push({
         kind,
@@ -2501,6 +2745,23 @@ export class KampungEngine {
       Math.cos(this.catPhase * 1.3) * 3.2 * 1.3
     );
     this.catGroup.position.set(cx, 0, cz);
+
+    // Animate flowing river water texture
+    if (this.riverTex) {
+      this.riverTex.offset.y -= dt * 0.38;
+    }
+
+    // Animate swimming fish inside keramba ikan
+    for (const f of this.swimmingFish) {
+      const ang = elapsed * f.speed + f.phase;
+      const fx = Math.cos(ang) * f.rx;
+      const fz = Math.sin(ang) * f.rz;
+      const vx = -Math.sin(ang) * f.rx * f.speed;
+      const vz = Math.cos(ang) * f.rz * f.speed;
+      f.mesh.position.x = fx;
+      f.mesh.position.z = fz;
+      f.mesh.rotation.y = Math.atan2(vx, vz);
+    }
 
     // Kentongan swing feedback
     if (this.kentonganMesh) {

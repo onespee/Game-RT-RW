@@ -5,6 +5,7 @@ import {
   BuildingProposal,
   CustomBuilding,
   CustomRoad,
+  CustomRoadKind,
   FacilityLevels,
   LandmarkAnchor,
   MapBuilding,
@@ -308,8 +309,8 @@ export function mergeCustomRoadsIntoMap(
     projected.push({
       id: cr.id,
       name: cr.name,
-      kind: 'custom_gang',
-      width: Math.min(9, Math.max(3.5, cr.width || 5.6)),
+      kind: cr.kind ?? 'gang_sedang',
+      width: Math.min(14, Math.max(1.5, cr.width || 5.2)),
       points: pts,
     });
   }
@@ -357,9 +358,9 @@ export function mergeCustomBuildingsIntoMap(
     const cz = Math.round(-(cb.lat - base.center.lat) * latScale * 100) / 100;
     if (Math.abs(cx) > 220 || Math.abs(cz) > 220) return;
 
-    const w = Math.min(24, Math.max(3, cb.width || 8.5));
+    const w = Math.min(24, Math.max(0.8, cb.width || 8.5));
     const d = Math.min(24, Math.max(0.6, cb.depth || 7));
-    const h = Math.min(16, Math.max(2.8, cb.height || 4.2));
+    const h = Math.min(16, Math.max(0.5, cb.height || 4.2));
     const rotDeg = Number.isFinite(cb.rotDeg) ? cb.rotDeg : 0;
 
     projected.push({
@@ -712,6 +713,7 @@ export async function fetchCustomRoads(room?: string): Promise<CustomRoad[]> {
 export async function createCustomRoad(
   input: {
     name: string;
+    kind?: CustomRoadKind;
     width?: number;
     points: Array<{ lat: number; lon: number }>;
   },
