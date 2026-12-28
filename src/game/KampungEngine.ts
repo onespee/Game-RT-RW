@@ -401,6 +401,7 @@ export class KampungEngine {
   private camMode: 'normal' | 'alley' = 'normal';
   private titleOrbit = 0;
   private charPreviewYaw = 0.2;
+  private charPreviewPitch = 0.08;
   private charPreviewDist = 3.85;
   private charPreviewIdleTimer = 0;
   private prevCharPreview = false;
@@ -909,8 +910,13 @@ export class KampungEngine {
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
     if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewYaw -= deltaYaw * 0.0095;
-      this.charPreviewIdleTimer = 4.0;
+      this.charPreviewYaw -= deltaYaw * 0.011;
+      this.charPreviewPitch = THREE.MathUtils.clamp(
+        this.charPreviewPitch + deltaPitch * 0.0045,
+        -0.18,
+        0.52
+      );
+      this.charPreviewIdleTimer = 4.5;
       return;
     }
     // Crisp, zero-lag camera rotation for mobile touch & mouse drag
@@ -920,7 +926,7 @@ export class KampungEngine {
 
   public zoomCamera(deltaDist: number) {
     if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 2.4, 5.2);
+      this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 1.85, 6.0);
       return;
     }
     this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, 4.8, 26.0);
@@ -1181,6 +1187,7 @@ export class KampungEngine {
     this.prevCharPreview = Boolean(next.charPreview);
     if (enteringCharPreview) {
       this.charPreviewYaw = 0.2;
+      this.charPreviewPitch = 0.08;
       this.charPreviewDist = 3.85;
       this.charPreviewIdleTimer = 1.6;
     }
@@ -4241,15 +4248,20 @@ export class KampungEngine {
       }
       const angle = this.playerYaw + this.charPreviewYaw;
       const dist = this.charPreviewDist;
-      const lookY = THREE.MathUtils.lerp(0.95, 0.56, THREE.MathUtils.clamp((dist - 2.4) / 1.45, 0, 1));
-      const camY = THREE.MathUtils.lerp(1.48, 1.42, THREE.MathUtils.clamp((dist - 2.4) / 1.45, 0, 1));
+      const horiz = Math.cos(this.charPreviewPitch) * dist;
+      const lookY = THREE.MathUtils.lerp(1.08, 0.56, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1));
+      const camY = Math.max(
+        0.72,
+        THREE.MathUtils.lerp(1.42, 1.38, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1)) +
+          Math.sin(this.charPreviewPitch) * dist
+      );
       _vCamDesired.set(
-        this.playerX + Math.sin(angle) * dist,
+        this.playerX + Math.sin(angle) * horiz,
         camY,
-        this.playerZ + Math.cos(angle) * dist
+        this.playerZ + Math.cos(angle) * horiz
       );
       _vCamTarget.set(this.playerX, lookY, this.playerZ);
-      this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 8));
+      this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 10));
       this.camera.lookAt(_vCamTarget);
     } else if (this.state.screen === 'title') {
       this.titleOrbit += dt * 0.12;

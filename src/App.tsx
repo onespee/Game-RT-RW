@@ -3826,8 +3826,9 @@ export default function App() {
 
   // Camera drag (snappy 1-finger pan), 2-finger pinch zoom, wheel zoom & citizen tap-to-propose
   const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const isCharPreview = screen === 'title' && charPreviewMode;
     if (
-      screen !== 'playing' ||
+      (!isCharPreview && screen !== 'playing') ||
       phoneOpen ||
       dialogue ||
       fullMapOpen ||
@@ -3836,7 +3837,12 @@ export default function App() {
       demolishTarget ||
       showSecurityInfo ||
       balaiOpen ||
-      activeBoardGame
+      activeBoardGame ||
+      createLocationOpen ||
+      announcementModalOpen ||
+      Boolean(deleteTargetRoom) ||
+      adsModalOpen ||
+      Boolean(activeAdInfo)
     ) {
       return;
     }
@@ -3925,15 +3931,23 @@ export default function App() {
     }
   };
   const onStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const isCharPreview = screen === 'title' && charPreviewMode;
     if (
-      screen !== 'playing' ||
+      (!isCharPreview && screen !== 'playing') ||
       phoneOpen ||
       dialogue ||
       fullMapOpen ||
       reviewOpen ||
       editingBuilding ||
       demolishTarget ||
-      showSecurityInfo
+      showSecurityInfo ||
+      balaiOpen ||
+      activeBoardGame ||
+      createLocationOpen ||
+      announcementModalOpen ||
+      Boolean(deleteTargetRoom) ||
+      adsModalOpen ||
+      Boolean(activeAdInfo)
     ) {
       return;
     }
@@ -4101,6 +4115,34 @@ export default function App() {
             }}
             onPanelModeChange={(mode) => setCharPreviewMode(mode === 'char')}
           />
+        )}
+
+        {/* Quick zoom controls during Character customization preview */}
+        {screen === 'title' && charPreviewMode && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="pointer-events-auto absolute right-3 top-16 z-40 flex flex-col gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => engineRef.current?.zoomCamera(-0.8)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/82 text-white shadow-lg active:scale-95"
+              aria-label="Perbesar karakter"
+              title="Zoom in"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.zoomCamera(0.8)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/82 text-white shadow-lg active:scale-95"
+              aria-label="Perkecil karakter"
+              title="Zoom out"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+          </div>
         )}
 
         {/* Active Gameplay HUD (<= 14% top height, zero backdrop-blur) */}

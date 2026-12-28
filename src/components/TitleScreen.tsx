@@ -227,7 +227,7 @@ export function TitleScreen({
         try {
           googleBtnRef.current.innerHTML = '';
           const btnWidth = Math.round(
-            Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260))
+            Math.min(280, Math.max(180, googleBtnRef.current.clientWidth || 240))
           );
           gsi.renderButton(googleBtnRef.current, {
             theme: 'filled_black',
@@ -430,8 +430,8 @@ export function TitleScreen({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Identitas</span>
           </button>
-          <span className="pointer-events-none rounded-xl bg-[#12161c]/55 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur-sm">
-            Geser untuk putar · Cubit zoom
+          <span className="pointer-events-none truncate rounded-xl bg-[#12161c]/55 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur-sm">
+            Geser putar · Cubit zoom
           </span>
           <button
             type="button"
@@ -532,7 +532,9 @@ export function TitleScreen({
 
       {/* Bottom Card (compact & airy during Character preview so full body stays clear) */}
       <div
-        className={`pointer-events-auto rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        className={`pointer-events-auto w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
           panelMode === 'char' ? 'bg-[#151b23]/86 p-2.5 backdrop-blur-md' : 'bg-[#151b23]/94 p-3.5'
         }`}
       >
@@ -561,10 +563,10 @@ export function TitleScreen({
         {panelMode === 'main' ? (
           <>
             {/* Optional Google (Gmail) Account Bar */}
-            <div className="mb-2 rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
+            <div className="mb-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
               {authUser ? (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
                     {safeAvatarUrl ? (
                       <img
                         src={safeAvatarUrl}
@@ -577,13 +579,13 @@ export function TitleScreen({
                         {(authUser.name || authUser.email).slice(0, 1).toUpperCase()}
                       </div>
                     )}
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate text-[11px] font-semibold text-white">
                         {authUser.email}
                       </p>
-                      <p className="flex items-center gap-1 text-[9px] text-[#6ee7b7]">
-                        <Cloud className="h-2.5 w-2.5" />
-                        <span>Progres & karakter tersimpan di cloud</span>
+                      <p className="flex min-w-0 items-center gap-1 text-[9px] text-[#6ee7b7]">
+                        <Cloud className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">Tersimpan di cloud</span>
                       </p>
                     </div>
                   </div>
@@ -592,21 +594,24 @@ export function TitleScreen({
                     onClick={onLogoutGoogle}
                     className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/80 hover:bg-[#2a3647]"
                   >
-                    <LogOut className="h-3 w-3" />
+                    <LogOut className="h-3 w-3 shrink-0" />
                     <span>Keluar</span>
                   </button>
                 </div>
               ) : authConfigLoading ? (
-                <div className="flex items-center justify-between gap-2 text-[10px] text-white/60">
-                  <span>Memeriksa login Google...</span>
+                <div className="flex min-w-0 items-center justify-between gap-2 text-[10px] text-white/60">
+                  <span className="min-w-0 truncate">Memeriksa login Google...</span>
                   <span className="shrink-0 font-semibold text-white/55">Tunggu</span>
                 </div>
               ) : authConfig.configured ? (
-                <div className="flex flex-col items-center gap-1">
-                  <div ref={googleBtnRef} className="flex min-h-[36px] w-full justify-center" />
+                <div className="flex w-full min-w-0 flex-col items-center gap-1">
+                  <div
+                    ref={googleBtnRef}
+                    className="flex min-h-[36px] w-full max-w-full justify-center overflow-hidden"
+                  />
                   {gisState === 'error' ? (
-                    <div className="flex items-center gap-2 text-[10px] text-amber-200">
-                      <span>Tombol Google gagal dimuat (cek koneksi / pemblokir iklan).</span>
+                    <div className="flex w-full flex-wrap items-center justify-center gap-2 text-center text-[10px] text-amber-200">
+                      <span className="min-w-0">Tombol Google gagal dimuat (cek koneksi / pemblokir iklan).</span>
                       <button
                         type="button"
                         onClick={() => setGisRetryTick((v) => v + 1)}
@@ -616,7 +621,7 @@ export function TitleScreen({
                       </button>
                     </div>
                   ) : (
-                    <p className="text-[10px] text-white/50">
+                    <p className="max-w-full text-center text-[10px] leading-snug text-white/50">
                       {authBusy
                         ? 'Memverifikasi akun Google...'
                         : gisState === 'loading'
@@ -626,8 +631,8 @@ export function TitleScreen({
                   )}
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-2 text-[10px] text-white/60">
-                  <span className="truncate">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-[10px] text-white/60">
+                  <span className="min-w-0 flex-1 truncate">
                     Login Gmail belum aktif di server (atur{' '}
                     <span className="font-mono text-[#fcd34d]">GOOGLE_CLIENT_ID</span>)
                   </span>
@@ -646,7 +651,7 @@ export function TitleScreen({
                 </div>
               )}
               {authError && (
-                <p className="mt-1 text-center text-[10px] font-medium text-rose-300">
+                <p className="mt-1 break-words text-center text-[10px] font-medium text-rose-300">
                   {authError}
                 </p>
               )}
@@ -1183,11 +1188,13 @@ export function TitleScreen({
               <button
                 type="button"
                 onClick={() => requireNameThen(onStartNew)}
-                className="flex h-12 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98] whitespace-nowrap"
+                className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98]"
               >
-                {startBuildChoice === 'explore'
-                  ? 'Mulai Main'
-                  : `Masuk & Bangun ${activeBuild.label}`}
+                <span className="truncate">
+                  {startBuildChoice === 'explore'
+                    ? 'Mulai Main'
+                    : `Masuk & Bangun ${activeBuild.label}`}
+                </span>
               </button>
               {saved && selectedRoomObj && (
                 <button
