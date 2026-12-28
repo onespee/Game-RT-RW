@@ -287,7 +287,7 @@ export default {
     // 5. Global endpoints -> GlobalStateDO
     const reviewApiMatch = /^\/api\/osm\/proposals\/([a-zA-Z0-9_-]{1,64})\/review$/.exec(pathname);
     if (reviewApiMatch && request.method === 'POST') {
-      const res = await forwardToGlobal(env, pathname.slice('/api'.length), request);
+      const res = await forwardToGlobal(env, pathname.slice('/api/osm'.length), request);
       if (res.ok) {
         try {
           const data = (await res.clone().json()) as {
@@ -335,7 +335,12 @@ export default {
       pathname === '/api/osm/overrides' ||
       pathname.startsWith('/api/osm/overrides/') ||
       pathname === '/api/osm/proposals' ||
-      pathname.startsWith('/api/osm/proposals/') ||
+      pathname.startsWith('/api/osm/proposals/')
+    ) {
+      return forwardToGlobal(env, pathname.slice('/api/osm'.length), request);
+    }
+
+    if (
       pathname.startsWith('/api/admin/') ||
       pathname === '/api/uploads/billboard' ||
       pathname.startsWith('/api/uploads/billboard/')
