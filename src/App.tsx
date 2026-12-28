@@ -2624,7 +2624,7 @@ export default function App() {
       <aside className="hidden lg:flex w-64 flex-col gap-5 text-[#f4f6f8]">
         <div>
           <p className="text-xs font-medium text-[#fcd34d]">Dinoyo RT 1 / RW 5</p>
-          <h1 className="font-display mt-1 text-3xl font-bold leading-tight">OYI, REK!</h1>
+          <h1 className="font-display mt-1 text-3xl font-bold leading-tight">OYI, KER!</h1>
           <p className="mt-2 text-xs leading-relaxed text-white/65">
             Mulai dari lahan kosong di RT 1 / RW 5 Dinoyo. Gambar gang & bangun rumah sendiri sesuai
             peta asli Google Maps.

@@ -44,7 +44,7 @@ export function TitleScreen({
           RT 1 / RW 5 · Kel. Dinoyo, Lowokwaru, Malang
         </p>
         <h1 className="font-display mt-0.5 text-3xl font-bold leading-tight text-white [text-wrap:balance]">
-          OYI, REK!
+          OYI, KER!
         </h1>
         <p className="mt-1 text-xs text-white/80">
           {mapSource === 'custom_empty'
