@@ -1303,7 +1303,10 @@ export function buildNpcGroup(npc: NpcProfile, textures: ProceduralTextures): {
     hasPeci: npc.hasPeci,
     hasMustache: npc.hasMustache,
     hasHijab: npc.hasHijab,
+    hijabStyle: npc.hijabStyle,
+    hijabColor: npc.hijabColor,
     hasShoppingBag: npc.hasApron,
+    isFemale: npc.isFemale,
     moveSpeed: 0,
     sprintMultiplier: 1,
   };

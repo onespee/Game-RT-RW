@@ -103,7 +103,7 @@ export function DemolishRequestModal({
             </span>
             <div className="min-w-0">
               <h3 className="font-display text-sm font-bold leading-tight text-white">
-                {step === 'ask' ? 'Apakah sudah ijin Pak RT?' : 'Form Ijin Hancurkan'}
+                {step === 'ask' ? 'Apakah sudah ijin Pak Wali?' : 'Form Ijin Hancurkan'}
               </h3>
               <p className="truncate text-[11px] text-white/65">{displayName}</p>
             </div>
@@ -236,7 +236,7 @@ export function DemolishRequestModal({
                 className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-500 text-xs font-bold text-white active:scale-[0.98] disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                {busy ? 'Mengirim...' : 'Kirim Ijin ke Pak RT'}
+                {busy ? 'Mengirim...' : 'Kirim Ijin ke Pak Wali'}
               </button>
             </div>
           </form>

@@ -1212,3 +1212,433 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
     },
   ];
 }
+
+export function buildSamNdutArcs(ctx: ArcContext): MalanganArc[] {
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  return [
+    {
+      id: 'ndut_kuah',
+      title: 'Rahasia Kuah Balungan',
+      startNodeId: 'sn1_open',
+      nodes: {
+        sn1_open: {
+          id: 'sn1_open',
+          npcLine: `Oyi ${p}! Mampir sini ta, kuah bakso baru mendidih nih! Baunya sampe bikin kucing kampung antre rapi!`,
+          choices: [
+            {
+              id: 'sn1_c1',
+              tone: 'Tanya',
+              label: 'Apa rahasia kuah bakso sampe harum pol?',
+              playerLine: 'Wangi banget Sam Ndut! Rahasia bumbune apa sih?',
+              responseLine: 'Balungan sapi direbus 4 jam, bawang putih goreng utuh, plus satu rahasia utama: ngudeknya sambil nyanyi biar kuahnya ikhlas!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 6, ghibah: -3 },
+              nextNodeId: 'sn1_mid',
+            },
+            {
+              id: 'sn1_c2',
+              tone: 'Satir',
+              label: '"Pantes panci sampe beruap kayak lokomotif!"',
+              playerLine: 'Wkwk pantas uap gerobaknya kelihatan dari gang sebelah Sam!',
+              responseLine: `Haha iya ${s}, iku tanda kuah seger & siap diserbu warga kelaparan!`,
+              npcMoodAfter: 'kaget',
+              delta: { guyub: 5, ghibah: -2 },
+              nextNodeId: 'sn1_mid',
+            },
+          ],
+        },
+        sn1_mid: {
+          id: 'sn1_mid',
+          npcLine: `Eh ${s}, kemarin ada pembeli aneh minta mie, bihun, tahu, siomay, dan pentol semuanya dipisah 5 kantong. Kayak mau praktikum kimia!`,
+          choices: [
+            {
+              id: 'sn1_m1',
+              tone: 'Sopan',
+              label: '"Sabar Sam, rejeki gak kemana!"',
+              playerLine: 'Yang penting dibayar lunas kan Sam, bonus doa laris manis!',
+              responseLine: `Bener pol ${s}! Gara-gara kamu nyemangati, nanti kalau lewat aku kasih bonus siomay goreng!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 8, ghibah: -4 },
+              nextNodeId: 'sn1_end',
+            },
+            {
+              id: 'sn1_m2',
+              tone: 'Tanya',
+              label: '"Enakan bakso kuah apa bakso bakar?"',
+              playerLine: 'Kalau menurut juragannya sendiri, enakan bakso kuah apa bakar nih?',
+              responseLine: 'Siang panas? Bakso kuah pedes! Sore mendung? Bakso bakar manis pedas! Dua-duanya wajib masuk perut!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 6, ghibah: -3 },
+              nextNodeId: 'sn1_end',
+            },
+          ],
+        },
+        sn1_end: {
+          id: 'sn1_end',
+          npcLine: `Oke ${s}, monggo kalau mau ngobrol lagi atau lanjut keliling kampung!`,
+          choices: [
+            hubOption('Bahasa bakso liyane, Sam!', s),
+            pamitOption('Sam Ndut', `Oyi ${s}, laris-manis & tahes terus ya!`),
+          ],
+        },
+      },
+    },
+    {
+      id: 'ndut_sambel',
+      title: 'Tragedi Sambel 6 Sendok',
+      startNodeId: 'sn2_open',
+      nodes: {
+        sn2_open: {
+          id: 'sn2_open',
+          npcLine: `Waduh ${p}, tadi pagi ada anak kost baru pesen bakso, sambelnya minta 6 sendok penuh! Aku sampe keringet dingin ngeliatnya!`,
+          choices: [
+            {
+              id: 'sn2_c1',
+              tone: 'Tanya',
+              label: 'Terus habis dimakan gak Sam?',
+              playerLine: 'Weh nekat pol! Habis dimakan tuh kuah lava?',
+              responseLine: 'Habis setengah mangkok, mukanya merah kayak lampu rem, langsung beli es teh 3 gelas di Warung Mbak Sri!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 6, ghibah: -2 },
+              nextNodeId: 'sn2_end',
+            },
+            {
+              id: 'sn2_c2',
+              tone: 'Sopan',
+              label: '"Anak Malang memang tahan pedas, Sam!"',
+              playerLine: 'Biasa Sam, kalau belum nangis makan bakso katanya belum mantap.',
+              responseLine: `Wkwk bener ${s}! Tapi tetep aja lambung harus dijaga biar kuat bangun kampung!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 7, ghibah: -4 },
+              nextNodeId: 'sn2_end',
+            },
+          ],
+        },
+        sn2_end: {
+          id: 'sn2_end',
+          npcLine: `Mau ngobrol lagi atau lanjut jalan ${s}?`,
+          choices: [
+            hubOption('Cek cerita gerobak lain', s),
+            pamitOption('Sam Ndut', `Siap ${s}, ati-ati di jalan!`),
+          ],
+        },
+      },
+    },
+  ];
+}
+
+export function buildMbakTikaArcs(ctx: ArcContext): MalanganArc[] {
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  return [
+    {
+      id: 'tika_skripsi',
+      title: 'Drama Skripsi & Dosen',
+      startNodeId: 'mt1_open',
+      nodes: {
+        mt1_open: {
+          id: 'mt1_open',
+          npcLine: `Halo ${p}! Lagi jalan santai juga? Aku baru kelar revisi bab 4 nih, kepala rasanya kayak browser kebuka 47 tab!`,
+          choices: [
+            {
+              id: 'mt1_c1',
+              tone: 'Sopan',
+              label: 'Semangati biar cepat lulus',
+              playerLine: 'Semangat Mbak Tika! Sedikit lagi wisuda & bebas revisi!',
+              responseLine: `Aamiin makasih banyak ${s}! Semoga dosen pembimbingku nggak tiba-tiba bilang "kurang satu lagi ya" pas udah mau ACC!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 8, ghibah: -4 },
+              nextNodeId: 'mt1_mid',
+            },
+            {
+              id: 'mt1_c2',
+              tone: 'Satir',
+              label: '"Revisi kok awet kayak cicilan?"',
+              playerLine: 'Wkwk bab 4 itu emang plot twist terpanjang di kehidupan mahasiswa ya Mbak!',
+              responseLine: 'Iya bener! Daftar pustaka aja rasanya udah bisa dijadiin novel 3 jilid!',
+              npcMoodAfter: 'kaget',
+              delta: { guyub: 6, ghibah: -2 },
+              nextNodeId: 'mt1_mid',
+            },
+          ],
+        },
+        mt1_mid: {
+          id: 'mt1_mid',
+          npcLine: `Btw ${s}, pas aku lagi presentasi online tadi, WiFi kost tiba-tiba ngadat pas giliran ngomong kesimpulan. Malu banget tapi lucu!`,
+          choices: [
+            {
+              id: 'mt1_m1',
+              tone: 'Sopan',
+              label: '"Klasik pol, langsung alasan jaringan!"',
+              playerLine: 'Tenang Mbak, jurus "maaf suara saya terputus" selalu ampuh!',
+              responseLine: `Haha iya ${s}! Untung dosennya baik, langsung ketawa dan minta dilanjut lewat chat!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 7, ghibah: -3 },
+              nextNodeId: 'mt1_end',
+            },
+          ],
+        },
+        mt1_end: {
+          id: 'mt1_end',
+          npcLine: `Makasih udah dengerin curhatku ya ${s}! Mau bahas topik lain?`,
+          choices: [
+            hubOption('Ngobrol topik anak kost lain', s),
+            pamitOption('Mbak Tika', `Dadah ${s}, semoga harimu menyenangkan ya!`),
+          ],
+        },
+      },
+    },
+    {
+      id: 'tika_senja',
+      title: 'Kopi Susu & Langit Senja',
+      startNodeId: 'mt2_open',
+      nodes: {
+        mt2_open: {
+          id: 'mt2_open',
+          npcLine: `Eh ${p}, lihat deh suasana kampung kita! Pohonnya makin rindang, kalau sore gini estetik banget buat foto-foto!`,
+          choices: [
+            {
+              id: 'mt2_c1',
+              tone: 'Sopan',
+              label: 'Ajak jaga keindahan kampung bareng',
+              playerLine: 'Iya Mbak, tinggal jaga kebersihan sama bantu warga biar makin nyaman!',
+              responseLine: `Setuju banget ${s}! Kalau bersih dan rapi, anak kost pun betah dan ikut bangga tinggal di sini.`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 9, ghibah: -4 },
+              nextNodeId: 'mt2_end',
+            },
+            {
+              id: 'mt2_c2',
+              tone: 'Tanya',
+              label: '"Rekomendasi kopi paling enak sekitar sini?"',
+              playerLine: 'Mbak Tika biasanya ngopi di mana biar tetep hemat tanggal tua?',
+              responseLine: 'Paling mantap ya kopi itemnya Mbak Sri, harganya ramah kantong tapi semangatnya langsung naik 200%!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 6, ghibah: -3 },
+              nextNodeId: 'mt2_end',
+            },
+          ],
+        },
+        mt2_end: {
+          id: 'mt2_end',
+          npcLine: `Yuk lanjut obrolan atau muter kampung lagi ${s}!`,
+          choices: [
+            hubOption('Ganti topik santai, Mbak', s),
+            pamitOption('Mbak Tika', `Oke ${s}, hati-hati di jalan ya!`),
+          ],
+        },
+      },
+    },
+  ];
+}
+
+export function buildSamRakaArcs(ctx: ArcContext): MalanganArc[] {
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  return [
+    {
+      id: 'raka_ktek',
+      title: 'Misteri Motor Bunyi Ktek-Ktek',
+      startNodeId: 'sr1_open',
+      nodes: {
+        sr1_open: {
+          id: 'sr1_open',
+          npcLine: `Oyi ${p}! Sehat ta? Baru aja selesai bongkar motor matic tetangga, panik banget katanya mesinnya mau meledak gara-gara bunyi "ktek-ktek"!`,
+          choices: [
+            {
+              id: 'sr1_c1',
+              tone: 'Tanya',
+              label: 'Ternyata rusak apa Sam?',
+              playerLine: 'Waduh serem amat, terus yang rusak apanya Sam Raka?',
+              responseLine: 'Ternyata cuma baut plat nomor kendor sama koin Rp 1.000 nyelip di bawah jok! Langsung aku kasih senyum manis aja!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 7, ghibah: -3 },
+              nextNodeId: 'sr1_mid',
+            },
+            {
+              id: 'sr1_c2',
+              tone: 'Satir',
+              label: '"Pasti langsung dibilang harus turun mesin ya?"',
+              playerLine: 'Wkwk kalau ke bengkel nakal udah kena vonis turun mesin tuh!',
+              responseLine: `Nggak lah ${s}, kita sesama warga harus jujur. Cukup kencengin baut, bayar kopi aja udah beres!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 9, ghibah: -5 },
+              nextNodeId: 'sr1_mid',
+            },
+          ],
+        },
+        sr1_mid: {
+          id: 'sr1_mid',
+          npcLine: `Saran nih ${s}: jangan lupa rutin cek oli tiap 2.000 km biar motor nggak ngambek pas nanjak atau pas lagi ngejar paket!`,
+          choices: [
+            {
+              id: 'sr1_m1',
+              tone: 'Sopan',
+              label: 'Terima kasih tips bengkelnya!',
+              playerLine: 'Siap Sam Raka, ilmu mahal tapi gratis buat warga!',
+              responseLine: `Oyi ${s}! Kalau kapan-kapan ban kempes atau lampu putus, langsung mampir sini!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 6, ghibah: -2 },
+              nextNodeId: 'sr1_end',
+            },
+          ],
+        },
+        sr1_end: {
+          id: 'sr1_end',
+          npcLine: `Ada keluhan motor atau mau cerita lain ${s}?`,
+          choices: [
+            hubOption('Ngobrol otomotif lagi, Sam', s),
+            pamitOption('Sam Raka', `Gas tipis-tipis ${s}, aman terkendali di jalan!`),
+          ],
+        },
+      },
+    },
+    {
+      id: 'raka_brong',
+      title: 'Knalpot Brong di Gang Sempit',
+      startNodeId: 'sr2_open',
+      nodes: {
+        sr2_open: {
+          id: 'sr2_open',
+          npcLine: `Beh ${p}, malam tadi ada motor knalpot brong lewat gang ngebut. Kucing kampung langsung loncat 1 meter, bayi tetangga ikut bangun!`,
+          choices: [
+            {
+              id: 'sr2_c1',
+              tone: 'Sopan',
+              label: '"Mending standar biar kampung tenang"',
+              playerLine: 'Setuju Sam, di dalam gang wajib pelan dan ramah telinga warga!',
+              responseLine: `Sip pol ${s}! Keren itu nggak harus berisik. Motor rapi, lampu terang, taat aturan — baru mbois!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 9, ghibah: -5 },
+              nextNodeId: 'sr2_end',
+            },
+            {
+              id: 'sr2_c2',
+              tone: 'Satir',
+              label: '"Pasang klakson sholawat aja biar adem"',
+              playerLine: 'Wkwk beneran Sam, daripada knalpot kayak mercon mending pelan sambil nyapa!',
+              responseLine: `Haha ide bagus ${s}! Minimal kalau lewat depan teras bilang "permisi", ibu-ibu langsung adem!`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 7, ghibah: -4 },
+              nextNodeId: 'sr2_end',
+            },
+          ],
+        },
+        sr2_end: {
+          id: 'sr2_end',
+          npcLine: `Gimana ${s}, lanjut muter atau bahas yang lain?`,
+          choices: [
+            hubOption('Topik lain lagi, Sam!', s),
+            pamitOption('Sam Raka', `Oyi ${s}, hati-hati di tikungan!`),
+          ],
+        },
+      },
+    },
+  ];
+}
+
+export function buildMakSumArcs(ctx: ArcContext): MalanganArc[] {
+  const s = getGreeting(ctx.role);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  return [
+    {
+      id: 'sum_jamu',
+      title: 'Resep Jamu Kunyit Asem',
+      startNodeId: 'ms1_open',
+      nodes: {
+        ms1_open: {
+          id: 'ms1_open',
+          npcLine: `Assalamualaikum ${p}... sudah minum air hangat pagi ini? Badan kalau capek muter kampung, paling cocok minum kunyit asem anget.`,
+          choices: [
+            {
+              id: 'ms1_c1',
+              tone: 'Sopan',
+              label: 'Tanya resep jamu tradisional',
+              playerLine: 'Waalaikumsalam Mak Sum, gimana caranya bikin jamu biar seger & nggak pahit?',
+              responseLine: 'Kunyitnya dibakar sebentar biar harum, rebus bareng asam jawa sama gula aren asli. Minum pas hangat — badan langsung enteng!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 8, ghibah: -5 },
+              nextNodeId: 'ms1_mid',
+            },
+            {
+              id: 'ms1_c2',
+              tone: 'Tanya',
+              label: '"Kalau biar anti-ngantuk pas ronda?"',
+              playerLine: 'Kalau buat ronda malam Mak, enaknya beras kencur apa jahe merah?',
+              responseLine: 'Jahe merah dicampur sereh sama sedikit madu! Angin malam langsung lewat, mata melek sampe subuh!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 7, ghibah: -4 },
+              nextNodeId: 'ms1_mid',
+            },
+          ],
+        },
+        ms1_mid: {
+          id: 'ms1_mid',
+          npcLine: `Mak seneng banget lihat anak-anak muda sekarang masih rajin nyapa dan saling bantu. Itu obat paling mujarab buat kampung kita.`,
+          choices: [
+            {
+              id: 'ms1_m1',
+              tone: 'Sopan',
+              label: 'Doakan Mak Sum selalu sehat',
+              playerLine: 'Matur nuwun wejangannya Mak, semoga Mak Sum sehat terus ya!',
+              responseLine: `Aamiin, berkah selalu untuk kamu dan warga semua ya ${s}.`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 10, ghibah: -6 },
+              nextNodeId: 'ms1_end',
+            },
+          ],
+        },
+        ms1_end: {
+          id: 'ms1_end',
+          npcLine: `Mau duduk ngobrol lagi sama Mak atau lanjut bertugas ${s}?`,
+          choices: [
+            hubOption('Denger cerita Dinoyo zaman dulu, Mak', s),
+            pamitOption('Mak Sum', `Hati-hati di jalan ya ${s}, jangan lupa istirahat!`),
+          ],
+        },
+      },
+    },
+    {
+      id: 'sum_dulu',
+      title: 'Kisah Kampung Zaman Dulu',
+      startNodeId: 'ms2_open',
+      nodes: {
+        ms2_open: {
+          id: 'ms2_open',
+          npcLine: `Dulu sekitar sini masih banyak kebun dan suara jangkrik jelas banget lho ${p}. Sekarang makin ramai, tapi kerukunannya jangan sampai hilang.`,
+          choices: [
+            {
+              id: 'ms2_c1',
+              tone: 'Sopan',
+              label: '"Kami jaga gotong royong terus Mak!"',
+              playerLine: 'Insyaallah Mak, meski kampung makin rame, tradisi rukun tetangga tetap nomor satu.',
+              responseLine: `Alhamdulillah... hati Mak ikut adem dengernya. Bangunan bisa dibangun cepat, tapi guyub warga itu yang bikin kampung hidup.`,
+              npcMoodAfter: 'senang',
+              delta: { guyub: 10, ghibah: -6 },
+              nextNodeId: 'ms2_end',
+            },
+            {
+              id: 'ms2_c2',
+              tone: 'Tanya',
+              label: '"Hal paling dikangenin dari dulu apa Mak?"',
+              playerLine: 'Apa sih kenangan paling manis warga sini zaman dulu, Mak?',
+              responseLine: 'Sore-sore semua duduk di teras bagi pisang goreng sambil cerita sampai magrib. Makanya seneng banget kalau sekarang masih mau ngobrol!',
+              npcMoodAfter: 'senang',
+              delta: { guyub: 9, ghibah: -5 },
+              nextNodeId: 'ms2_end',
+            },
+          ],
+        },
+        ms2_end: {
+          id: 'ms2_end',
+          npcLine: `Ada lagi yang mau diobrolin sama Mak ${s}?`,
+          choices: [
+            hubOption('Balik ke cerita Mak Sum', s),
+            pamitOption('Mak Sum', `Waalaikumsalam, sehat terus ya ${s}!`),
+          ],
+        },
+      },
+    },
+  ];
+}

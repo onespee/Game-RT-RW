@@ -1425,10 +1425,29 @@ export class KampungEngine {
     );
 
     for (const r of this.map.roads) {
+      const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
+      if (this.overrides[roadTargetId]?.demolished) continue;
       const isTrotoar = r.kind === 'trotoar';
       const isSungai = r.kind === 'sungai';
       const isJalanRaya = r.kind === 'jalan_raya';
       const isGangKecil = r.kind === 'gang_kecil';
+      const roadLabel =
+        r.name?.trim() ||
+        (isSungai
+          ? 'Sungai'
+          : isTrotoar
+            ? 'Trotoar'
+            : isJalanRaya
+              ? 'Jalan Raya'
+              : isGangKecil
+                ? 'Gang Kecil'
+                : 'Jalan / Gang');
+      const roadGroup = new THREE.Group();
+      roadGroup.userData = {
+        buildingId: roadTargetId,
+        targetLabel: roadLabel,
+        targetKind: 'house' as BuildingKind,
+      };
       const isCustom =
         r.kind === 'custom_gang' ||
         isJalanRaya ||
@@ -1469,7 +1488,7 @@ export class KampungEngine {
         seg.position.set(mx, segY, mz);
         seg.rotation.y = angle;
         seg.receiveShadow = true;
-        this.worldGroup.add(seg);
+        roadGroup.add(seg);
 
         // Riverbed under translucent water for realistic depth + stone embankments
         if (isSungai && len >= 1.5) {
@@ -1479,7 +1498,7 @@ export class KampungEngine {
           );
           bed.rotation.y = angle;
           bed.position.set(mx, segY + 0.012, mz);
-          this.worldGroup.add(bed);
+          roadGroup.add(bed);
           const nx = dz / len;
           const nz = -dx / len;
           const bankOffset = r.width / 2 + 0.24;
@@ -1492,7 +1511,7 @@ export class KampungEngine {
             bank.rotation.y = angle;
             bank.castShadow = true;
             bank.receiveShadow = true;
-            this.worldGroup.add(bank);
+            roadGroup.add(bank);
           });
         }
 
@@ -1508,7 +1527,7 @@ export class KampungEngine {
             );
             edge.position.set(mx + nx * edgeOffset * side, 0.11, mz + nz * edgeOffset * side);
             edge.rotation.y = angle;
-            this.worldGroup.add(edge);
+            roadGroup.add(edge);
           });
         }
 
@@ -1526,7 +1545,7 @@ export class KampungEngine {
             curb.position.set(mx + nx * curbOffset * side, segY + 0.055, mz + nz * curbOffset * side);
             curb.rotation.y = angle;
             curb.receiveShadow = true;
-            this.worldGroup.add(curb);
+            roadGroup.add(curb);
           });
         }
 
@@ -1549,7 +1568,7 @@ export class KampungEngine {
             );
             dash.position.set(sx, segY + 0.052, sz);
             dash.rotation.y = angle;
-            this.worldGroup.add(dash);
+            roadGroup.add(dash);
           }
         }
 
@@ -1569,9 +1588,12 @@ export class KampungEngine {
           placedRoadLabels.push({ name: trimmedName, x: bestSegMid.x, z: bestSegMid.z });
           const sprite = buildRoadLabelSprite(trimmedName, isCustom);
           sprite.position.set(bestSegMid.x, isCustom ? 2.4 : 2.1, bestSegMid.z);
-          this.worldGroup.add(sprite);
+          roadGroup.add(sprite);
         }
       }
+
+      this.worldGroup.add(roadGroup);
+      this.buildingObjects.push(roadGroup);
     }
 
     const isCustomEmpty = this.map.source === 'custom_empty';
@@ -1600,8 +1622,8 @@ export class KampungEngine {
       this.worldGroup.add(gridHelper);
     }
 
-    // Lapangan Mini walkable gray marking only in legacy preset/OSM mode
-    if (!isCustomEmpty) {
+    // Lapangan Mini / Teras walkable gray marking only in legacy preset/OSM mode (demolishable!)
+    if (!isCustomEmpty && !this.overrides.starter_plaza?.demolished) {
       const plaza = new THREE.Mesh(
         new THREE.PlaneGeometry(10.5, 9.5),
         new THREE.MeshStandardMaterial({
@@ -1614,7 +1636,13 @@ export class KampungEngine {
       plaza.rotation.x = -Math.PI / 2;
       plaza.position.set(0, 0.04, 5.5);
       plaza.receiveShadow = true;
+      plaza.userData = {
+        buildingId: 'starter_plaza',
+        targetLabel: 'Teras / Lapangan Awal',
+        targetKind: 'house' as BuildingKind,
+      };
       this.worldGroup.add(plaza);
+      this.buildingObjects.push(plaza);
     }
 
     // Track which landmark kinds were explicitly placed by user / Admin
@@ -2761,6 +2789,8 @@ export class KampungEngine {
     }> = [];
 
     for (const r of this.map.roads) {
+      const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
+      if (this.overrides[roadTargetId]?.demolished) continue;
       const allowCars = carAllowedKinds.has(r.kind);
       const allowMotor = allowCars || motorOnlyKinds.has(r.kind);
       // gang_kecil, trotoar, sungai, footway, path, pedestrian, alley -> WALKING ONLY (no vehicles!)

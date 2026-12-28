@@ -116,7 +116,7 @@ export function AdminBuildingModal({
         </div>
 
         <p className="mt-2.5 rounded-xl border border-emerald-400/30 bg-emerald-950/35 px-2.5 py-1.5 text-[11px] leading-snug text-emerald-100">
-          Ketik nama bebas dan langsung tersimpan tanpa menunggu persetujuan Admin (sementara).
+          Ketik nama bebas dan langsung tersimpan tanpa menunggu persetujuan Pak Wali (sementara).
         </p>
 
         {onOpenMapTransform && (

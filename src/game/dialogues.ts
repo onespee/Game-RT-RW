@@ -5,6 +5,7 @@ import {
   DialogueNode,
   DialogueSession,
   FacilityLevels,
+  HijabStyleId,
   JulidNpcId,
   JulidTier,
   PhoneMessage,
@@ -17,10 +18,14 @@ import {
   MalanganArc,
   buildBuLolohArcs,
   buildBuNoraArcs,
+  buildMakSumArcs,
   buildMbaSriBanterNodes,
+  buildMbakTikaArcs,
   buildPakHasanArcs,
   buildPakJaiArcs,
   buildPakRtBanterNodes,
+  buildSamNdutArcs,
+  buildSamRakaArcs,
   formatPlayerAddress,
   getGreeting,
   pickNextArc,
@@ -42,6 +47,8 @@ export interface NpcProfile {
   hasPeci?: boolean;
   hasMustache?: boolean;
   hasHijab?: boolean;
+  hijabStyle?: HijabStyleId;
+  hijabColor?: number;
   hasBroom?: boolean;
   hasApron?: boolean;
 }
@@ -138,6 +145,72 @@ export const NPC_PROFILES: NpcProfile[] = [
     isFemale: false,
     hasPeci: true,
     hasMustache: true,
+  },
+  {
+    id: 'sam_ndut',
+    name: 'Sam Ndut',
+    title: 'Juragan Bakso & Pentol Malang',
+    x: -10.2,
+    z: 13.8,
+    rotY: 0.7,
+    accentColor: '#EF4444',
+    skin: 0xd9a679,
+    shirt: 0xb91c1c,
+    lower: 0x26292f,
+    hair: 0x1e1a18,
+    isFemale: false,
+    hasPeci: true,
+    hasMustache: true,
+    hasApron: true,
+  },
+  {
+    id: 'mbak_tika',
+    name: 'Mbak Tika',
+    title: 'Mahasiswi Kost & Anak Senja',
+    x: -4.2,
+    z: 3.4,
+    rotY: 0.9,
+    accentColor: '#F472B6',
+    skin: 0xe6be9e,
+    shirt: 0xd98a9f,
+    lower: 0x3b4252,
+    hair: 0x261d1a,
+    isFemale: true,
+    hasHijab: true,
+    hijabStyle: 'pashmina',
+    hijabColor: 0xf4d6dc,
+  },
+  {
+    id: 'sam_raka',
+    name: 'Sam Raka',
+    title: 'Mekanik Bengkel & Modif Motor',
+    x: 10.6,
+    z: 6.4,
+    rotY: -1.8,
+    accentColor: '#0EA5E9',
+    skin: 0xd4a173,
+    shirt: 0x0f766e,
+    lower: 0x1f2937,
+    hair: 0x1c1c1e,
+    isFemale: false,
+  },
+  {
+    id: 'mak_sum',
+    name: 'Mak Sum',
+    title: 'Sesepuh Jamu & Herbal Kampung',
+    x: -5.4,
+    z: -9.8,
+    rotY: 0.35,
+    accentColor: '#A16207',
+    skin: 0xd2a078,
+    shirt: 0x7c4a2d,
+    lower: 0x3f2e22,
+    hair: 0x4b4642,
+    isFemale: true,
+    hasHijab: true,
+    hijabStyle: 'syari',
+    hijabColor: 0x9a6b4c,
+    hasApron: true,
   },
 ];
 
@@ -727,6 +800,74 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       'root',
       'Obrolan Warung Mba Sri'
     );
+  }
+
+  if (
+    npcId === 'sam_ndut' ||
+    npcId === 'mbak_tika' ||
+    npcId === 'sam_raka' ||
+    npcId === 'mak_sum'
+  ) {
+    const arcCtx = { playerName: rawName, role: ctx.role, world: w };
+    const arcs =
+      npcId === 'sam_ndut'
+        ? buildSamNdutArcs(arcCtx)
+        : npcId === 'mbak_tika'
+          ? buildMbakTikaArcs(arcCtx)
+          : npcId === 'sam_raka'
+            ? buildSamRakaArcs(arcCtx)
+            : buildMakSumArcs(arcCtx);
+    const picked = pickNextArc(npcId, arcs);
+    const introLine =
+      npcId === 'sam_ndut'
+        ? `Oyi ${pAddr}! Mau ngobrol santai sambil nyium wangi kuah bakso?`
+        : npcId === 'mbak_tika'
+          ? `Halo ${pAddr}! Sini ngobrol sebentar, mumpung angin sore lagi adem!`
+          : npcId === 'sam_raka'
+            ? `Oyi ${pAddr}! Motor aman? Yuk ngobrol santai bareng di sini.`
+            : `Assalamualaikum ${pAddr}... sini mampir dulu ngobrol sama Mak.`;
+    const nodes: Record<string, DialogueNode> = {
+      root: {
+        id: 'root',
+        npcLine: introLine,
+        choices: [
+          {
+            id: `${npcId}_start_arc`,
+            tone: 'Tanya',
+            label: `Ngobrol: ${picked.title}`,
+            playerLine: `Ceritain soal "${picked.title}" dong, ${npc.name}!`,
+            responseLine: `Oyi ${sapaan}! Sini tak ceritain lengkap.`,
+            npcMoodAfter: 'senang',
+            delta: { guyub: 4 },
+            nextNodeId: picked.startNodeId,
+          },
+          {
+            id: `${npcId}_sapa`,
+            tone: 'Sopan',
+            label: 'Sapa ramah & lanjut keliling',
+            playerLine: `Halo ${npc.name}, sehat terus ya! Saya lanjut keliling kampung dulu.`,
+            responseLine: `Siap ${sapaan}, matur nuwun sudah mampir nyapa!`,
+            npcMoodAfter: 'senang',
+            delta: { guyub: 3, ghibah: -2 },
+          },
+        ],
+      },
+      hub: {
+        id: 'hub',
+        npcLine: `Mau bahas cerita yang mana lagi nih ${sapaan}?`,
+        choices: arcs.map((a) => ({
+          id: `hub_${a.id}`,
+          tone: 'Tanya' as const,
+          label: a.title,
+          playerLine: `Ceritain soal "${a.title}" yuk!`,
+          responseLine: `Siap ${sapaan}!`,
+          npcMoodAfter: 'senang' as const,
+          delta: { guyub: 2 },
+          nextNodeId: a.startNodeId,
+        })),
+      },
+    };
+    return makeSession(npc, mergeArcNodes(nodes, arcs), ctx.ghibah, 'root', picked.title);
   }
 
   const julidId = npcId as JulidNpcId;

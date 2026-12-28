@@ -1056,7 +1056,7 @@ export default function App() {
             fetchRoomDeleteRequests().then((list) => setRoomDeleteRequests(list));
             showToast({
               title: 'Lokasi telah dihapus',
-              body: 'Admin menghapus lokasi ini. Pilih lokasi lain atau buat baru.',
+              body: 'Pak Wali menghapus lokasi ini. Pilih lokasi lain atau buat baru.',
               tone: 'warn',
             });
             break;
@@ -2448,7 +2448,7 @@ export default function App() {
       setRoomDeleteRequests(res.requests);
       showToast({
         title: 'Pengajuan hapus terkirim',
-        body: `Permintaan hapus ${input.roomName} menunggu persetujuan Admin.`,
+        body: `Permintaan hapus ${input.roomName} menunggu persetujuan Pak Wali.`,
         tone: 'info',
       });
       return null;
@@ -2462,7 +2462,7 @@ export default function App() {
       action: 'approve' | 'reject',
       adminNote?: string
     ): Promise<string | null> => {
-      if (!adminToken) return 'Masuk sebagai Admin terlebih dahulu.';
+      if (!adminToken) return 'Masuk sebagai Pak Wali terlebih dahulu.';
       const res = await reviewRoomDeleteRequest(adminToken, requestId, action, adminNote);
       if (!res.ok) return res.error;
       setRoomDeleteRequests(res.requests);
@@ -2621,7 +2621,7 @@ export default function App() {
       showToast({
         title: next ? 'Mode Hancurkan aktif' : 'Mode Hancurkan selesai',
         body: next
-          ? 'Ketuk bangunan, gapura, lampu, pohon, atau benda fisik di 3D untuk diajukan ke Pak RT.'
+          ? 'Ketuk bangunan, jalan, teras, gapura, lampu, pohon, atau benda fisik di 3D untuk diajukan ke Pak Wali.'
           : 'Kembali ke mode bermain biasa.',
         tone: next ? 'warn' : 'info',
       });
@@ -2877,7 +2877,7 @@ export default function App() {
         setEditingBuilding(null);
         showToast({
           title: 'Usulan terkirim!',
-          body: 'Menunggu persetujuan Admin sebelum bangunan berubah di peta.',
+          body: 'Menunggu persetujuan Pak Wali sebelum bangunan berubah di peta.',
           tone: 'good',
         });
         return null;
@@ -2914,7 +2914,7 @@ export default function App() {
         setProposals(res.proposals);
         showToast({
           title: 'Permohonan ijin terkirim!',
-          body: 'Menunggu persetujuan Pak RT (Admin) sebelum bangunan dihancurkan.',
+          body: 'Menunggu persetujuan Pak Wali sebelum bangunan dihancurkan.',
           tone: 'good',
         });
         return null;
@@ -2978,8 +2978,8 @@ export default function App() {
       setAdminStatus({ configured: true, source: 'claimed', authenticated: true });
       audio.playCoin();
       showToast({
-        title: 'Admin aktif',
-        body: 'Password Admin berhasil dibuat. Anda sekarang bisa meninjau usulan.',
+        title: 'Pak Wali aktif',
+        body: 'Password Pak Wali berhasil dibuat. Anda sekarang bisa meninjau usulan & perijinan.',
         tone: 'good',
       });
       return null;
@@ -2996,8 +2996,8 @@ export default function App() {
       setAdminStatus(st);
       audio.playTap();
       showToast({
-        title: 'Berhasil masuk Admin',
-        body: 'Silakan setujui atau tolak usulan perubahan bangunan.',
+        title: 'Berhasil masuk Pak Wali',
+        body: 'Silakan setujui atau tolak usulan & perijinan bangunan.',
         tone: 'good',
       });
       return null;
@@ -3012,8 +3012,8 @@ export default function App() {
     setAdminStatus(st);
     audio.playTap();
     showToast({
-      title: 'Keluar dari Admin',
-      body: 'Sesi Admin telah ditutup.',
+      title: 'Keluar dari Pak Wali',
+      body: 'Sesi Pak Wali telah ditutup.',
       tone: 'info',
     });
   }, [adminToken, showToast]);
@@ -3024,7 +3024,7 @@ export default function App() {
       action: 'approve' | 'reject',
       adminNote?: string
     ): Promise<string | null> => {
-      if (!adminToken) return 'Silakan masuk sebagai Admin terlebih dahulu.';
+      if (!adminToken) return 'Silakan masuk sebagai Pak Wali terlebih dahulu.';
       const res = await reviewBuildingProposal(adminToken, proposalId, action, adminNote);
       if (!res.ok) {
         if (res.unauthorized) {
@@ -3068,7 +3068,7 @@ export default function App() {
         showToast({
           title: isDemolish ? 'Bangunan dihancurkan' : 'Usulan disetujui',
           body: isDemolish
-            ? `${res.proposal.currentLabel || 'Bangunan'} telah dihancurkan atas izin Pak RT.`
+            ? `${res.proposal.currentLabel || 'Bangunan'} telah dihancurkan atas izin Pak Wali.`
             : `${res.proposal.proposedLabel || 'Bangunan'} kini aktif di peta kampung!`,
           tone: 'good',
         });
@@ -4335,9 +4335,19 @@ export default function App() {
                     </button>
                   )}
                   {damagedFacilities.length > 0 && (
-                    <span className="rounded-md bg-red-900/90 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/40">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audio.unlock();
+                        audio.playTap();
+                        setShowSecurityInfo(true);
+                      }}
+                      className="pointer-events-auto rounded-md bg-red-900/95 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/60 shadow active:scale-95"
+                      title="Ketuk untuk lihat & perbaiki fasilitas rusak"
+                    >
                       {damagedFacilities.length} Rusak
-                    </span>
+                    </button>
                   )}
                   {(trafficInfo.level === 'padat' || trafficInfo.level === 'ramai') && (
                     <span
@@ -5043,6 +5053,53 @@ export default function App() {
                                     : 'Motor Matic Biru'
                             )
                             .join(', ')}
+                        </p>
+                      </div>
+                    )}
+                    {damagedFacilities.length > 0 && (
+                      <div className="space-y-2 rounded-xl border border-red-400/45 bg-red-950/45 p-2.5">
+                        <p className="font-bold text-red-200">
+                          Fasilitas Rusak ({damagedFacilities.length})
+                        </p>
+                        {damagedFacilities.map((dmg) => (
+                          <div
+                            key={dmg.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#12161c]/70 px-2.5 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[11px] font-bold text-white">
+                                {dmg.label}
+                              </p>
+                              <p className="text-[10px] leading-snug text-white/65">
+                                {dmg.cause}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.unlock();
+                                audio.playTap();
+                                setShowSecurityInfo(false);
+                                setMiniGame({
+                                  kind: 'repair',
+                                  title: `Perbaiki ${dmg.label}`,
+                                  subtitle: `Penyebab: ${dmg.cause}`,
+                                  actionLabel: 'Perbaiki!',
+                                  progress: 0,
+                                  goal: 3,
+                                  targetAnchorId: dmg.id,
+                                  repairFacilityId: dmg.id,
+                                  sound: 'repair',
+                                });
+                              }}
+                              className="shrink-0 rounded-lg bg-[#f2b705] px-2.5 py-1.5 text-[10px] font-extrabold text-[#12161c] active:scale-95"
+                            >
+                              Perbaiki
+                            </button>
+                          </div>
+                        ))}
+                        <p className="text-[10px] leading-snug text-red-100/80">
+                          Kamu juga bisa mendekati penanda asap merah &quot;RUSAK&quot; di lokasi 3D lalu ketuk tombol <span className="font-bold">Perbaiki</span>.
                         </p>
                       </div>
                     )}

@@ -14,7 +14,14 @@ export type DayPhase = 'pagi' | 'siang' | 'sore' | 'malam';
 
 export type JulidNpcId = 'bu_loloh' | 'bu_nora' | 'pak_jai' | 'pak_hasan';
 
-export type AnyNpcId = JulidNpcId | 'mba_sri' | 'pak_rt';
+export type AnyNpcId =
+  | JulidNpcId
+  | 'mba_sri'
+  | 'pak_rt'
+  | 'sam_ndut'
+  | 'mbak_tika'
+  | 'sam_raka'
+  | 'mak_sum';
 
 export interface Vec2 {
   x: number;
