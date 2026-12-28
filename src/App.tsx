@@ -187,6 +187,10 @@ import {
 import { RadarMiniMap } from './components/RadarMiniMap';
 import { TouchControls } from './components/TouchControls';
 import { TitleScreen } from './components/TitleScreen';
+import { BalaiRtModal } from './components/BalaiRtModal';
+import { KarambolGame } from './components/KarambolGame';
+import { CaturGame } from './components/CaturGame';
+import { ModalErrorBoundary } from './components/ModalErrorBoundary';
 import { fetchAdSlots } from './game/ads';
 
 const PhoneDrawer = lazy(() =>
@@ -226,9 +230,6 @@ const MayorAnnouncementModal = lazy(() =>
 const DemolishRequestModal = lazy(() =>
   import('./components/DemolishRequestModal').then((m) => ({ default: m.DemolishRequestModal }))
 );
-const BalaiRtModal = lazy(() =>
-  import('./components/BalaiRtModal').then((m) => ({ default: m.BalaiRtModal }))
-);
 const MediaPlayerWidget = lazy(() =>
   import('./components/MediaPlayerWidget').then((m) => ({ default: m.MediaPlayerWidget }))
 );
@@ -237,12 +238,6 @@ const AdminAdsModal = lazy(() =>
 );
 const AdInfoPopup = lazy(() =>
   import('./components/AdminAdsModal').then((m) => ({ default: m.AdInfoPopup }))
-);
-const KarambolGame = lazy(() =>
-  import('./components/KarambolGame').then((m) => ({ default: m.KarambolGame }))
-);
-const CaturGame = lazy(() =>
-  import('./components/CaturGame').then((m) => ({ default: m.CaturGame }))
 );
 
 const SAVE_KEY = 'warga_dinoyo_save_v1';
@@ -4620,135 +4615,150 @@ export default function App() {
             )}
 
             {balaiOpen && (
-              <Suspense fallback={null}>
-                <BalaiRtModal
-                balaiLabel={mapData.anchors.balai_rt?.label || 'Balai RT'}
-                peers={peers}
-                chatMessages={chatMessages}
-                selfClientId={clientIdRef.current}
-                incomingInvite={incomingGameInvite}
-                waitingInviteTo={waitingInviteTo}
-                onSendChat={handleSendChat}
-                onStartBot={(game) => {
-                  audio.unlock();
-                  audio.playTap();
-                  setBalaiOpen(false);
-                  setIncomingBoardAction(null);
-                  setActiveBoardGame({
-                    game,
-                    mode: 'bot',
-                    mySeat: 0,
-                    opponentName: game === 'karambol' ? 'Bot Karambol' : 'Bot Catur',
-                  });
-                }}
-                onInvitePeer={(game, peerId, peerName) => {
-                  audio.unlock();
-                  audio.playTap();
-                  setWaitingInviteTo(peerId);
-                  mpRef.current?.sendGameInvite(game, peerId);
-                  showToast({
-                    title: 'Undangan terkirim',
-                    body: `Menunggu ${peerName} menerima ${game === 'karambol' ? 'Karambol' : 'Catur'}.`,
-                    tone: 'info',
-                  });
-                }}
-                onAcceptInvite={(invite) => {
-                  audio.unlock();
-                  audio.playTap();
-                  mpRef.current?.sendGameAccept(invite.inviteId);
-                }}
-                onDeclineInvite={(invite) => {
-                  mpRef.current?.sendGameDecline(invite.inviteId);
-                  setIncomingGameInvite(null);
-                }}
-                onTriggerThreat={() => {
-                  setBalaiOpen(false);
-                  engineRef.current?.spawnTroublemaker();
-                }}
+              <ModalErrorBoundary
+                title="Gagal membuka Balai RT"
                 onClose={() => setBalaiOpen(false)}
-              />
-              </Suspense>
+              >
+                <BalaiRtModal
+                  balaiLabel={mapData.anchors.balai_rt?.label || 'Balai RT'}
+                  peers={peers}
+                  chatMessages={chatMessages}
+                  selfClientId={clientIdRef.current}
+                  incomingInvite={incomingGameInvite}
+                  waitingInviteTo={waitingInviteTo}
+                  onSendChat={handleSendChat}
+                  onStartBot={(game) => {
+                    audio.unlock();
+                    audio.playTap();
+                    setBalaiOpen(false);
+                    setIncomingBoardAction(null);
+                    setActiveBoardGame({
+                      game,
+                      mode: 'bot',
+                      mySeat: 0,
+                      opponentName: game === 'karambol' ? 'Bot Karambol' : 'Bot Catur',
+                    });
+                  }}
+                  onInvitePeer={(game, peerId, peerName) => {
+                    audio.unlock();
+                    audio.playTap();
+                    setWaitingInviteTo(peerId);
+                    mpRef.current?.sendGameInvite(game, peerId);
+                    showToast({
+                      title: 'Undangan terkirim',
+                      body: `Menunggu ${peerName} menerima ${game === 'karambol' ? 'Karambol' : 'Catur'}.`,
+                      tone: 'info',
+                    });
+                  }}
+                  onAcceptInvite={(invite) => {
+                    audio.unlock();
+                    audio.playTap();
+                    mpRef.current?.sendGameAccept(invite.inviteId);
+                  }}
+                  onDeclineInvite={(invite) => {
+                    mpRef.current?.sendGameDecline(invite.inviteId);
+                    setIncomingGameInvite(null);
+                  }}
+                  onTriggerThreat={() => {
+                    setBalaiOpen(false);
+                    engineRef.current?.spawnTroublemaker();
+                  }}
+                  onClose={() => setBalaiOpen(false)}
+                />
+              </ModalErrorBoundary>
             )}
 
             {activeBoardGame && (
-              <div className="absolute inset-0 z-45 flex items-center justify-center bg-black/85 p-2">
-                <Suspense fallback={null}>
-                {activeBoardGame.game === 'karambol' ? (
-                  <KarambolGame
-                    mode={activeBoardGame.mode}
-                    playerName={playerName.trim() || ROLES_BY_ID[role].label}
-                    opponentName={activeBoardGame.opponentName}
-                    mySeat={activeBoardGame.mySeat}
-                    incomingAction={incomingBoardAction}
-                    onSendAction={(action) => {
-                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
-                        mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
-                      }
-                    }}
-                    onFinish={(won) => {
-                      if (won) {
-                        audio.playCoin();
-                        applyDelta({ guyub: 8, dompet: 15000 });
-                        showToast({
-                          title: 'Menang Karambol!',
-                          body: 'Guyub +8 · Dompet +Rp 15rb',
-                          tone: 'good',
-                        });
-                      } else {
-                        showToast({
-                          title: 'Kalah tipis!',
-                          body: 'Coba tarik striker lebih mantap di ronde berikutnya.',
-                          tone: 'info',
-                        });
-                      }
-                    }}
-                    onClose={() => {
-                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
-                        mpRef.current?.sendGameLeave(activeBoardGame.matchId);
-                      }
-                      setActiveBoardGame(null);
-                      setIncomingBoardAction(null);
-                    }}
-                  />
-                ) : (
-                  <CaturGame
-                    mode={activeBoardGame.mode}
-                    playerName={playerName.trim() || ROLES_BY_ID[role].label}
-                    opponentName={activeBoardGame.opponentName}
-                    mySeat={activeBoardGame.mySeat}
-                    incomingAction={incomingBoardAction}
-                    onSendAction={(action) => {
-                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
-                        mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
-                      }
-                    }}
-                    onFinish={(won) => {
-                      if (won) {
-                        audio.playCoin();
-                        applyDelta({ guyub: 8, dompet: 15000 });
-                        showToast({
-                          title: 'Skakmat! Menang Catur!',
-                          body: 'Guyub +8 · Dompet +Rp 15rb',
-                          tone: 'good',
-                        });
-                      } else {
-                        showToast({
-                          title: 'Permainan Catur selesai',
-                          body: 'Mantap! Tantang ulang di meja Balai RT.',
-                          tone: 'info',
-                        });
-                      }
-                    }}
-                    onClose={() => {
-                      if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
-                        mpRef.current?.sendGameLeave(activeBoardGame.matchId);
-                      }
-                      setActiveBoardGame(null);
-                      setIncomingBoardAction(null);
-                    }}
-                  />
-                )}
-                </Suspense>
+              <div
+                className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/85 p-2"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <ModalErrorBoundary
+                  title="Gagal membuka permainan"
+                  onClose={() => {
+                    if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                      mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+                    }
+                    setActiveBoardGame(null);
+                    setIncomingBoardAction(null);
+                  }}
+                >
+                  {activeBoardGame.game === 'karambol' ? (
+                    <KarambolGame
+                      mode={activeBoardGame.mode}
+                      playerName={playerName.trim() || ROLES_BY_ID[role].label}
+                      opponentName={activeBoardGame.opponentName}
+                      mySeat={activeBoardGame.mySeat}
+                      incomingAction={incomingBoardAction}
+                      onSendAction={(action) => {
+                        if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                          mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
+                        }
+                      }}
+                      onFinish={(won) => {
+                        if (won) {
+                          audio.playCoin();
+                          applyDelta({ guyub: 8, dompet: 15000 });
+                          showToast({
+                            title: 'Menang Karambol!',
+                            body: 'Guyub +8 · Dompet +Rp 15rb',
+                            tone: 'good',
+                          });
+                        } else {
+                          showToast({
+                            title: 'Kalah tipis!',
+                            body: 'Coba tarik striker lebih mantap di ronde berikutnya.',
+                            tone: 'info',
+                          });
+                        }
+                      }}
+                      onClose={() => {
+                        if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                          mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+                        }
+                        setActiveBoardGame(null);
+                        setIncomingBoardAction(null);
+                      }}
+                    />
+                  ) : (
+                    <CaturGame
+                      mode={activeBoardGame.mode}
+                      playerName={playerName.trim() || ROLES_BY_ID[role].label}
+                      opponentName={activeBoardGame.opponentName}
+                      mySeat={activeBoardGame.mySeat}
+                      incomingAction={incomingBoardAction}
+                      onSendAction={(action) => {
+                        if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                          mpRef.current?.sendGameAction(activeBoardGame.matchId, action);
+                        }
+                      }}
+                      onFinish={(won) => {
+                        if (won) {
+                          audio.playCoin();
+                          applyDelta({ guyub: 8, dompet: 15000 });
+                          showToast({
+                            title: 'Skakmat! Menang Catur!',
+                            body: 'Guyub +8 · Dompet +Rp 15rb',
+                            tone: 'good',
+                          });
+                        } else {
+                          showToast({
+                            title: 'Permainan Catur selesai',
+                            body: 'Mantap! Tantang ulang di meja Balai RT.',
+                            tone: 'info',
+                          });
+                        }
+                      }}
+                      onClose={() => {
+                        if (activeBoardGame.mode === 'multiplayer' && activeBoardGame.matchId) {
+                          mpRef.current?.sendGameLeave(activeBoardGame.matchId);
+                        }
+                        setActiveBoardGame(null);
+                        setIncomingBoardAction(null);
+                      }}
+                    />
+                  )}
+                </ModalErrorBoundary>
               </div>
             )}
 

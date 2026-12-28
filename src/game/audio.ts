@@ -758,18 +758,22 @@ class KampungAudio {
     const ctx = this.ctx;
     const dest = this.out;
     if (this.muted || !ctx || !dest) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    osc.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.18);
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // Ignore Web Audio errors on suspended/restricted mobile contexts
+    }
   }
 
   playWaNotification() {
@@ -986,56 +990,68 @@ class KampungAudio {
     const ctx = this.ctx;
     const dest = this.out;
     if (this.muted || !ctx || !dest) return;
-    const now = ctx.currentTime;
-    const vol = Math.min(0.18, Math.max(0.03, intensity * 0.15));
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(920 + Math.random() * 140, now);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.055);
+    try {
+      const now = ctx.currentTime;
+      const vol = Math.min(0.18, Math.max(0.03, intensity * 0.15));
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(920 + Math.random() * 140, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    } catch {
+      // Ignore Web Audio errors on suspended/restricted mobile contexts
+    }
   }
 
   playPocket() {
     const ctx = this.ctx;
     const dest = this.out;
     if (this.muted || !ctx || !dest) return;
-    const now = ctx.currentTime;
-    [320, 480, 640].forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now + i * 0.045);
-      gain.gain.setValueAtTime(0.11, now + i * 0.045);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.18);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now + i * 0.045);
-      osc.stop(now + i * 0.045 + 0.2);
-    });
+    try {
+      const now = ctx.currentTime;
+      [320, 480, 640].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + i * 0.045);
+        gain.gain.setValueAtTime(0.11, now + i * 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.18);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(now + i * 0.045);
+        osc.stop(now + i * 0.045 + 0.2);
+      });
+    } catch {
+      // Ignore Web Audio errors on suspended/restricted mobile contexts
+    }
   }
 
   playChessMove(capture = false) {
     const ctx = this.ctx;
     const dest = this.out;
     if (this.muted || !ctx || !dest) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = capture ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(capture ? 540 : 380, now);
-    osc.frequency.exponentialRampToValueAtTime(capture ? 180 : 160, now + 0.06);
-    gain.gain.setValueAtTime(capture ? 0.15 : 0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(gain);
-    gain.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.08);
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = capture ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(capture ? 540 : 380, now);
+      osc.frequency.exponentialRampToValueAtTime(capture ? 180 : 160, now + 0.06);
+      gain.gain.setValueAtTime(capture ? 0.15 : 0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch {
+      // Ignore Web Audio errors on suspended/restricted mobile contexts
+    }
   }
 
   playHorn(isCar = true) {

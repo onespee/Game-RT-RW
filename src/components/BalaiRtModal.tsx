@@ -61,7 +61,10 @@ export function BalaiRtModal({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div
+      className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       <div className="flex max-h-[88%] w-full max-w-[380px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#171c22] text-[#f4f6f8] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
