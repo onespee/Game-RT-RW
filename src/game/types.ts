@@ -109,6 +109,50 @@ export interface AdminStatus {
   authenticated: boolean;
 }
 
+export type AdPlacementKind =
+  | 'billboard'
+  | 'videotron'
+  | 'spanduk'
+  | 'umbul_umbul'
+  | 'tembok'
+  | 'pohon_tiang'
+  | 'kendaraan';
+
+export type AdStyleMode =
+  | 'billboard'
+  | 'led'
+  | 'kain'
+  | 'mural'
+  | 'kertas'
+  | 'stiker_mobil';
+
+export type AdMediaType = 'image' | 'video' | 'slideshow';
+
+export interface AdSlot {
+  id: string;
+  roomCode: string; // '' = global across all rooms
+  title: string;
+  description?: string;
+  linkUrl?: string;
+  kind: AdPlacementKind;
+  style: AdStyleMode;
+  mediaType: AdMediaType;
+  mediaUrl: string;
+  slideUrls?: string[];
+  x: number;
+  z: number;
+  y?: number;
+  rotY: number; // radians
+  width: number;
+  height: number;
+  opacity: number; // 0.35..1
+  expiresAt?: number | null;
+  enabled: boolean;
+  createdBy?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type LandmarkKind =
   | 'masjid'
   | 'kampus'
@@ -423,7 +467,7 @@ export interface InteractionPrompt {
   id: string;
   label: string;
   actionText: string;
-  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan' | 'balai_rt' | 'repair';
+  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan' | 'balai_rt' | 'repair' | 'ad_info';
   targetId: string;
   x: number;
   z: number;

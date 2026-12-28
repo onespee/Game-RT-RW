@@ -388,6 +388,152 @@ export function detectImageExtension(
   return null;
 }
 
+export const AD_KINDS = [
+  'billboard',
+  'videotron',
+  'spanduk',
+  'umbul_umbul',
+  'tembok',
+  'pohon_tiang',
+  'kendaraan',
+] as const;
+
+export type AdPlacementKind = (typeof AD_KINDS)[number];
+
+export const AD_STYLES = [
+  'billboard',
+  'led',
+  'kain',
+  'mural',
+  'kertas',
+  'stiker_mobil',
+] as const;
+
+export type AdStyleMode = (typeof AD_STYLES)[number];
+
+export const AD_MEDIA_TYPES = ['image', 'video', 'slideshow'] as const;
+export type AdMediaType = (typeof AD_MEDIA_TYPES)[number];
+
+export interface StoredAdSlot {
+  id: string;
+  roomCode: string;
+  title: string;
+  description?: string;
+  linkUrl?: string;
+  kind: AdPlacementKind;
+  style: AdStyleMode;
+  mediaType: AdMediaType;
+  mediaUrl: string;
+  slideUrls?: string[];
+  x: number;
+  z: number;
+  y?: number;
+  rotY: number;
+  width: number;
+  height: number;
+  opacity: number;
+  expiresAt?: number | null;
+  enabled: boolean;
+  createdBy?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const VIDEO_UPLOAD_URL_RE = /^\/api\/uploads\/video\/([a-f0-9-]{36}\.(?:mp4|webm))$/;
+
+export function sanitizeAdVideoUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (VIDEO_UPLOAD_URL_RE.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return undefined;
+    }
+    if (!/\.(mp4|webm)(\?.*)?$/i.test(parsed.pathname + parsed.search)) return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export function sanitizeSafeHttpsLink(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    return parsed.toString().slice(0, 300);
+  } catch {
+    return undefined;
+  }
+}
+
+export function detectVideoExtension(
+  buf: Uint8Array
+): { ext: 'mp4' | 'webm'; mime: string } | null {
+  if (buf.length < 12) return null;
+  // MP4 / ISO BMFF: bytes 4..7 === 'ftyp'
+  const ftyp = String.fromCharCode(buf[4], buf[5], buf[6], buf[7]);
+  if (ftyp === 'ftyp') {
+    return { ext: 'mp4', mime: 'video/mp4' };
+  }
+  // WebM / EBML: 1A 45 DF A3
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+    return { ext: 'webm', mime: 'video/webm' };
+  }
+  return null;
+}
+
+export function sanitizeAdKind(raw: unknown): AdPlacementKind {
+  return AD_KINDS.includes(raw as AdPlacementKind) ? (raw as AdPlacementKind) : 'billboard';
+}
+
+export function sanitizeAdStyle(raw: unknown, kind: AdPlacementKind): AdStyleMode {
+  if (AD_STYLES.includes(raw as AdStyleMode)) return raw as AdStyleMode;
+  switch (kind) {
+    case 'videotron':
+      return 'led';
+    case 'spanduk':
+    case 'umbul_umbul':
+      return 'kain';
+    case 'tembok':
+      return 'mural';
+    case 'pohon_tiang':
+      return 'kertas';
+    case 'kendaraan':
+      return 'stiker_mobil';
+    default:
+      return 'billboard';
+  }
+}
+
+export function sanitizeAdMediaType(raw: unknown): AdMediaType {
+  return AD_MEDIA_TYPES.includes(raw as AdMediaType) ? (raw as AdMediaType) : 'image';
+}
+
+export function sanitizeFiniteNumber(
+  raw: unknown,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 export function sortProposals(list: StoredProposal[]): StoredProposal[] {
   const rank = { pending: 0, approved: 1, rejected: 2 };
   return [...list].sort((a, b) => {

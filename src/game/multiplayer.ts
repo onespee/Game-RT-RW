@@ -103,6 +103,7 @@ export type MultiplayerServerEvent =
       };
     }
   | { type: 'announcement:deleted'; id: string }
+  | { type: 'ads:changed' }
   | { type: 'chat:new'; room: string; message: ChatMessage }
   | { type: 'game:invited'; room: string; invite: BalaiGameInvite }
   | { type: 'game:declined'; room: string; inviteId: string; byName: string }

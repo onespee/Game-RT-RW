@@ -4,6 +4,7 @@ import {
   DEFAULT_ROOM_CODE,
   DurableObjectStateLike,
   Env,
+  StoredAdSlot,
   StoredAnnouncement,
   StoredAuthUser,
   StoredOverride,
@@ -12,6 +13,7 @@ import {
   StoredSavedProgress,
   constantTimeEqualBytes,
   detectImageExtension,
+  detectVideoExtension,
   extractBearerToken,
   hashPasscodePbkdf2,
   hexToBytes,
@@ -19,11 +21,18 @@ import {
   jsonResponse,
   randomHex,
   readJsonBody,
+  sanitizeAdKind,
+  sanitizeAdMediaType,
+  sanitizeAdStyle,
+  sanitizeAdVideoUrl,
   sanitizeAnnouncementPriority,
+  sanitizeBillboardImageUrl,
+  sanitizeFiniteNumber,
   sanitizeGooglePictureUrl,
   sanitizeRoomCode,
   sanitizeRoomCodeStrict,
   sanitizeRoomDisplayName,
+  sanitizeSafeHttpsLink,
   sanitizeSavedProgress,
   sortProposals,
   timingSafeEqualStr,
@@ -33,8 +42,9 @@ import {
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_BYTES = 1_500_000;
+const MAX_VIDEO_UPLOAD_BYTES = 4_000_000;
 const CHUNK_CHARS = 240_000;
-const MAX_STORED_UPLOADS = 30;
+const MAX_STORED_UPLOADS = 50;
 
 type StoredAdminAuth = { salt: string; hash: string; createdAt: number };
 
@@ -105,6 +115,13 @@ export class GlobalStateDO extends DurableObject {
         priority TEXT NOT NULL,
         created_by TEXT NOT NULL,
         created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ad_slots (
+        id TEXT PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
       );
     `);
   }
@@ -588,6 +605,210 @@ export class GlobalStateDO extends DurableObject {
       });
     }
 
+    // Multi-slot Ads & Videotron CRUD
+    const listAdSlots = (roomFilter?: string, includeAll = false): StoredAdSlot[] => {
+      const rows = this.ctx.storage.sql
+        .exec<{ payload_json: string }>('SELECT payload_json FROM ad_slots ORDER BY updated_at DESC LIMIT 60')
+        .toArray();
+      const now = Date.now();
+      const result: StoredAdSlot[] = [];
+      for (const r of rows) {
+        try {
+          const parsed = JSON.parse(r.payload_json) as StoredAdSlot;
+          if (!parsed || typeof parsed.id !== 'string') continue;
+          if (!includeAll) {
+            if (!parsed.enabled) continue;
+            if (parsed.expiresAt && parsed.expiresAt < now) continue;
+          }
+          if (roomFilter && parsed.roomCode && parsed.roomCode !== roomFilter) {
+            continue;
+          }
+          result.push(parsed);
+        } catch {
+          // skip corrupt row
+        }
+      }
+      return result;
+    };
+
+    const buildAdFromInput = (
+      data: Record<string, unknown>,
+      existing?: StoredAdSlot
+    ): { ok: true; slot: StoredAdSlot } | { ok: false; error: string } => {
+      const kind = sanitizeAdKind(data.kind ?? existing?.kind);
+      const style = sanitizeAdStyle(data.style ?? existing?.style, kind);
+      const mediaType = sanitizeAdMediaType(data.mediaType ?? existing?.mediaType);
+      const title = String(data.title ?? existing?.title ?? '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 64);
+      if (title.length < 2) {
+        return { ok: false, error: 'Judul iklan minimal 2 karakter.' };
+      }
+      const description =
+        typeof data.description === 'string'
+          ? data.description.trim().slice(0, 260) || undefined
+          : existing?.description;
+      const linkUrl =
+        data.linkUrl !== undefined
+          ? sanitizeSafeHttpsLink(data.linkUrl)
+          : existing?.linkUrl;
+
+      let mediaUrl = '';
+      let slideUrls: string[] | undefined;
+
+      if (mediaType === 'video') {
+        const cleanVideo = sanitizeAdVideoUrl(data.mediaUrl ?? existing?.mediaUrl);
+        if (!cleanVideo) {
+          return {
+            ok: false,
+            error: 'Video harus dari upload MP4/WebM atau link HTTPS langsung (.mp4/.webm).',
+          };
+        }
+        mediaUrl = cleanVideo;
+      } else if (mediaType === 'slideshow') {
+        const rawSlides = Array.isArray(data.slideUrls)
+          ? data.slideUrls
+          : existing?.slideUrls ?? [];
+        const cleanSlides = rawSlides
+          .map((u) => sanitizeBillboardImageUrl(u))
+          .filter((u): u is string => Boolean(u))
+          .slice(0, 6);
+        if (cleanSlides.length === 0) {
+          return { ok: false, error: 'Tambahkan minimal 1 gambar untuk slideshow videotron.' };
+        }
+        slideUrls = cleanSlides;
+        mediaUrl = cleanSlides[0];
+      } else {
+        const cleanImg = sanitizeBillboardImageUrl(data.mediaUrl ?? existing?.mediaUrl);
+        if (!cleanImg) {
+          return { ok: false, error: 'Unggah gambar PNG/JPG/WEBP yang valid terlebih dahulu.' };
+        }
+        mediaUrl = cleanImg;
+      }
+
+      const rawRoom = typeof data.roomCode === 'string' ? data.roomCode.trim() : existing?.roomCode ?? '';
+      const roomCode = rawRoom ? sanitizeRoomCode(rawRoom) : '';
+      const defaultW =
+        kind === 'videotron' ? 7.6 : kind === 'billboard' ? 6.4 : kind === 'spanduk' ? 7.2 : kind === 'tembok' ? 4.2 : kind === 'umbul_umbul' ? 1.0 : kind === 'pohon_tiang' ? 0.9 : 2.2;
+      const defaultH =
+        kind === 'videotron' ? 4.2 : kind === 'billboard' ? 3.2 : kind === 'spanduk' ? 1.5 : kind === 'tembok' ? 2.4 : kind === 'umbul_umbul' ? 3.6 : kind === 'pohon_tiang' ? 1.2 : 0.9;
+      const defaultY =
+        kind === 'videotron' ? 5.6 : kind === 'billboard' ? 4.8 : kind === 'spanduk' ? 4.3 : kind === 'tembok' ? 2.2 : kind === 'umbul_umbul' ? 2.1 : kind === 'pohon_tiang' ? 1.7 : 0.8;
+
+      const rawExp = data.expiresAt;
+      let expiresAt: number | null = existing?.expiresAt ?? null;
+      if (rawExp === null || rawExp === '') {
+        expiresAt = null;
+      } else if (typeof rawExp === 'number' && Number.isFinite(rawExp) && rawExp > 0) {
+        expiresAt = Math.floor(rawExp);
+      }
+
+      const now = Date.now();
+      return {
+        ok: true,
+        slot: {
+          id: existing?.id ?? `ad_${now}_${randomHex(3)}`,
+          roomCode,
+          title,
+          description,
+          linkUrl,
+          kind,
+          style,
+          mediaType,
+          mediaUrl,
+          slideUrls,
+          x: sanitizeFiniteNumber(data.x ?? existing?.x, 0, -450, 450),
+          z: sanitizeFiniteNumber(data.z ?? existing?.z, 0, -450, 450),
+          y: sanitizeFiniteNumber(data.y ?? existing?.y, defaultY, 0.3, 18),
+          rotY: sanitizeFiniteNumber(data.rotY ?? existing?.rotY, 0, -Math.PI * 2, Math.PI * 2),
+          width: sanitizeFiniteNumber(data.width ?? existing?.width, defaultW, 0.5, 18),
+          height: sanitizeFiniteNumber(data.height ?? existing?.height, defaultH, 0.5, 10),
+          opacity: sanitizeFiniteNumber(data.opacity ?? existing?.opacity, 0.96, 0.35, 1),
+          expiresAt,
+          enabled: typeof data.enabled === 'boolean' ? data.enabled : existing?.enabled ?? true,
+          createdBy: existing?.createdBy ?? 'Pak Wali (Admin)',
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        },
+      };
+    };
+
+    if (path === '/ads' && request.method === 'GET') {
+      const roomParam = url.searchParams.get('room');
+      const roomFilter = roomParam ? sanitizeRoomCode(roomParam) : undefined;
+      const includeAll =
+        url.searchParams.get('all') === '1' && this.isTokenValid(extractBearerToken(request));
+      return jsonResponse({ ads: listAdSlots(roomFilter, includeAll) });
+    }
+
+    if (path === '/ads' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk memasang iklan.', 401);
+      }
+      const parsed = await readJsonBody(request, 64 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const countRow = this.ctx.storage.sql
+        .exec<{ c: number }>('SELECT COUNT(*) as c FROM ad_slots')
+        .toArray();
+      if ((countRow[0]?.c ?? 0) >= 40) {
+        return jsonError('Slot iklan maksimal 40. Hapus iklan lama terlebih dahulu.', 400);
+      }
+      const built = buildAdFromInput(parsed.data);
+      if (!built.ok) return jsonError(built.error, 400);
+      this.ctx.storage.sql.exec(
+        'INSERT INTO ad_slots (id, room_code, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        built.slot.id,
+        built.slot.roomCode,
+        JSON.stringify(built.slot),
+        built.slot.createdAt,
+        built.slot.updatedAt
+      );
+      return jsonResponse(
+        { ok: true, ad: built.slot, ads: listAdSlots(undefined, true) },
+        201
+      );
+    }
+
+    const adItemMatch = /^\/ads\/([a-zA-Z0-9_-]{1,64})$/.exec(path);
+    if (adItemMatch && request.method === 'PUT') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengubah iklan.', 401);
+      }
+      const adId = adItemMatch[1];
+      const existingRows = this.ctx.storage.sql
+        .exec<{ payload_json: string }>('SELECT payload_json FROM ad_slots WHERE id = ?', adId)
+        .toArray();
+      if (existingRows.length === 0) return jsonError('Iklan tidak ditemukan.', 404);
+      let existing: StoredAdSlot;
+      try {
+        existing = JSON.parse(existingRows[0].payload_json) as StoredAdSlot;
+      } catch {
+        return jsonError('Data iklan rusak.', 500);
+      }
+      const parsed = await readJsonBody(request, 64 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const built = buildAdFromInput(parsed.data, existing);
+      if (!built.ok) return jsonError(built.error, 400);
+      this.ctx.storage.sql.exec(
+        'UPDATE ad_slots SET room_code = ?, payload_json = ?, updated_at = ? WHERE id = ?',
+        built.slot.roomCode,
+        JSON.stringify(built.slot),
+        built.slot.updatedAt,
+        adId
+      );
+      return jsonResponse({ ok: true, ad: built.slot, ads: listAdSlots(undefined, true) });
+    }
+
+    if (adItemMatch && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghapus iklan.', 401);
+      }
+      const adId = adItemMatch[1];
+      this.ctx.storage.sql.exec('DELETE FROM ad_slots WHERE id = ?', adId);
+      return jsonResponse({ ok: true, deletedId: adId, ads: listAdSlots(undefined, true) });
+    }
+
     // Admin auth endpoints
     if (path === '/admin/status' && request.method === 'GET') {
       const source = this.getAdminAuthSource();
@@ -1035,6 +1256,118 @@ export class GlobalStateDO extends DurableObject {
         status: 200,
         headers: {
           'Content-Type': meta[0].mime,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      });
+    }
+
+    // Videotron video uploads (Admin only, MP4/WebM magic-byte checked, max 4 MB, chunked in SQLite)
+    if (path === '/uploads/video' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengunggah video videotron.', 401);
+      }
+      const parsed = await readJsonBody(request, 6_000_000);
+      if (!parsed.ok) return parsed.response;
+      const dataUrl = typeof parsed.data.dataUrl === 'string' ? parsed.data.dataUrl.trim() : '';
+      const match = /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+      if (!match) {
+        return jsonError('Format video harus MP4 atau WebM.', 400);
+      }
+      const b64 = match[2];
+      let binary: string;
+      try {
+        binary = atob(b64);
+      } catch {
+        return jsonError('Data video tidak valid.', 400);
+      }
+      if (binary.length === 0 || binary.length > MAX_VIDEO_UPLOAD_BYTES) {
+        return jsonError('Ukuran video maksimal 4 MB.', 413);
+      }
+      const headerBytes = new Uint8Array(Math.min(16, binary.length));
+      for (let i = 0; i < headerBytes.length; i++) {
+        headerBytes[i] = binary.charCodeAt(i);
+      }
+      const detected = detectVideoExtension(headerBytes);
+      if (!detected) {
+        return jsonError('Isi file bukan video MP4/WebM yang valid.', 400);
+      }
+      const filename = `${crypto.randomUUID()}.${detected.ext}`;
+      this.ctx.storage.sql.exec(
+        'INSERT INTO uploads (filename, mime, size, created_at) VALUES (?, ?, ?, ?)',
+        filename,
+        detected.mime,
+        binary.length,
+        Date.now()
+      );
+      let idx = 0;
+      for (let offset = 0; offset < b64.length; offset += CHUNK_CHARS) {
+        this.ctx.storage.sql.exec(
+          'INSERT INTO upload_chunks (filename, idx, data) VALUES (?, ?, ?)',
+          filename,
+          idx,
+          b64.slice(offset, offset + CHUNK_CHARS)
+        );
+        idx += 1;
+      }
+      this.pruneOldUploads();
+      return jsonResponse({ ok: true, videoUrl: `/api/uploads/video/${filename}` }, 201);
+    }
+
+    const videoGetMatch = /^\/uploads\/video\/([a-f0-9-]{36}\.(?:mp4|webm))$/.exec(path);
+    if (videoGetMatch && request.method === 'GET') {
+      const filename = videoGetMatch[1];
+      const meta = this.ctx.storage.sql
+        .exec<{ mime: string }>('SELECT mime FROM uploads WHERE filename = ?', filename)
+        .toArray();
+      if (meta.length === 0) {
+        return jsonError('Video tidak ditemukan.', 404);
+      }
+      const chunks = this.ctx.storage.sql
+        .exec<{ data: string }>(
+          'SELECT data FROM upload_chunks WHERE filename = ? ORDER BY idx ASC',
+          filename
+        )
+        .toArray();
+      const b64 = chunks.map((c) => c.data).join('');
+      let binary: string;
+      try {
+        binary = atob(b64);
+      } catch {
+        return jsonError('Data video rusak.', 500);
+      }
+      const total = binary.length;
+      const out = new Uint8Array(total);
+      for (let i = 0; i < total; i++) {
+        out[i] = binary.charCodeAt(i);
+      }
+      const rangeHeader = request.headers.get('range');
+      if (rangeHeader) {
+        const rm = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (rm) {
+          const start = rm[1] ? Math.min(total - 1, Number(rm[1])) : 0;
+          const end = rm[2] ? Math.min(total - 1, Number(rm[2])) : total - 1;
+          if (start <= end && start >= 0) {
+            return new Response(out.subarray(start, end + 1), {
+              status: 206,
+              headers: {
+                'Content-Type': meta[0].mime,
+                'Content-Range': `bytes ${start}-${end}/${total}`,
+                'Accept-Ranges': 'bytes',
+                'Content-Length': String(end - start + 1),
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'public, max-age=86400',
+              },
+            });
+          }
+        }
+      }
+      return new Response(out, {
+        status: 200,
+        headers: {
+          'Content-Type': meta[0].mime,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(total),
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'public, max-age=86400',
         },

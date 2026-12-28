@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  AdSlot,
   AnyNpcId,
   BuildingKind,
   BuildingOverride,
@@ -21,6 +22,7 @@ import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
 import { audio, FootstepSurface } from './audio';
+import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
 import {
   buildBalaiRt,
   buildBillboard,
@@ -106,6 +108,7 @@ export interface EngineStateSync {
   damagedFacilities?: FacilityDamage[];
   stolenProps?: string[];
   isRawan?: boolean;
+  adSlots?: AdSlot[];
 }
 
 interface BoxCollider {
@@ -379,6 +382,13 @@ export class KampungEngine {
   private damageSprites: THREE.Sprite[] = [];
   private lastNightFactor = 0;
 
+  // Multi-slot Ads & Videotron LED screens
+  private adGroup = new THREE.Group();
+  private adInstances: AdSlotInstance[] = [];
+  private vehicleWrapCleanups: Array<() => void> = [];
+  private lastAdSig = '';
+  private lastVehicleAdSig = '';
+
   private state: EngineStateSync;
   private callbacks: EngineCallbacks;
   private lastPromptKey = '';
@@ -465,6 +475,7 @@ export class KampungEngine {
     this.scene.add(this.threatGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.damageGroup);
+    this.scene.add(this.adGroup);
     this.initRainSystem();
 
     // Active mission ground beacon
@@ -2596,6 +2607,75 @@ export class KampungEngine {
     }
   }
 
+  public getPlayerPose(): { x: number; z: number; yaw: number } {
+    return {
+      x: Number(this.playerX.toFixed(1)),
+      z: Number(this.playerZ.toFixed(1)),
+      yaw: Number(this.playerYaw.toFixed(2)),
+    };
+  }
+
+  private clearAdInstances() {
+    for (const inst of this.adInstances) {
+      this.adGroup.remove(inst.group);
+      inst.dispose();
+    }
+    this.adInstances = [];
+  }
+
+  private clearVehicleWraps() {
+    for (const cleanup of this.vehicleWrapCleanups) cleanup();
+    this.vehicleWrapCleanups = [];
+  }
+
+  private syncAdSlots(elapsed: number, dt: number, isRain: boolean) {
+    const allSlots = this.state.adSlots ?? [];
+    const now = Date.now();
+    const activeSlots = allSlots.filter(
+      (s) => s.enabled && (!s.expiresAt || s.expiresAt >= now)
+    );
+    const placedSlots = activeSlots.filter((s) => s.kind !== 'kendaraan');
+    const vehicleSlots = activeSlots.filter((s) => s.kind === 'kendaraan');
+
+    const placedSig = placedSlots
+      .map(
+        (s) =>
+          `${s.id}:${s.updatedAt}:${s.kind}:${s.style}:${s.mediaType}:${s.x}:${s.z}:${s.y ?? ''}:${s.rotY}:${s.width}:${s.height}:${s.opacity}:${s.mediaUrl}:${(s.slideUrls ?? []).join(',')}`
+      )
+      .join('|');
+    if (placedSig !== this.lastAdSig) {
+      this.lastAdSig = placedSig;
+      this.clearAdInstances();
+      for (const slot of placedSlots) {
+        const inst = buildAdSlotInstance(slot);
+        this.adGroup.add(inst.group);
+        this.adInstances.push(inst);
+      }
+    }
+
+    const vehSig = `${this.vehicles.length}#${vehicleSlots
+      .map((s) => `${s.id}:${s.updatedAt}:${s.mediaUrl}`)
+      .join('|')}`;
+    if (vehSig !== this.lastVehicleAdSig) {
+      this.lastVehicleAdSig = vehSig;
+      this.clearVehicleWraps();
+      if (vehicleSlots.length > 0 && this.vehicles.length > 0) {
+        this.vehicles.forEach((v, idx) => {
+          // Wrap cars & half of motorcycles so streets look vibrant and authentic
+          if (v.kind === 'mobil' || idx % 2 === 0) {
+            const slot = vehicleSlots[idx % vehicleSlots.length];
+            this.vehicleWrapCleanups.push(attachVehicleAdWrap(v.group, v.kind, slot));
+          }
+        });
+      }
+    }
+
+    for (const inst of this.adInstances) {
+      const dist = Math.hypot(this.playerX - inst.slot.x, this.playerZ - inst.slot.z);
+      inst.update(elapsed, dt, dist, this.lastNightFactor, isRain);
+    }
+  }
+
   private rebuildPlayer(role: RoleId) {
     if (this.playerRig) {
       this.worldGroup.remove(this.playerRig.root);
@@ -3019,6 +3099,20 @@ export class KampungEngine {
       });
     }
 
+    // Placed ad / videotron inspection prompt
+    for (const inst of this.adInstances) {
+      const s = inst.slot;
+      consider(Math.hypot(px - s.x, pz - s.z), Math.max(4.5, s.width * 0.6 + 2.5), {
+        id: `ad_slot_${s.id}`,
+        label: s.title,
+        actionText: s.kind === 'videotron' ? 'Info Videotron' : 'Info Iklan',
+        kind: 'ad_info',
+        targetId: s.id,
+        x: s.x,
+        z: s.z,
+      });
+    }
+
     return best ? (best as { dist: number; prompt: InteractionPrompt }).prompt : null;
   }
 
@@ -3122,6 +3216,7 @@ export class KampungEngine {
         this.state.weatherCondition === 'hujan' || this.state.weatherCondition === 'deras';
       this.updateTraffic(dt, this.lastNightFactor, isRainNow);
       this.syncDamageMarkers(elapsed);
+      this.syncAdSlots(elapsed, dt, isRainNow);
 
       // Update living kampung soundscape (~8x/sec)
       this.ambienceTimer += dt;
@@ -3697,6 +3792,8 @@ export class KampungEngine {
   public dispose() {
     this.disposed = true;
     audio.stopAmbience();
+    this.clearAdInstances();
+    this.clearVehicleWraps();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);

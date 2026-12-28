@@ -38,6 +38,7 @@ const UPLOADS_DIR = safeDataFile('uploads');
 const USER_PROFILES_FILE = safeDataFile('user_profiles.json');
 const ROOM_DELETE_REQUESTS_FILE = safeDataFile('room_delete_requests.json');
 const ANNOUNCEMENTS_FILE = safeDataFile('announcements.json');
+const ADS_FILE = safeDataFile('ad_slots.json');
 const DEFAULT_ROOM_CODE = 'DINOYO-RT01';
 
 const ALLOWED_KINDS = new Set([
@@ -1467,6 +1468,356 @@ async function startServer() {
     } catch {
       res.status(400).json({ error: 'Akses file ditolak.' });
     }
+  });
+
+  // Admin: Upload short Videotron video (MP4/WebM, magic-byte checked, max 4 MB)
+  app.post('/api/uploads/video', requireAdmin, express.json({ limit: '6mb' }), (req, res) => {
+    const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
+    const match = /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Format video harus MP4 atau WebM.' });
+      return;
+    }
+    let buf: Buffer;
+    try {
+      buf = Buffer.from(match[2], 'base64');
+    } catch {
+      res.status(400).json({ error: 'Data video tidak valid.' });
+      return;
+    }
+    const MAX_VIDEO_BYTES = 4_000_000;
+    if (buf.length === 0 || buf.length > MAX_VIDEO_BYTES) {
+      res.status(413).json({ error: 'Ukuran video maksimal 4 MB.' });
+      return;
+    }
+    let ext: 'mp4' | 'webm' | null = null;
+    if (buf.length >= 12) {
+      const ftyp = buf.subarray(4, 8).toString('ascii');
+      if (ftyp === 'ftyp') ext = 'mp4';
+      else if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) ext = 'webm';
+    }
+    if (!ext) {
+      res.status(400).json({ error: 'Isi file bukan video MP4/WebM yang valid.' });
+      return;
+    }
+    const filename = `${crypto.randomUUID()}.${ext}`;
+    try {
+      const targetPath = safeUploadFile(filename);
+      fs.writeFileSync(targetPath, buf);
+      res.status(201).json({ ok: true, videoUrl: `/api/uploads/video/${filename}` });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan video videotron.' });
+    }
+  });
+
+  // Public: Stream uploaded videotron video safely with HTTP Range support
+  app.get('/api/uploads/video/:filename', (req, res) => {
+    const filename = String(req.params.filename ?? '').trim();
+    if (!/^[a-f0-9-]{36}\.(mp4|webm)$/.test(filename)) {
+      res.status(400).json({ error: 'Nama file tidak valid.' });
+      return;
+    }
+    try {
+      const filePath = safeUploadFile(filename);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Video tidak ditemukan.' });
+        return;
+      }
+      const stat = fs.statSync(filePath);
+      const total = stat.size;
+      const mime = filename.endsWith('.webm') ? 'video/webm' : 'video/mp4';
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      const range = req.headers.range;
+      if (range) {
+        const rm = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+        if (rm) {
+          const start = rm[1] ? Math.min(total - 1, Number(rm[1])) : 0;
+          const end = rm[2] ? Math.min(total - 1, Number(rm[2])) : total - 1;
+          if (start <= end && start >= 0) {
+            res.status(206);
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+            res.setHeader('Content-Length', String(end - start + 1));
+            res.setHeader('Content-Type', mime);
+            fs.createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+      }
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Content-Length', String(total));
+      fs.createReadStream(filePath).pipe(res);
+    } catch {
+      res.status(400).json({ error: 'Akses file ditolak.' });
+    }
+  });
+
+  // Multi-slot Ads & Videotron CRUD
+  type ServerAdSlot = {
+    id: string;
+    roomCode: string;
+    title: string;
+    description?: string;
+    linkUrl?: string;
+    kind: string;
+    style: string;
+    mediaType: 'image' | 'video' | 'slideshow';
+    mediaUrl: string;
+    slideUrls?: string[];
+    x: number;
+    z: number;
+    y?: number;
+    rotY: number;
+    width: number;
+    height: number;
+    opacity: number;
+    expiresAt?: number | null;
+    enabled: boolean;
+    createdBy?: string;
+    createdAt: number;
+    updatedAt: number;
+  };
+  const VALID_AD_KINDS = new Set([
+    'billboard',
+    'videotron',
+    'spanduk',
+    'umbul_umbul',
+    'tembok',
+    'pohon_tiang',
+    'kendaraan',
+  ]);
+  const VALID_AD_STYLES = new Set([
+    'billboard',
+    'led',
+    'kain',
+    'mural',
+    'kertas',
+    'stiker_mobil',
+  ]);
+  const VIDEO_UPLOAD_RE = /^\/api\/uploads\/video\/([a-f0-9-]{36}\.(?:mp4|webm))$/;
+  const clampNum = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  };
+  const sanitizeVideoUrlServer = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const t = raw.trim();
+    if (!t) return undefined;
+    if (VIDEO_UPLOAD_RE.test(t)) return t;
+    try {
+      const p = new URL(t);
+      if (p.protocol !== 'https:') return undefined;
+      const host = p.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.startsWith('10.') ||
+        host.startsWith('192.168.') ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      ) {
+        return undefined;
+      }
+      if (!/\.(mp4|webm)(\?.*)?$/i.test(p.pathname + p.search)) return undefined;
+      return p.toString();
+    } catch {
+      return undefined;
+    }
+  };
+  const sanitizeLinkUrlServer = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const t = raw.trim();
+    if (!t) return undefined;
+    try {
+      const p = new URL(t);
+      if (p.protocol !== 'https:') return undefined;
+      return p.toString().slice(0, 300);
+    } catch {
+      return undefined;
+    }
+  };
+  const readAds = (): ServerAdSlot[] => {
+    const list = readJsonFile<ServerAdSlot[]>(ADS_FILE, []);
+    return Array.isArray(list) ? list : [];
+  };
+  const writeAds = (list: ServerAdSlot[]) => writeJsonFile(ADS_FILE, list.slice(0, 60));
+  const filterAds = (list: ServerAdSlot[], roomFilter?: string, includeAll = false) => {
+    const now = Date.now();
+    return list
+      .filter((a) => {
+        if (!includeAll) {
+          if (!a.enabled) return false;
+          if (a.expiresAt && a.expiresAt < now) return false;
+        }
+        if (roomFilter && a.roomCode && a.roomCode !== roomFilter) return false;
+        return true;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  };
+  const buildServerAd = (
+    data: Record<string, unknown>,
+    existing?: ServerAdSlot
+  ): { ok: true; slot: ServerAdSlot } | { ok: false; error: string } => {
+    const kind = VALID_AD_KINDS.has(String(data.kind ?? existing?.kind))
+      ? String(data.kind ?? existing?.kind)
+      : 'billboard';
+    const defaultStyle =
+      kind === 'videotron'
+        ? 'led'
+        : kind === 'spanduk' || kind === 'umbul_umbul'
+          ? 'kain'
+          : kind === 'tembok'
+            ? 'mural'
+            : kind === 'pohon_tiang'
+              ? 'kertas'
+              : kind === 'kendaraan'
+                ? 'stiker_mobil'
+                : 'billboard';
+    const style = VALID_AD_STYLES.has(String(data.style ?? existing?.style))
+      ? String(data.style ?? existing?.style)
+      : defaultStyle;
+    const rawMt = String(data.mediaType ?? existing?.mediaType ?? 'image');
+    const mediaType: 'image' | 'video' | 'slideshow' =
+      rawMt === 'video' || rawMt === 'slideshow' ? rawMt : 'image';
+    const title = String(data.title ?? existing?.title ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 64);
+    if (title.length < 2) return { ok: false, error: 'Judul iklan minimal 2 karakter.' };
+    const description =
+      typeof data.description === 'string'
+        ? data.description.trim().slice(0, 260) || undefined
+        : existing?.description;
+    const linkUrl =
+      data.linkUrl !== undefined ? sanitizeLinkUrlServer(data.linkUrl) : existing?.linkUrl;
+
+    let mediaUrl = '';
+    let slideUrls: string[] | undefined;
+    if (mediaType === 'video') {
+      const cleanV = sanitizeVideoUrlServer(data.mediaUrl ?? existing?.mediaUrl);
+      if (!cleanV) {
+        return {
+          ok: false,
+          error: 'Video harus dari upload MP4/WebM atau link HTTPS langsung (.mp4/.webm).',
+        };
+      }
+      mediaUrl = cleanV;
+    } else if (mediaType === 'slideshow') {
+      const rawSlides = Array.isArray(data.slideUrls)
+        ? data.slideUrls
+        : existing?.slideUrls ?? [];
+      const cleanSlides = rawSlides
+        .map((u) => sanitizeBillboardImageUrl(u))
+        .filter((u): u is string => Boolean(u))
+        .slice(0, 6);
+      if (cleanSlides.length === 0) {
+        return { ok: false, error: 'Tambahkan minimal 1 gambar untuk slideshow videotron.' };
+      }
+      slideUrls = cleanSlides;
+      mediaUrl = cleanSlides[0];
+    } else {
+      const cleanImg = sanitizeBillboardImageUrl(data.mediaUrl ?? existing?.mediaUrl);
+      if (!cleanImg) {
+        return { ok: false, error: 'Unggah gambar PNG/JPG/WEBP yang valid terlebih dahulu.' };
+      }
+      mediaUrl = cleanImg;
+    }
+
+    const rawRoom =
+      typeof data.roomCode === 'string' ? data.roomCode.trim() : existing?.roomCode ?? '';
+    const roomCode = rawRoom ? sanitizeRoomCode(rawRoom) : '';
+    const defW =
+      kind === 'videotron' ? 7.6 : kind === 'billboard' ? 6.4 : kind === 'spanduk' ? 7.2 : kind === 'tembok' ? 4.2 : kind === 'umbul_umbul' ? 1.0 : kind === 'pohon_tiang' ? 0.9 : 2.2;
+    const defH =
+      kind === 'videotron' ? 4.2 : kind === 'billboard' ? 3.2 : kind === 'spanduk' ? 1.5 : kind === 'tembok' ? 2.4 : kind === 'umbul_umbul' ? 3.6 : kind === 'pohon_tiang' ? 1.2 : 0.9;
+    const defY =
+      kind === 'videotron' ? 5.6 : kind === 'billboard' ? 4.8 : kind === 'spanduk' ? 4.3 : kind === 'tembok' ? 2.2 : kind === 'umbul_umbul' ? 2.1 : kind === 'pohon_tiang' ? 1.7 : 0.8;
+    const rawExp = data.expiresAt;
+    let expiresAt: number | null = existing?.expiresAt ?? null;
+    if (rawExp === null || rawExp === '') expiresAt = null;
+    else if (typeof rawExp === 'number' && Number.isFinite(rawExp) && rawExp > 0) {
+      expiresAt = Math.floor(rawExp);
+    }
+    const now = Date.now();
+    return {
+      ok: true,
+      slot: {
+        id: existing?.id ?? `ad_${now}_${crypto.randomBytes(3).toString('hex')}`,
+        roomCode,
+        title,
+        description,
+        linkUrl,
+        kind,
+        style,
+        mediaType,
+        mediaUrl,
+        slideUrls,
+        x: clampNum(data.x ?? existing?.x, 0, -450, 450),
+        z: clampNum(data.z ?? existing?.z, 0, -450, 450),
+        y: clampNum(data.y ?? existing?.y, defY, 0.3, 18),
+        rotY: clampNum(data.rotY ?? existing?.rotY, 0, -Math.PI * 2, Math.PI * 2),
+        width: clampNum(data.width ?? existing?.width, defW, 0.5, 18),
+        height: clampNum(data.height ?? existing?.height, defH, 0.5, 10),
+        opacity: clampNum(data.opacity ?? existing?.opacity, 0.96, 0.35, 1),
+        expiresAt,
+        enabled: typeof data.enabled === 'boolean' ? data.enabled : existing?.enabled ?? true,
+        createdBy: existing?.createdBy ?? 'Pak Wali (Admin)',
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      },
+    };
+  };
+
+  app.get('/api/ads', (req, res) => {
+    const roomParam = typeof req.query.room === 'string' ? req.query.room.trim() : '';
+    const roomFilter = roomParam ? sanitizeRoomCode(roomParam) : undefined;
+    const includeAll = req.query.all === '1' && isTokenValid(extractBearerToken(req));
+    res.json({ ads: filterAds(readAds(), roomFilter, includeAll) });
+  });
+
+  app.post('/api/ads', requireAdmin, (req, res) => {
+    const list = readAds();
+    if (list.length >= 40) {
+      res.status(400).json({ error: 'Slot iklan maksimal 40. Hapus iklan lama terlebih dahulu.' });
+      return;
+    }
+    const built = buildServerAd((req.body ?? {}) as Record<string, unknown>);
+    if (!built.ok) {
+      res.status(400).json({ error: built.error });
+      return;
+    }
+    const next = [built.slot, ...list];
+    writeAds(next);
+    res.status(201).json({ ok: true, ad: built.slot, ads: filterAds(next, undefined, true) });
+  });
+
+  app.put('/api/ads/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    const list = readAds();
+    const idx = list.findIndex((a) => a.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Iklan tidak ditemukan.' });
+      return;
+    }
+    const built = buildServerAd((req.body ?? {}) as Record<string, unknown>, list[idx]);
+    if (!built.ok) {
+      res.status(400).json({ error: built.error });
+      return;
+    }
+    const next = [...list];
+    next[idx] = built.slot;
+    writeAds(next);
+    res.json({ ok: true, ad: built.slot, ads: filterAds(next, undefined, true) });
+  });
+
+  app.delete('/api/ads/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    const next = readAds().filter((a) => a.id !== id);
+    writeAds(next);
+    res.json({ ok: true, deletedId: id, ads: filterAds(next, undefined, true) });
   });
 
   function readRoomDeleteRequests(): StoredRoomDeleteRequest[] {

@@ -520,11 +520,34 @@ export default {
       );
     }
 
+    if (pathname === '/api/ads' && request.method === 'GET') {
+      return forwardToGlobal(env, `/ads${url.search}`, request);
+    }
+
+    if (pathname === '/api/ads' && request.method === 'POST') {
+      const res = await forwardToGlobal(env, '/ads', request);
+      if (res.ok) {
+        broadcastToAllRooms(env, ctx, { type: 'ads:changed' });
+      }
+      return res;
+    }
+
+    const adApiMatch = /^\/api\/ads\/([a-zA-Z0-9_-]{1,64})$/.exec(pathname);
+    if (adApiMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+      const res = await forwardToGlobal(env, pathname.slice('/api'.length), request);
+      if (res.ok) {
+        broadcastToAllRooms(env, ctx, { type: 'ads:changed' });
+      }
+      return res;
+    }
+
     if (
       pathname.startsWith('/api/auth/') ||
       pathname.startsWith('/api/admin/') ||
       pathname === '/api/uploads/billboard' ||
-      pathname.startsWith('/api/uploads/billboard/')
+      pathname.startsWith('/api/uploads/billboard/') ||
+      pathname === '/api/uploads/video' ||
+      pathname.startsWith('/api/uploads/video/')
     ) {
       return forwardToGlobal(env, pathname.slice('/api'.length), request);
     }

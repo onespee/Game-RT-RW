@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   ActiveMission,
+  AdSlot,
   AdminStatus,
   AnyNpcId,
   BalaiGameInvite,
@@ -190,6 +191,8 @@ import { MayorAnnouncementModal } from './components/MayorAnnouncementModal';
 import { DemolishRequestModal } from './components/DemolishRequestModal';
 import { BalaiRtModal } from './components/BalaiRtModal';
 import { MediaPlayerWidget } from './components/MediaPlayerWidget';
+import { AdminAdsModal, AdInfoPopup } from './components/AdminAdsModal';
+import { fetchAdSlots } from './game/ads';
 import { KarambolGame } from './components/KarambolGame';
 import { CaturGame } from './components/CaturGame';
 
@@ -379,6 +382,10 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaPlayingLabel, setMediaPlayingLabel] = useState<string | null>(null);
+  const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
+  const [adsModalOpen, setAdsModalOpen] = useState(false);
+  const [editingAdSlot, setEditingAdSlot] = useState<AdSlot | null>(null);
+  const [activeAdInfo, setActiveAdInfo] = useState<AdSlot | null>(null);
 
   const [gotCleaned, setGotCleaned] = useState<boolean[]>([false, false, false]);
   const [rondaVisited, setRondaVisited] = useState<boolean[]>([false, false]);
@@ -619,6 +626,7 @@ export default function App() {
         damagedFacilities,
         stolenProps,
         isRawan: threatNeglectStreak >= 2,
+        adSlots,
       },
       {
         onPromptChange: setActivePrompt,
@@ -914,6 +922,10 @@ export default function App() {
             setAnnouncements((prev) => prev.filter((a) => a.id !== ev.id));
             break;
           }
+          case 'ads:changed': {
+            void fetchAdSlots(roomCode || undefined).then((list) => setAdSlots(list));
+            break;
+          }
           case 'facilities:updated': {
             setFacilityLevels(ev.facilityLevels);
             saveLocalFacilityLevels(ev.facilityLevels, ev.room);
@@ -1044,11 +1056,14 @@ export default function App() {
         Boolean(demolishTarget) ||
         showSecurityInfo ||
         balaiOpen ||
+        adsModalOpen ||
+        Boolean(activeAdInfo) ||
         Boolean(activeBoardGame),
       weatherCondition: weather.condition,
       damagedFacilities,
       stolenProps,
       isRawan: threatNeglectStreak >= 2,
+      adSlots,
     });
   }, [
     screen,
@@ -1073,12 +1088,26 @@ export default function App() {
     demolishTarget,
     showSecurityInfo,
     balaiOpen,
+    adsModalOpen,
+    activeAdInfo,
     activeBoardGame,
     weather.condition,
     damagedFacilities,
     stolenProps,
     threatNeglectStreak,
+    adSlots,
   ]);
+
+  // Fetch active multi-slot ads & videotrons whenever room changes
+  useEffect(() => {
+    let active = true;
+    void fetchAdSlots(roomCode || undefined).then((list) => {
+      if (active) setAdSlots(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [roomCode]);
 
   const finishDay = useCallback(() => {
     const profile = ROLES_BY_ID[role];
@@ -2977,8 +3006,17 @@ export default function App() {
     }
 
     if (activePrompt.kind === 'balai_rt') {
-      audio.playTap();
+      audio.playDoorOpen();
       setBalaiOpen(true);
+      return;
+    }
+
+    if (activePrompt.kind === 'ad_info') {
+      const slot = adSlots.find((s) => s.id === activePrompt.targetId);
+      if (slot) {
+        audio.playTap();
+        setActiveAdInfo(slot);
+      }
       return;
     }
 
@@ -3132,7 +3170,7 @@ export default function App() {
         sound: 'kentongan',
       });
     }
-  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, balaiOpen, activeBoardGame, damagedFacilities, warungClosed, warungRemainingSec, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
+  }, [activePrompt, screen, miniGame, dialogue, phoneOpen, balaiOpen, activeBoardGame, adSlots, damagedFacilities, warungClosed, warungRemainingSec, role, playerName, phase, flags.gotDone, ghibah, dompet, worldFacilities, facilityLevels, showToast, completeMissionById]);
 
   const handleMiniGameTap = useCallback(() => {
     if (!miniGame) return;
@@ -3729,6 +3767,22 @@ export default function App() {
                   <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[92px]">
                     {weather.label} {weather.tempC}°
                   </span>
+                  {adminStatus.authenticated && adminToken && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.playTap();
+                        setEditingAdSlot(null);
+                        setAdsModalOpen(true);
+                      }}
+                      className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#fcd34d]/20 text-[#fcd34d] hover:bg-[#fcd34d]/30"
+                      aria-label="Kelola Iklan"
+                      title="Kelola Iklan & Videotron"
+                    >
+                      <Megaphone className="h-3 w-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -4599,6 +4653,32 @@ export default function App() {
             onDismiss={handleDismissAnnouncement}
           />
         )}
+
+        {adsModalOpen && adminStatus.authenticated && adminToken && (
+          <AdminAdsModal
+            open={adsModalOpen}
+            onClose={() => {
+              setAdsModalOpen(false);
+              setEditingAdSlot(null);
+            }}
+            adminToken={adminToken}
+            roomCode={roomCode}
+            ads={adSlots}
+            onAdsChange={setAdSlots}
+            onGetPlayerPose={() => engineRef.current?.getPlayerPose() ?? null}
+            initialEditSlot={editingAdSlot}
+          />
+        )}
+
+        <AdInfoPopup
+          slot={activeAdInfo}
+          onClose={() => setActiveAdInfo(null)}
+          isAdmin={Boolean(adminStatus.authenticated && adminToken)}
+          onEdit={(slot) => {
+            setEditingAdSlot(slot);
+            setAdsModalOpen(true);
+          }}
+        />
       </div>
       </div>
     </div>
