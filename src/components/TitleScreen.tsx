@@ -175,11 +175,18 @@ export function TitleScreen({
   }, [onGoogleCredential]);
 
   useEffect(() => {
-    if (panelMode !== 'main' || authUser || !authConfig.configured || !authConfig.clientId) {
+    if (
+      panelMode !== 'main' ||
+      authUser ||
+      authConfigLoading ||
+      !authConfig.configured ||
+      !authConfig.clientId
+    ) {
       return;
     }
     let cancelled = false;
     let rafId = 0;
+    let verifyTimer = 0;
     setGisState('loading');
     loadGoogleIdentityScript().then((loaded) => {
       if (cancelled) return;
@@ -188,7 +195,12 @@ export function TitleScreen({
         return;
       }
       const clientId = authConfig.clientId!;
-      const initialized = ensureGoogleIdentityInitialized(clientId);
+      let initialized = false;
+      try {
+        initialized = ensureGoogleIdentityInitialized(clientId);
+      } catch {
+        initialized = false;
+      }
       if (!initialized) {
         setGisState('error');
         return;
@@ -196,23 +208,36 @@ export function TitleScreen({
       rafId = window.requestAnimationFrame(() => {
         if (cancelled || !googleBtnRef.current || !window.google?.accounts?.id) return;
         const gsi = window.google.accounts.id;
-        googleBtnRef.current.innerHTML = '';
-        gsi.renderButton(googleBtnRef.current, {
-          theme: 'filled_black',
-          size: 'medium',
-          shape: 'pill',
-          text: 'signin_with',
-          width: Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260)),
-          locale: 'id',
-        });
-        setGisState('ready');
+        try {
+          googleBtnRef.current.innerHTML = '';
+          const btnWidth = Math.round(
+            Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260))
+          );
+          gsi.renderButton(googleBtnRef.current, {
+            theme: 'filled_black',
+            size: 'medium',
+            shape: 'pill',
+            text: 'signin_with',
+            width: btnWidth,
+            locale: 'id',
+          });
+          setGisState('ready');
+          verifyTimer = window.setTimeout(() => {
+            if (!cancelled && googleBtnRef.current && googleBtnRef.current.childElementCount === 0) {
+              setGisState('error');
+            }
+          }, 1500);
+        } catch {
+          setGisState('error');
+        }
       });
     });
     return () => {
       cancelled = true;
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (verifyTimer) window.clearTimeout(verifyTimer);
     };
-  }, [panelMode, authUser, authConfig.configured, authConfig.clientId, gisRetryTick]);
+  }, [panelMode, authUser, authConfigLoading, authConfig.configured, authConfig.clientId, gisRetryTick]);
 
   const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
 

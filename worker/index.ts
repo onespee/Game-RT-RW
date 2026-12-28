@@ -508,6 +508,18 @@ export default {
       return forwardToGlobal(env, pathname.slice('/api/osm'.length), request);
     }
 
+    if (pathname === '/api/auth/config' && request.method === 'GET') {
+      const clientId = String(env.GOOGLE_CLIENT_ID ?? '').trim();
+      return jsonResponse(
+        {
+          configured: clientId.length > 0,
+          clientId: clientId.length > 0 ? clientId : null,
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
     if (
       pathname.startsWith('/api/auth/') ||
       pathname.startsWith('/api/admin/') ||
