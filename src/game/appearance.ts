@@ -353,8 +353,10 @@ export function saveAppearance(appearance: CharacterAppearance): void {
   }
 }
 
-export function getRoomDisplayName(code: string): string {
+export function getRoomDisplayName(code: string, displayName?: string): string {
+  if (displayName && displayName.trim()) return displayName.trim();
   const clean = code.toUpperCase().trim();
+  if (!clean) return 'Belum pilih lokasi';
   if (clean === 'DINOYO-RT01') return 'RT 01 / RW 05 Dinoyo';
   return clean.replace(/-/g, ' · ');
 }

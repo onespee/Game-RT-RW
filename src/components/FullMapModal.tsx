@@ -1064,11 +1064,11 @@ export function FullMapModal({
                     ? 'border-[#25a366]/60 bg-[#13291f] text-[#86efac]'
                     : 'border-[#f2b705]/45 bg-white/5 text-[#fcd34d]'
                 }`}
-                aria-label="Masuk Admin / Pak RT"
-                title="Panel Admin / Pak RT"
+                aria-label="Panel Pak Wali (Walikota)"
+                title="Panel Pak Wali (Walikota)"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span>{isAdmin ? 'Admin' : 'Pak RT'}</span>
+                <span>Pak Wali</span>
                 {pendingCount > 0 && (
                   <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white">
                     {pendingCount}

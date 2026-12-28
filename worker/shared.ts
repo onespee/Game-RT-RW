@@ -3,6 +3,7 @@ export interface Env {
   ROOM: DurableObjectNamespaceLike;
   GLOBAL: DurableObjectNamespaceLike;
   ADMIN_PASSCODE?: string;
+  GOOGLE_CLIENT_ID?: string;
 }
 
 export interface DurableObjectIdLike {
@@ -151,12 +152,44 @@ export const DEFAULT_FACILITY_LEVELS: FacilityLevels = {
 };
 
 export type RoomData = {
+  displayName?: string;
+  createdBy?: string;
   center: { lat: number; lon: number };
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels: FacilityLevels;
   updatedAt: number;
 };
+
+export type StoredRoomDeleteRequest = {
+  id: string;
+  roomCode: string;
+  roomName: string;
+  reason: string;
+  submittedBy: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAt: number;
+  reviewedAt?: number;
+};
+
+export type AnnouncementPriority = 'info' | 'penting' | 'darurat';
+
+export type StoredAnnouncement = {
+  id: string;
+  title: string;
+  body: string;
+  priority: AnnouncementPriority;
+  createdAt: number;
+  createdBy: string;
+};
+
+export function sanitizeAnnouncementPriority(raw: unknown): AnnouncementPriority {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'darurat') return 'darurat';
+  if (v === 'penting') return 'penting';
+  return 'info';
+}
 
 export type StoredAppearance = {
   gender: 'pria' | 'wanita';
@@ -221,6 +254,32 @@ export function sanitizeRoomCode(raw: unknown): string {
     .replace(/[^A-Z0-9_-]/g, '');
   if (cleaned.length < 3 || cleaned.length > 24) return DEFAULT_ROOM_CODE;
   return cleaned;
+}
+
+export function sanitizeRoomCodeStrict(raw: unknown): string | null {
+  const cleaned = String(raw ?? '')
+    .toUpperCase()
+    .trim()
+    .replace(/[^A-Z0-9_-]/g, '');
+  if (cleaned.length < 3 || cleaned.length > 24) return null;
+  return cleaned;
+}
+
+export function sanitizeRoomDisplayName(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 48);
+}
+
+export function makeRoomCodeFromName(name: string): string {
+  const slug = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '')
+    .slice(0, 14);
+  const suffix = randomHex(3).toUpperCase();
+  const base = slug.length >= 3 ? slug : 'LOKASI';
+  return `${base}-${suffix}`.slice(0, 24);
 }
 
 export function sanitizeRole(raw: unknown): string {
@@ -451,3 +510,215 @@ export async function hashPasscodePbkdf2(password: string, saltHex: string): Pro
   );
   return bytesToHex(new Uint8Array(derived));
 }
+
+export type StoredAuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  picture: string | null;
+};
+
+export type StoredSavedProgress = {
+  playerName: string;
+  role: string;
+  appearance?: StoredAppearance;
+  day: number;
+  guyub: number;
+  ghibah: number;
+  dompet: number;
+  kasRT01: number;
+  totalMissionsDone: number;
+  totalJulidSurvived: number;
+  duesPaidMonth?: number;
+};
+
+export function sanitizeGooglePictureUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com')) {
+      return u.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeSavedProgress(raw: unknown): StoredSavedProgress | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const clampInt = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  const roleRaw = sanitizeRole(src.role);
+  const role = roleRaw === 'pak_rt' ? 'bapak' : roleRaw;
+  const appearance = sanitizeAppearance(src.appearance);
+  const playerName = String(src.playerName ?? '').trim().slice(0, 24);
+  const duesPaidMonth =
+    src.duesPaidMonth !== undefined ? clampInt(src.duesPaidMonth, 0, 10000, 0) : undefined;
+
+  return {
+    playerName,
+    role,
+    ...(appearance ? { appearance } : {}),
+    day: clampInt(src.day, 1, 99999, 1),
+    guyub: clampInt(src.guyub, 0, 100, 55),
+    ghibah: clampInt(src.ghibah, 0, 100, 15),
+    dompet: clampInt(src.dompet, 0, 999_999_999, 0),
+    kasRT01: clampInt(src.kasRT01, 0, 999_999_999, 85000),
+    totalMissionsDone: clampInt(src.totalMissionsDone, 0, 999_999, 0),
+    totalJulidSurvived: clampInt(src.totalJulidSurvived, 0, 999_999, 0),
+    ...(duesPaidMonth !== undefined ? { duesPaidMonth } : {}),
+  };
+}
+
+type GoogleJwk = JsonWebKey & { kid?: string; alg?: string; use?: string };
+type VerifiedGoogleIdentity = {
+  sub: string;
+  email: string;
+  name: string;
+  picture: string | null;
+};
+
+let cachedGoogleJwks: { fetchedAt: number; keys: GoogleJwk[] } | null = null;
+const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_JWKS_TTL_MS = 6 * 60 * 60 * 1000;
+
+function decodeBase64Url(input: string): Uint8Array<ArrayBuffer> {
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function decodeBase64UrlJson(input: string): Record<string, unknown> | null {
+  try {
+    const bytes = decodeBase64Url(input);
+    const text = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGoogleJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  if (
+    !forceRefresh &&
+    cachedGoogleJwks &&
+    Date.now() - cachedGoogleJwks.fetchedAt < GOOGLE_JWKS_TTL_MS
+  ) {
+    return cachedGoogleJwks.keys;
+  }
+  const res = await fetch(GOOGLE_JWKS_URL);
+  if (!res.ok) {
+    throw new Error('Gagal mengambil sertifikat publik Google.');
+  }
+  const json = (await res.json()) as { keys?: unknown };
+  if (!Array.isArray(json.keys)) {
+    throw new Error('Format sertifikat Google tidak valid.');
+  }
+  const keys = json.keys.filter(
+    (k): k is GoogleJwk => Boolean(k && typeof k === 'object' && (k as GoogleJwk).kty === 'RSA')
+  );
+  cachedGoogleJwks = { fetchedAt: Date.now(), keys };
+  return keys;
+}
+
+export async function verifyGoogleIdToken(
+  idToken: string,
+  expectedClientId: string
+): Promise<VerifiedGoogleIdentity | null> {
+  const token = idToken.trim();
+  if (!token || token.length > 4096 || !expectedClientId) return null;
+
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  const header = decodeBase64UrlJson(headerB64);
+  const payload = decodeBase64UrlJson(payloadB64);
+  if (!header || !payload) return null;
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return null;
+  }
+
+  let keys: GoogleJwk[];
+  try {
+    keys = await fetchGoogleJwks(false);
+  } catch {
+    return null;
+  }
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    try {
+      keys = await fetchGoogleJwks(true);
+    } catch {
+      return null;
+    }
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) return null;
+
+  try {
+    const key = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const data = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const sig = decodeBase64Url(sigB64);
+    const validSig = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, data);
+    if (!validSig) return null;
+  } catch {
+    return null;
+  }
+
+  const iss = String(payload.iss ?? '');
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    return null;
+  }
+  if (payload.aud !== expectedClientId) {
+    return null;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = Number(payload.exp);
+  if (!Number.isFinite(exp) || exp <= nowSec) {
+    return null;
+  }
+  if (payload.nbf !== undefined) {
+    const nbf = Number(payload.nbf);
+    if (!Number.isFinite(nbf) || nbf > nowSec + 60) return null;
+  }
+  if (payload.email_verified !== true) {
+    return null;
+  }
+
+  const sub = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!sub || sub.length > 128 || !email || email.length > 180 || !email.includes('@')) {
+    return null;
+  }
+  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+  const name = (rawName || email.split('@')[0] || 'Warga Dinoyo').slice(0, 24);
+  const picture = sanitizeGooglePictureUrl(payload.picture);
+
+  return { sub, email, name, picture };
+}
+

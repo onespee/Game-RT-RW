@@ -5,16 +5,32 @@ import {
   Clock,
   Lock,
   LogOut,
+  MapPin,
+  Megaphone,
   RefreshCw,
+  Send,
   ShieldCheck,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
-import { AdminStatus, BuildingProposal, MapDataset } from '../game/types';
+import {
+  AdminStatus,
+  AnnouncementPriority,
+  BuildingProposal,
+  MapDataset,
+  MayorAnnouncement,
+  RoomDeleteRequest,
+  RoomListItem,
+} from '../game/types';
+import { getRoomDisplayName } from '../game/appearance';
 
 interface AdminReviewModalProps {
   map: MapDataset;
   proposals: BuildingProposal[];
+  rooms: RoomListItem[];
+  roomDeleteRequests: RoomDeleteRequest[];
+  announcements: MayorAnnouncement[];
   adminStatus: AdminStatus;
   loadingOsm: boolean;
   onClaimAdmin: (password: string) => Promise<string | null>;
@@ -25,6 +41,18 @@ interface AdminReviewModalProps {
     action: 'approve' | 'reject',
     adminNote?: string
   ) => Promise<string | null>;
+  onReviewRoomDeleteRequest: (
+    requestId: string,
+    action: 'approve' | 'reject',
+    adminNote?: string
+  ) => Promise<string | null>;
+  onDirectDeleteRoom: (roomCode: string) => Promise<string | null>;
+  onCreateAnnouncement: (input: {
+    title: string;
+    body: string;
+    priority: AnnouncementPriority;
+  }) => Promise<string | null>;
+  onDeleteAnnouncement: (id: string) => Promise<string | null>;
   onRefreshOsm: (lat: number, lon: number) => void;
   onClose: () => void;
 }
@@ -63,16 +91,23 @@ function formatTimeShort(ts: number): string {
 export function AdminReviewModal({
   map,
   proposals,
+  rooms,
+  roomDeleteRequests,
+  announcements,
   adminStatus,
   loadingOsm,
   onClaimAdmin,
   onLoginAdmin,
   onLogoutAdmin,
   onReviewProposal,
+  onReviewRoomDeleteRequest,
+  onDirectDeleteRoom,
+  onCreateAnnouncement,
+  onDeleteAnnouncement,
   onRefreshOsm,
   onClose,
 }: AdminReviewModalProps) {
-  const [tab, setTab] = useState<'usulan' | 'admin'>('usulan');
+  const [tab, setTab] = useState<'pengumuman' | 'usulan' | 'lokasi' | 'admin'>('pengumuman');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -81,18 +116,29 @@ export function AdminReviewModal({
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
+  const [roomDeleteNote, setRoomDeleteNote] = useState<Record<string, string>>({});
+
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annPriority, setAnnPriority] = useState<AnnouncementPriority>('info');
+  const [annBusy, setAnnBusy] = useState(false);
+  const [annError, setAnnError] = useState<string | null>(null);
+  const [annSuccess, setAnnSuccess] = useState<string | null>(null);
+  const [confirmDelAnnId, setConfirmDelAnnId] = useState<string | null>(null);
 
   const [latInput, setLatInput] = useState(String(map.center.lat));
   const [lonInput, setLonInput] = useState(String(map.center.lon));
 
   const pendingCount = proposals.filter((p) => p.status === 'pending').length;
+  const pendingRoomDeletes = roomDeleteRequests.filter((r) => r.status === 'pending').length;
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
     if (adminStatus.source === 'unclaimed') {
       if (password.length < 6) {
-        setAuthError('Password Admin minimal 6 karakter.');
+        setAuthError('Password Pak Wali minimal 6 karakter.');
         return;
       }
       if (password !== confirmPassword) {
@@ -107,13 +153,13 @@ export function AdminReviewModal({
       } else {
         setPassword('');
         setConfirmPassword('');
-        setTab('usulan');
+        setTab('pengumuman');
       }
       return;
     }
 
     if (!password) {
-      setAuthError('Masukkan password Admin.');
+      setAuthError('Masukkan password Pak Wali.');
       return;
     }
     setAuthBusy(true);
@@ -123,7 +169,7 @@ export function AdminReviewModal({
       setAuthError(err);
     } else {
       setPassword('');
-      setTab('usulan');
+      setTab('pengumuman');
     }
   };
 
@@ -152,39 +198,63 @@ export function AdminReviewModal({
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div>
             <h2 className="font-display text-base font-bold leading-tight">
-              Usulan Bangunan Dinoyo
+              Panel Pak Wali (Walikota)
             </h2>
             <p className="text-[11px] text-white/60">
-              {pendingCount} menunggu persetujuan · {proposals.length} riwayat
+              {announcements.length} pengumuman · {pendingCount + pendingRoomDeletes} menunggu tinjauan
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white"
-            aria-label="Tutup Panel Usulan"
+            aria-label="Tutup Panel Pak Wali"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-white/10 bg-[#12161c]/70 p-1.5 gap-1.5">
+        <div className="grid grid-cols-4 border-b border-white/10 bg-[#12161c]/70 p-1.5 gap-1">
+          <button
+            type="button"
+            onClick={() => setTab('pengumuman')}
+            className={`flex h-9 items-center justify-center gap-1 rounded-xl text-[10px] font-bold transition-colors ${
+              tab === 'pengumuman'
+                ? 'bg-[#38bdf8] text-[#0c1a24]'
+                : 'text-white/75 hover:bg-white/5'
+            }`}
+          >
+            <Megaphone className="h-3.5 w-3.5" />
+            <span>Siaran</span>
+          </button>
           <button
             type="button"
             onClick={() => setTab('usulan')}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+            className={`flex h-9 items-center justify-center gap-1 rounded-xl text-[10px] font-bold transition-colors ${
               tab === 'usulan'
                 ? 'bg-[#f2b705] text-[#12161c]'
                 : 'text-white/75 hover:bg-white/5'
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
-            Daftar ({pendingCount})
+            <span>Usul ({pendingCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('lokasi')}
+            className={`flex h-9 items-center justify-center gap-1 rounded-xl text-[10px] font-bold transition-colors ${
+              tab === 'lokasi'
+                ? 'bg-red-500 text-white'
+                : 'text-white/75 hover:bg-white/5'
+            }`}
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            <span>Lokasi ({pendingRoomDeletes > 0 ? pendingRoomDeletes : rooms.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('admin')}
-            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+            className={`flex h-9 items-center justify-center gap-1 rounded-xl text-[10px] font-bold transition-colors ${
               tab === 'admin'
                 ? 'bg-[#25a366] text-white'
                 : 'text-white/75 hover:bg-white/5'
@@ -195,11 +265,416 @@ export function AdminReviewModal({
             ) : (
               <Lock className="h-3.5 w-3.5" />
             )}
-            {adminStatus.authenticated ? 'Admin Aktif' : 'Masuk Admin'}
+            <span>{adminStatus.authenticated ? 'Aktif' : 'Masuk'}</span>
           </button>
         </div>
 
-        {tab === 'usulan' ? (
+        {tab === 'pengumuman' ? (
+          <div className="thin-scroll flex-1 space-y-3 overflow-y-auto p-3.5 text-xs">
+            {adminStatus.authenticated ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setAnnError(null);
+                  setAnnSuccess(null);
+                  const t = annTitle.trim();
+                  const b = annBody.trim();
+                  if (t.length < 2) {
+                    setAnnError('Judul pengumuman minimal 2 karakter.');
+                    return;
+                  }
+                  if (b.length < 3) {
+                    setAnnError('Isi pengumuman minimal 3 karakter.');
+                    return;
+                  }
+                  setAnnBusy(true);
+                  const err = await onCreateAnnouncement({
+                    title: t,
+                    body: b,
+                    priority: annPriority,
+                  });
+                  setAnnBusy(false);
+                  if (err) {
+                    setAnnError(err);
+                  } else {
+                    setAnnTitle('');
+                    setAnnBody('');
+                    setAnnPriority('info');
+                    setAnnSuccess('Pengumuman berhasil disiarkan ke seluruh warga!');
+                  }
+                }}
+                className="space-y-2.5 rounded-2xl border border-[#38bdf8]/40 bg-[#10202b] p-3"
+              >
+                <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#7dd3fc]">
+                  <Megaphone className="h-3.5 w-3.5" />
+                  Kirim Pengumuman ke Seluruh Warga
+                </p>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'info', label: 'Info', active: 'bg-[#38bdf8] text-[#0c1a24]' },
+                      { id: 'penting', label: 'Penting', active: 'bg-[#f2b705] text-[#12161c]' },
+                      { id: 'darurat', label: 'Darurat', active: 'bg-rose-500 text-white' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAnnPriority(opt.id)}
+                      className={`h-8 rounded-lg text-[11px] font-bold transition-colors ${
+                        annPriority === opt.id
+                          ? opt.active
+                          : 'border border-white/15 bg-black/25 text-white/75'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={annTitle}
+                  onChange={(e) => {
+                    setAnnTitle(e.target.value);
+                    if (annError) setAnnError(null);
+                  }}
+                  placeholder="Judul pengumuman (contoh: Kerja Bakti Minggu)"
+                  className="h-9 w-full rounded-xl border border-white/15 bg-[#12161c] px-3 text-xs text-white placeholder-white/40 focus:border-[#38bdf8] focus:outline-none"
+                />
+
+                <textarea
+                  rows={3}
+                  maxLength={400}
+                  value={annBody}
+                  onChange={(e) => {
+                    setAnnBody(e.target.value);
+                    if (annError) setAnnError(null);
+                  }}
+                  placeholder="Tulis pesan Pak Wali untuk seluruh warga..."
+                  className="w-full rounded-xl border border-white/15 bg-[#12161c] px-3 py-2 text-xs text-white placeholder-white/40 focus:border-[#38bdf8] focus:outline-none"
+                />
+
+                {annError && (
+                  <p className="rounded-lg border border-rose-400/40 bg-rose-950/60 px-2.5 py-1.5 text-[11px] text-rose-200">
+                    {annError}
+                  </p>
+                )}
+                {annSuccess && (
+                  <p className="rounded-lg border border-[#25a366]/45 bg-[#13291f] px-2.5 py-1.5 text-[11px] text-[#bbf7d0]">
+                    {annSuccess}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={annBusy}
+                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#38bdf8] text-xs font-extrabold text-[#0c1a24] disabled:opacity-60"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {annBusy ? 'Menyiarkan...' : 'Siarkan ke Semua Warga'}
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setTab('admin')}
+                className="w-full rounded-xl border border-[#38bdf8]/45 bg-[#10202b] px-3 py-2.5 text-left text-[11px] text-[#bae6fd]"
+              >
+                Anda <span className="font-bold">Pak Wali (Walikota)</span>? Ketuk tab{' '}
+                <span className="font-bold">Masuk</span> untuk menyiarkan pengumuman ke seluruh
+                warga.
+              </button>
+            )}
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-bold text-white/85">
+                Riwayat Pengumuman Pak Wali ({announcements.length})
+              </p>
+              {announcements.length === 0 ? (
+                <p className="rounded-xl border border-white/10 bg-[#1c2430] px-3 py-4 text-center text-[11px] text-white/55">
+                  Belum ada pengumuman dari Pak Wali.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {announcements.map((item) => {
+                    const isConfirming = confirmDelAnnId === item.id;
+                    const badgeCls =
+                      item.priority === 'darurat'
+                        ? 'bg-rose-500/25 text-rose-200'
+                        : item.priority === 'penting'
+                          ? 'bg-[#f2b705]/25 text-[#fde68a]'
+                          : 'bg-[#38bdf8]/20 text-[#7dd3fc]';
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-2xl border border-white/12 bg-[#1c2430] p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${badgeCls}`}>
+                              {item.priority}
+                            </span>
+                            <p className="mt-1 text-xs font-bold text-white">{item.title}</p>
+                          </div>
+                          {adminStatus.authenticated && !isConfirming && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelAnnId(item.id)}
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/25 text-white/55 hover:text-rose-300"
+                              aria-label="Hapus pengumuman"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-white/80">
+                          {item.body}
+                        </p>
+                        <p className="mt-1 text-[10px] text-white/50">
+                          {item.createdBy} · {formatTimeShort(item.createdAt)}
+                        </p>
+                        {adminStatus.authenticated && isConfirming && (
+                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-red-950/60 px-2.5 py-1.5">
+                            <span className="text-[10px] text-red-100">Hapus pengumuman ini?</span>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelAnnId(null)}
+                                className="h-6 rounded-md border border-white/20 bg-white/10 px-2 text-[10px] text-white"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await onDeleteAnnouncement(item.id);
+                                  setConfirmDelAnnId(null);
+                                }}
+                                className="h-6 rounded-md bg-red-600 px-2 text-[10px] font-bold text-white"
+                              >
+                                Hapus
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : tab === 'lokasi' ? (
+          <div className="thin-scroll flex-1 space-y-3 overflow-y-auto p-3.5 text-xs">
+            {!adminStatus.authenticated && (
+              <button
+                type="button"
+                onClick={() => setTab('admin')}
+                className="w-full rounded-xl border border-[#25a366]/45 bg-[#13291f] px-3 py-2 text-left text-[11px] text-[#bbf7d0]"
+              >
+                Masuk tab <span className="font-bold">Pak Wali</span> untuk menyetujui pengajuan hapus
+                atau menghapus lokasi secara langsung.
+              </button>
+            )}
+
+            {reviewError && (
+              <p className="rounded-xl border border-red-400/40 bg-red-950/50 px-3 py-2 text-[11px] text-red-200">
+                {reviewError}
+              </p>
+            )}
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-bold text-[#fcd34d]">
+                Pengajuan Hapus Lokasi ({pendingRoomDeletes} menunggu)
+              </p>
+              {roomDeleteRequests.length === 0 ? (
+                <p className="rounded-xl border border-white/10 bg-[#1c2430] px-3 py-3 text-[11px] text-white/55">
+                  Belum ada pengajuan hapus lokasi dari warga.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {roomDeleteRequests.map((req) => {
+                    const isPending = req.status === 'pending';
+                    const isApproved = req.status === 'approved';
+                    return (
+                      <div
+                        key={req.id}
+                        className={`rounded-2xl border p-3 ${
+                          isPending
+                            ? 'border-red-400/50 bg-[#2a181b]'
+                            : isApproved
+                              ? 'border-[#25a366]/35 bg-[#14231d]'
+                              : 'border-white/15 bg-[#1c2430]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-white">{req.roomName}</p>
+                            <p className="text-[10px] text-white/60">
+                              Pengusul: {req.submittedBy} · {formatTimeShort(req.createdAt)}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                              isPending
+                                ? 'bg-red-500/25 text-red-200'
+                                : isApproved
+                                  ? 'bg-[#25a366]/25 text-[#86efac]'
+                                  : 'bg-white/10 text-white/70'
+                            }`}
+                          >
+                            {isPending ? 'Menunggu' : isApproved ? 'Dihapus' : 'Ditolak'}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 rounded-lg bg-black/25 px-2 py-1 text-[11px] text-white/85">
+                          Alasan: “{req.reason}”
+                        </p>
+                        {req.adminNote && !isPending && (
+                          <p className="mt-1 text-[10px] italic text-white/65">
+                            Catatan Pak Wali: {req.adminNote}
+                          </p>
+                        )}
+                        {isPending && adminStatus.authenticated && (
+                          <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
+                            <input
+                              type="text"
+                              maxLength={140}
+                              value={roomDeleteNote[req.id] ?? ''}
+                              onChange={(e) =>
+                                setRoomDeleteNote((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              }
+                              placeholder="Catatan Pak Wali (opsional)"
+                              className="h-8 w-full rounded-lg border border-white/15 bg-[#12161c] px-2.5 text-[11px] text-white placeholder-white/40"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busyId === req.id}
+                                onClick={async () => {
+                                  setReviewError(null);
+                                  setBusyId(req.id);
+                                  const err = await onReviewRoomDeleteRequest(
+                                    req.id,
+                                    'reject',
+                                    roomDeleteNote[req.id]?.trim() || undefined
+                                  );
+                                  setBusyId(null);
+                                  if (err) setReviewError(err);
+                                }}
+                                className="flex h-8 flex-1 items-center justify-center gap-1 rounded-lg border border-white/20 bg-white/5 text-[11px] font-bold text-white/85"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Tolak
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === req.id}
+                                onClick={async () => {
+                                  setReviewError(null);
+                                  setBusyId(req.id);
+                                  const err = await onReviewRoomDeleteRequest(
+                                    req.id,
+                                    'approve',
+                                    roomDeleteNote[req.id]?.trim() || undefined
+                                  );
+                                  setBusyId(null);
+                                  if (err) setReviewError(err);
+                                }}
+                                className="flex h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-red-600 text-[11px] font-bold text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Setujui &amp; Hapus
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-bold text-white/85">
+                Semua Lokasi Tersimpan ({rooms.length})
+              </p>
+              {rooms.length === 0 ? (
+                <p className="rounded-xl border border-white/10 bg-[#1c2430] px-3 py-3 text-[11px] text-white/55">
+                  Belum ada lokasi kampung yang dibuat.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {rooms.map((rm) => {
+                    const isConfirming = confirmDeleteCode === rm.code;
+                    return (
+                      <div
+                        key={rm.code}
+                        className="rounded-2xl border border-white/12 bg-[#1c2430] p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-white">
+                              {getRoomDisplayName(rm.code, rm.displayName)}
+                            </p>
+                            <p className="truncate text-[10px] text-white/55">
+                              {rm.buildingCount} bangunan · {rm.roadCount} gang
+                              {rm.createdBy ? ` · oleh ${rm.createdBy}` : ''}
+                            </p>
+                          </div>
+                          {adminStatus.authenticated && !isConfirming && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCode(rm.code)}
+                              className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-red-400/45 bg-red-500/20 px-2.5 text-[10px] font-bold text-red-200"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                        {adminStatus.authenticated && isConfirming && (
+                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-red-950/60 px-2.5 py-2">
+                            <span className="text-[10px] font-semibold text-red-100">
+                              Hapus permanen lokasi ini?
+                            </span>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCode(null)}
+                                className="h-7 rounded-lg border border-white/20 bg-white/10 px-2 text-[10px] font-semibold text-white"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === rm.code}
+                                onClick={async () => {
+                                  setReviewError(null);
+                                  setBusyId(rm.code);
+                                  const err = await onDirectDeleteRoom(rm.code);
+                                  setBusyId(null);
+                                  setConfirmDeleteCode(null);
+                                  if (err) setReviewError(err);
+                                }}
+                                className="h-7 rounded-lg bg-red-600 px-2.5 text-[10px] font-bold text-white"
+                              >
+                                Ya, Hapus
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : tab === 'usulan' ? (
           <div className="thin-scroll flex-1 space-y-2.5 overflow-y-auto p-3.5">
             {!adminStatus.authenticated && pendingCount > 0 && (
               <button
@@ -207,7 +682,7 @@ export function AdminReviewModal({
                 onClick={() => setTab('admin')}
                 className="w-full rounded-xl border border-[#25a366]/45 bg-[#13291f] px-3 py-2 text-left text-[11px] text-[#bbf7d0]"
               >
-                Anda Admin? Ketuk tab <span className="font-bold">Masuk Admin</span> untuk
+                Anda Pak Wali (Walikota)? Ketuk tab <span className="font-bold">Masuk</span> untuk
                 menyetujui atau menolak {pendingCount} usulan ini.
               </button>
             )}
@@ -312,7 +787,7 @@ export function AdminReviewModal({
 
                     {p.adminNote && !isPending && (
                       <p className="mt-1 text-[11px] text-white/70">
-                        Catatan Admin: <span className="italic">{p.adminNote}</span>
+                        Catatan Pak Wali: <span className="italic">{p.adminNote}</span>
                       </p>
                     )}
 
@@ -325,7 +800,7 @@ export function AdminReviewModal({
                           onChange={(e) =>
                             setReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
                           }
-                          placeholder="Catatan Pak RT / Admin (opsional)"
+                          placeholder="Catatan Pak Wali (opsional)"
                           className="h-8 w-full rounded-lg border border-white/15 bg-[#12161c] px-2.5 text-[11px] text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
                         />
                         <div className="flex gap-2">
@@ -362,10 +837,10 @@ export function AdminReviewModal({
             {adminStatus.authenticated ? (
               <>
                 <div className="rounded-2xl border border-[#25a366]/45 bg-[#13291f] p-3">
-                  <p className="font-bold text-[#86efac]">Sesi Admin Aktif</p>
+                  <p className="font-bold text-[#86efac]">Sesi Pak Wali (Walikota) Aktif</p>
                   <p className="mt-1 text-[11px] text-white/75">
-                    Anda dapat menyetujui atau menolak usulan warga di tab Daftar, serta mereset
-                    bangunan yang sudah diubah ke default OpenStreetMap.
+                    Anda dapat menyiarkan pengumuman ke seluruh warga di tab Siaran, meninjau usulan
+                    bangunan, dan mengelola/menghapus lokasi.
                   </p>
                   <button
                     type="button"
@@ -373,7 +848,7 @@ export function AdminReviewModal({
                     className="mt-3 flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-black/30 px-3 text-xs font-semibold text-white/90"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    Keluar dari Admin
+                    Keluar dari Pak Wali
                   </button>
                 </div>
 
@@ -419,18 +894,18 @@ export function AdminReviewModal({
                 <div className="rounded-2xl border border-white/12 bg-[#1d2632] p-3">
                   <p className="font-bold text-white">
                     {adminStatus.source === 'unclaimed'
-                      ? 'Pengaturan Pertama: Klaim Password Admin'
-                      : 'Masuk sebagai Admin Dinoyo'}
+                      ? 'Pengaturan Pertama: Klaim Password Pak Wali'
+                      : 'Masuk sebagai Pak Wali (Walikota)'}
                   </p>
                   <p className="mt-1 text-[11px] leading-relaxed text-white/65">
                     {adminStatus.source === 'unclaimed'
-                      ? 'Password Admin belum diatur. Buat password minimal 6 karakter sekarang untuk mulai menyetujui atau menolak usulan warga.'
-                      : 'Masukkan password Admin untuk meninjau usulan bangunan dari warga.'}
+                      ? 'Password Pak Wali belum diatur. Buat password minimal 6 karakter sekarang untuk mulai menyiarkan pengumuman dan mengelola kota.'
+                      : 'Masukkan password Pak Wali (Walikota) untuk mengirim pengumuman, meninjau usulan, dan mengelola lokasi.'}
                   </p>
                 </div>
 
                 <label className="block">
-                  <span className="text-[11px] font-semibold text-white/80">Password Admin</span>
+                  <span className="text-[11px] font-semibold text-white/80">Password Pak Wali</span>
                   <input
                     type="password"
                     value={password}
@@ -443,7 +918,7 @@ export function AdminReviewModal({
                 {adminStatus.source === 'unclaimed' && (
                   <label className="block">
                     <span className="text-[11px] font-semibold text-white/80">
-                      Ulangi Password Admin
+                      Ulangi Password Pak Wali
                     </span>
                     <input
                       type="password"
@@ -469,8 +944,8 @@ export function AdminReviewModal({
                   {authBusy
                     ? 'Memproses...'
                     : adminStatus.source === 'unclaimed'
-                      ? 'Simpan & Masuk Admin'
-                      : 'Masuk Admin'}
+                      ? 'Simpan & Masuk Pak Wali'
+                      : 'Masuk Pak Wali'}
                 </button>
               </form>
             )}

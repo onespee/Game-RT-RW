@@ -12,6 +12,7 @@ import {
   ZoomOut,
   Eye,
   Building2,
+  Megaphone,
   ShieldCheck,
   ShieldAlert,
   Trash2,
@@ -41,9 +42,11 @@ import {
   FacilityKey,
   FacilityLevels,
   InteractionPrompt,
+  AnnouncementPriority,
   LandmarkAnchor,
   MapBuilding,
   MapDataset,
+  MayorAnnouncement,
   MetricDelta,
   MiniGameState,
   PeerPlayer,
@@ -52,6 +55,7 @@ import {
   PrayerName,
   PrayerSchedule,
   RoleId,
+  RoomDeleteRequest,
   RoomListItem,
   SavedProgress,
   ToastNotice,
@@ -66,8 +70,17 @@ import {
   getDefaultAppearanceForRole,
   getRoomDisplayName,
   loadSavedAppearance,
+  sanitizeAppearance,
   saveAppearance,
 } from './game/appearance';
+import {
+  AuthConfig,
+  AuthUser,
+  fetchAuthConfig,
+  loginWithGoogleCredential,
+  logoutCloudSession,
+  saveCloudProfile,
+} from './game/auth';
 import {
   FALLBACK_PRAYER_SCHEDULE,
   FALLBACK_WEATHER,
@@ -85,15 +98,23 @@ import {
   createCustomBuilding,
   createCustomRoad,
   createEmptyMapDataset,
+  createNewRoom,
   deleteCustomBuilding,
   deleteCustomRoad,
+  deleteRoomAdmin,
   deriveOverridesFromCustomBuildings,
   fetchAdminStatus,
+  fetchAnnouncements,
+  createAnnouncementAdmin,
+  deleteAnnouncementAdmin,
   fetchBuildingProposals,
   fetchCustomBuildings,
   fetchCustomRoads,
   fetchFacilityLevels,
+  fetchRoomDeleteRequests,
   fetchRooms,
+  reviewRoomDeleteRequest,
+  submitRoomDeleteRequest,
   loadBuildingOverrides,
   loadLocalCustomBuildings,
   loadLocalCustomRoads,
@@ -161,6 +182,9 @@ import { DaySummaryModal } from './components/DaySummaryModal';
 import { FullMapModal } from './components/FullMapModal';
 import { AdminBuildingModal } from './components/AdminBuildingModal';
 import { AdminReviewModal } from './components/AdminReviewModal';
+import { CreateLocationModal } from './components/CreateLocationModal';
+import { DeleteLocationRequestModal } from './components/DeleteLocationRequestModal';
+import { MayorAnnouncementModal } from './components/MayorAnnouncementModal';
 import { DemolishRequestModal } from './components/DemolishRequestModal';
 import { BalaiRtModal } from './components/BalaiRtModal';
 import { KarambolGame } from './components/KarambolGame';
@@ -169,6 +193,7 @@ import { CaturGame } from './components/CaturGame';
 const SAVE_KEY = 'warga_dinoyo_save_v1';
 const CENTER_STORAGE_KEY = 'warga_dinoyo_center_v2';
 const DAMAGE_STORAGE_KEY = 'warga_dinoyo_damage_v1';
+const SEEN_ANN_STORAGE_KEY = 'oyi_seen_announcement_id_v1';
 
 function loadSavedDamages(): FacilityDamage[] {
   try {
@@ -255,8 +280,21 @@ export default function App() {
   const tapStartRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
 
   const [saved, setSaved] = useState<SavedProgress | null>(() => loadSave());
-  const [roomCode, setRoomCode] = useState<string>(() => loadSavedRoomCode());
+  const [authConfig, setAuthConfig] = useState<AuthConfig>({ configured: false, clientId: null });
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  const cloudSyncTimerRef = useRef<number | null>(null);
+  const [roomCode, setRoomCode] = useState<string>('');
   const [rooms, setRooms] = useState<RoomListItem[]>([]);
+  const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
+  const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
+  const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
+  const [highlightAnnouncementId, setHighlightAnnouncementId] = useState<string | null>(null);
+  const [createLocationOpen, setCreateLocationOpen] = useState(false);
+  const [deleteTargetRoom, setDeleteTargetRoom] = useState<RoomListItem | null>(null);
   const [peers, setPeers] = useState<PeerPlayer[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [mpConnected, setMpConnected] = useState(false);
@@ -271,15 +309,11 @@ export default function App() {
   const [overrides, setOverrides] = useState<Record<string, BuildingOverride>>(() =>
     loadLocalOverrides()
   );
-  const [customRoads, setCustomRoads] = useState<CustomRoad[]>(() =>
-    loadLocalCustomRoads(loadSavedRoomCode())
-  );
-  const [customBuildings, setCustomBuildings] = useState<CustomBuilding[]>(() =>
-    loadLocalCustomBuildings(loadSavedRoomCode())
-  );
-  const [facilityLevels, setFacilityLevels] = useState<FacilityLevels>(() =>
-    loadLocalFacilityLevels(loadSavedRoomCode())
-  );
+  const [customRoads, setCustomRoads] = useState<CustomRoad[]>([]);
+  const [customBuildings, setCustomBuildings] = useState<CustomBuilding[]>([]);
+  const [facilityLevels, setFacilityLevels] = useState<FacilityLevels>({
+    ...DEFAULT_FACILITY_LEVELS,
+  });
   const [rawMapData, setRawMapData] = useState<MapDataset>(() =>
     createEmptyMapDataset(loadSavedCenter())
   );
@@ -339,7 +373,7 @@ export default function App() {
   const [flags, setFlags] = useState<CitizenFlags>(initialFlags);
 
   const [missions, setMissions] = useState<ActiveMission[]>(() =>
-    createDailyMissions('bapak', computeWorldFacilities(loadLocalCustomRoads(loadSavedRoomCode()), loadLocalCustomBuildings(loadSavedRoomCode())))
+    createDailyMissions('bapak', computeWorldFacilities([], []))
   );
   const [messages, setMessages] = useState<PhoneMessage[]>(() => createInitialGroupWa('07:05'));
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -417,6 +451,9 @@ export default function App() {
   useEffect(() => {
     overridesRef.current = overrides;
   }, [overrides]);
+  useEffect(() => {
+    authTokenRef.current = authToken;
+  }, [authToken]);
 
   const toastTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
@@ -578,50 +615,53 @@ export default function App() {
     );
     engineRef.current = engine;
 
-    // Load real-world road network (keeping buildings empty) + room-scoped custom roads & buildings
-    const initialRoom = sanitizeRoomCode(roomCodeRef.current);
+    // Load room list, delete requests, auth config, admin status & proposals WITHOUT forcing a default room
     Promise.all([
       loadRealRoadsBase(rawMapDataRef.current.center),
       loadBuildingOverrides(),
-      fetchCustomRoads(initialRoom),
-      fetchCustomBuildings(initialRoom),
-      fetchFacilityLevels(initialRoom),
       fetchBuildingProposals(),
       fetchAdminStatus(null),
       fetchRooms(),
+      fetchRoomDeleteRequests(),
+      fetchAnnouncements(),
+      fetchAuthConfig(),
     ]).then(
       ([
         realRoadsBase,
         loadedOverrides,
-        loadedCustomRoads,
-        loadedCustomBuildings,
-        loadedFacilityLevels,
         loadedProposals,
         loadedAdminStatus,
         loadedRooms,
+        loadedRoomDeletes,
+        loadedAnnouncements,
+        loadedAuthConfig,
       ]) => {
         rawMapDataRef.current = realRoadsBase;
         setRawMapData(realRoadsBase);
         setOverrides(loadedOverrides);
-        setCustomRoads(loadedCustomRoads);
-        setCustomBuildings(loadedCustomBuildings);
-        setFacilityLevels(loadedFacilityLevels);
         setProposals(loadedProposals);
         setAdminStatus(loadedAdminStatus);
         setRooms(loadedRooms);
+        setRoomDeleteRequests(loadedRoomDeletes);
+        setAnnouncements(loadedAnnouncements);
+        if (loadedAnnouncements.length > 0) {
+          let lastSeen = '';
+          try {
+            lastSeen = localStorage.getItem(SEEN_ANN_STORAGE_KEY) ?? '';
+          } catch {
+            // ignore
+          }
+          if (loadedAnnouncements[0].id !== lastSeen) {
+            setHighlightAnnouncementId(loadedAnnouncements[0].id);
+            setAnnouncementModalOpen(true);
+          }
+        }
+        setAuthConfig(loadedAuthConfig);
         overridesRef.current = loadedOverrides;
-        customRoadsRef.current = loadedCustomRoads;
-        customBuildingsRef.current = loadedCustomBuildings;
-        const derivedOv = {
-          ...loadedOverrides,
-          ...deriveOverridesFromCustomBuildings(loadedCustomBuildings),
-        };
-        const merged = mergeCustomBuildingsIntoMap(
-          mergeCustomRoadsIntoMap(realRoadsBase, loadedCustomRoads),
-          loadedCustomBuildings
-        );
-        engine.updateFacilityLevels(loadedFacilityLevels);
-        engine.updateMap(merged, derivedOv);
+        customRoadsRef.current = [];
+        customBuildingsRef.current = [];
+        engine.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
+        engine.updateMap(realRoadsBase, loadedOverrides);
       }
     );
 
@@ -800,6 +840,59 @@ export default function App() {
             applyWorld(rawMapDataRef.current, [], [], overridesRef.current);
             break;
           }
+          case 'room:deleted': {
+            mpRef.current?.leaveRoom();
+            customRoadsRef.current = [];
+            customBuildingsRef.current = [];
+            setCustomRoads([]);
+            setCustomBuildings([]);
+            setRoomCode('');
+            setScreen('title');
+            setFullMapOpen(false);
+            fetchRooms().then((list) => setRooms(list));
+            fetchRoomDeleteRequests().then((list) => setRoomDeleteRequests(list));
+            showToast({
+              title: 'Lokasi telah dihapus',
+              body: 'Admin menghapus lokasi ini. Pilih lokasi lain atau buat baru.',
+              tone: 'warn',
+            });
+            break;
+          }
+          case 'announcement:new': {
+            const incoming = ev.announcement;
+            setAnnouncements((prev) => {
+              if (prev.some((a) => a.id === incoming.id)) return prev;
+              return [incoming, ...prev].slice(0, 20);
+            });
+            setHighlightAnnouncementId(incoming.id);
+            setAnnouncementModalOpen(true);
+            setMessages((prev) => {
+              const waId = `wa_ann_${incoming.id}`;
+              if (prev.some((m) => m.id === waId)) return prev;
+              return [
+                ...prev,
+                {
+                  id: waId,
+                  sender: 'Pak Wali (Walikota)',
+                  senderRole: incoming.priority === 'darurat' ? 'DARURAT' : 'PENGUMUMAN',
+                  channel: 'grup_rt',
+                  timeText: formatClock(getDinoyoNow().minutes),
+                  text: `📢 ${incoming.title}\n${incoming.body}`,
+                  unread: true,
+                },
+              ];
+            });
+            if (incoming.priority === 'darurat') {
+              audio.playKentongan();
+            } else {
+              audio.playWaNotification();
+            }
+            break;
+          }
+          case 'announcement:deleted': {
+            setAnnouncements((prev) => prev.filter((a) => a.id !== ev.id));
+            break;
+          }
           case 'facilities:updated': {
             setFacilityLevels(ev.facilityLevels);
             saveLocalFacilityLevels(ev.facilityLevels, ev.room);
@@ -870,15 +963,6 @@ export default function App() {
       setMpConnected
     );
     mpRef.current = mp;
-    mp.joinRoom({
-      room: initialRoom,
-      clientId: clientIdRef.current,
-      name: playerName.trim() || ROLES_BY_ID[role].label,
-      role,
-      x: 0,
-      z: 4.5,
-      yaw: Math.PI,
-    });
 
     return () => {
       mp.dispose();
@@ -1027,6 +1111,9 @@ export default function App() {
     };
     writeSave(nextSave);
     setSaved(nextSave);
+    if (authTokenRef.current) {
+      void saveCloudProfile(authTokenRef.current, nextSave);
+    }
 
     setSummaryData({
       day,
@@ -1047,7 +1134,7 @@ export default function App() {
     setDialogue(null);
     setMiniGame(null);
     setScreen('summary');
-  }, [role, playerName, missions, flags.talkedTo, ghibah, guyub, day, dompet, kasRT01, gotCleanPct, duesPaidMonth]);
+  }, [role, appearance, playerName, missions, flags.talkedTo, ghibah, guyub, day, dompet, kasRT01, gotCleanPct, duesPaidMonth]);
 
   // Persist damaged public facilities locally
   useEffect(() => {
@@ -1650,6 +1737,14 @@ export default function App() {
         });
         return;
       }
+      if (!roomCode.trim()) {
+        showToast({
+          title: 'Lokasi belum dipilih',
+          body: 'Pilih lokasi yang sudah ada atau buat lokasi baru terlebih dahulu.',
+          tone: 'warn',
+        });
+        return;
+      }
       audio.unlock();
       const playableRole: RoleId = nextRole === 'pak_rt' ? 'bapak' : nextRole;
       const prof = ROLES_BY_ID[playableRole];
@@ -1713,18 +1808,142 @@ export default function App() {
         setMapInitialTarget(null);
         setFullMapOpen(false);
       }
+      const selectedRoomInfo = rooms.find((r) => r.code === cleanRoom);
       const startWalletDisplay = keepProgress ? keepProgress.dompet : prof.startWallet;
       showToast({
         title: `Hari ${startDayNum} · ${displayName}`,
-        body: `Modal uang saku ${formatRupiah(startWalletDisplay)} · ${getRoomDisplayName(cleanRoom)}`,
+        body: `Modal uang saku ${formatRupiah(startWalletDisplay)} · ${getRoomDisplayName(cleanRoom, selectedRoomInfo?.displayName)}`,
         tone: 'info',
       });
     },
-    [playerName, appearance, roomCode, worldFacilities, startBuildChoice, showToast]
+    [playerName, appearance, roomCode, rooms, worldFacilities, startBuildChoice, showToast]
   );
+
+  const scheduleCloudProfileSync = useCallback(
+    (overridesPatch: { role?: RoleId; appearance?: CharacterAppearance; playerName?: string }) => {
+      const token = authTokenRef.current;
+      if (!token) return;
+      if (cloudSyncTimerRef.current) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+      }
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        const currentToken = authTokenRef.current;
+        if (!currentToken) return;
+        const base: SavedProgress = saved ?? {
+          playerName: playerName.trim(),
+          role,
+          appearance,
+          day,
+          guyub,
+          ghibah,
+          dompet,
+          kasRT01,
+          totalMissionsDone: totalStatsRef.current.missions,
+          totalJulidSurvived: totalStatsRef.current.julid,
+          duesPaidMonth,
+        };
+        const nextProgress: SavedProgress = {
+          ...base,
+          playerName: (overridesPatch.playerName ?? base.playerName ?? playerName).trim(),
+          role: overridesPatch.role ?? base.role,
+          appearance: overridesPatch.appearance ?? base.appearance ?? appearance,
+        };
+        void saveCloudProfile(currentToken, nextProgress);
+      }, 650);
+    },
+    [saved, playerName, role, appearance, day, guyub, ghibah, dompet, kasRT01, duesPaidMonth]
+  );
+
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        const session = await loginWithGoogleCredential(credential);
+        authTokenRef.current = session.token;
+        setAuthToken(session.token);
+        setAuthUser(session.user);
+        if (session.progress) {
+          const safeRole: RoleId =
+            session.progress.role && session.progress.role in ROLES_BY_ID
+              ? session.progress.role === 'pak_rt'
+                ? 'bapak'
+                : session.progress.role
+              : 'bapak';
+          const safeApp = session.progress.appearance
+            ? sanitizeAppearance(session.progress.appearance, safeRole)
+            : getDefaultAppearanceForRole(safeRole);
+          const hydrated: SavedProgress = {
+            ...session.progress,
+            role: safeRole,
+            appearance: safeApp,
+          };
+          setSaved(hydrated);
+          writeSave(hydrated);
+          setRole(safeRole);
+          setAppearance(safeApp);
+          saveAppearance(safeApp);
+          if (hydrated.playerName.trim()) {
+            setPlayerName(hydrated.playerName.trim());
+          } else if (session.user.name.trim()) {
+            setPlayerName(session.user.name.trim());
+          }
+          totalStatsRef.current = {
+            missions: hydrated.totalMissionsDone ?? 0,
+            julid: hydrated.totalJulidSurvived ?? 0,
+          };
+          showToast({
+            title: `Selamat datang kembali, ${session.user.name}`,
+            body: `Progres cloud Hari ${hydrated.day} siap dilanjutkan.`,
+            tone: 'good',
+          });
+        } else {
+          if (!playerName.trim() && session.user.name.trim()) {
+            setPlayerName(session.user.name.trim());
+          }
+          showToast({
+            title: `Masuk sebagai ${session.user.email}`,
+            body: 'Progres & karaktermu akan tersimpan otomatis ke cloud.',
+            tone: 'good',
+          });
+        }
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Gagal masuk dengan Google.');
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [playerName, showToast]
+  );
+
+  const handleLogoutGoogle = useCallback(() => {
+    const token = authTokenRef.current;
+    authTokenRef.current = null;
+    setAuthToken(null);
+    setAuthUser(null);
+    setAuthError(null);
+    if (cloudSyncTimerRef.current) {
+      window.clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = null;
+    }
+    try {
+      window.google?.accounts?.id?.disableAutoSelect();
+    } catch {
+      // ignore
+    }
+    if (token) {
+      void logoutCloudSession(token);
+    }
+    showToast({
+      title: 'Keluar dari akun Google',
+      body: 'Kamu tetap bisa main dalam mode tamu.',
+      tone: 'info',
+    });
+  }, [showToast]);
 
   const handleRefreshRooms = useCallback(() => {
     fetchRooms().then((list) => setRooms(list));
+    fetchRoomDeleteRequests().then((list) => setRoomDeleteRequests(list));
   }, []);
 
   const handleSelectRoom = useCallback(
@@ -1734,11 +1953,17 @@ export default function App() {
       const clean = sanitizeRoomCode(code);
       setRoomCode(clean);
       saveRoomCode(clean);
+      const selectedMeta = rooms.find((r) => r.code === clean);
       Promise.all([
+        selectedMeta?.center
+          ? loadRealRoadsBase(selectedMeta.center)
+          : Promise.resolve(rawMapDataRef.current),
         fetchCustomRoads(clean),
         fetchCustomBuildings(clean),
         fetchFacilityLevels(clean),
-      ]).then(([nextRoads, nextBuildings, nextLevels]) => {
+      ]).then(([nextBase, nextRoads, nextBuildings, nextLevels]) => {
+        rawMapDataRef.current = nextBase;
+        setRawMapData(nextBase);
         customRoadsRef.current = nextRoads;
         customBuildingsRef.current = nextBuildings;
         setCustomRoads(nextRoads);
@@ -1752,7 +1977,7 @@ export default function App() {
             ...deriveOverridesFromCustomBuildings(nextBuildings),
           };
           const merged = mergeCustomBuildingsIntoMap(
-            mergeCustomRoadsIntoMap(rawMapDataRef.current, nextRoads),
+            mergeCustomRoadsIntoMap(nextBase, nextRoads),
             nextBuildings
           );
           eng.updateMap(
@@ -1762,7 +1987,206 @@ export default function App() {
         }
       });
     },
-    []
+    [rooms]
+  );
+
+  const handleCreateLocation = useCallback(
+    async (input: {
+      name: string;
+      lat: number;
+      lon: number;
+      createdBy: string;
+    }): Promise<string | null> => {
+      const res = await createNewRoom(input);
+      if (!res.ok) return res.error;
+      const newRoom = res.room;
+      setRooms((prev) => [newRoom, ...prev.filter((r) => r.code !== newRoom.code)]);
+      setRoomCode(newRoom.code);
+      saveRoomCode(newRoom.code);
+      customRoadsRef.current = [];
+      customBuildingsRef.current = [];
+      setCustomRoads([]);
+      setCustomBuildings([]);
+      saveLocalCustomRoads([], newRoom.code);
+      saveLocalCustomBuildings([], newRoom.code);
+      setFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
+      const freshBase = createEmptyMapDataset(newRoom.center);
+      rawMapDataRef.current = freshBase;
+      setRawMapData(freshBase);
+      engineRef.current?.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
+      engineRef.current?.updateMap(freshBase, overridesRef.current);
+      loadRealRoadsBase(newRoom.center).then((roadsBase) => {
+        rawMapDataRef.current = roadsBase;
+        setRawMapData(roadsBase);
+        engineRef.current?.updateMap(roadsBase, overridesRef.current);
+      });
+      showToast({
+        title: `Lokasi baru dibuat: ${newRoom.displayName ?? newRoom.code}`,
+        body: 'Kondisi awal masih kosong — siap kamu bangun dari nol!',
+        tone: 'good',
+      });
+      return null;
+    },
+    [showToast]
+  );
+
+  const handleSubmitRoomDeleteRequest = useCallback(
+    async (input: {
+      roomCode: string;
+      roomName: string;
+      reason: string;
+      submittedBy: string;
+    }): Promise<string | null> => {
+      const res = await submitRoomDeleteRequest(input);
+      if (!res.ok) return res.error;
+      setRoomDeleteRequests(res.requests);
+      showToast({
+        title: 'Pengajuan hapus terkirim',
+        body: `Permintaan hapus ${input.roomName} menunggu persetujuan Admin.`,
+        tone: 'info',
+      });
+      return null;
+    },
+    [showToast]
+  );
+
+  const handleReviewRoomDeleteRequest = useCallback(
+    async (
+      requestId: string,
+      action: 'approve' | 'reject',
+      adminNote?: string
+    ): Promise<string | null> => {
+      if (!adminToken) return 'Masuk sebagai Admin terlebih dahulu.';
+      const res = await reviewRoomDeleteRequest(adminToken, requestId, action, adminNote);
+      if (!res.ok) return res.error;
+      setRoomDeleteRequests(res.requests);
+      if (action === 'approve' && res.roomCode) {
+        const deletedCode = res.roomCode;
+        setRooms((prev) => prev.filter((r) => r.code !== deletedCode));
+        if (roomCodeRef.current === deletedCode) {
+          mpRef.current?.leaveRoom();
+          setRoomCode('');
+          setCustomRoads([]);
+          setCustomBuildings([]);
+          if (screen === 'playing') setScreen('title');
+        }
+        showToast({
+          title: 'Lokasi dihapus',
+          body: 'Pengajuan disetujui dan lokasi telah dihapus permanen.',
+          tone: 'warn',
+        });
+      } else {
+        showToast({
+          title: 'Pengajuan ditolak',
+          body: 'Lokasi tetap dipertahankan.',
+          tone: 'info',
+        });
+      }
+      return null;
+    },
+    [adminToken, screen, showToast]
+  );
+
+  const handleDirectDeleteRoom = useCallback(
+    async (targetCode: string): Promise<string | null> => {
+      if (!adminToken) return 'Masuk sebagai Admin terlebih dahulu.';
+      const res = await deleteRoomAdmin(adminToken, targetCode);
+      if (!res.ok) return res.error;
+      setRoomDeleteRequests(res.requests);
+      setRooms((prev) => prev.filter((r) => r.code !== targetCode));
+      if (roomCodeRef.current === targetCode) {
+        mpRef.current?.leaveRoom();
+        setRoomCode('');
+        setCustomRoads([]);
+        setCustomBuildings([]);
+        if (screen === 'playing') setScreen('title');
+      }
+      showToast({
+        title: 'Lokasi dihapus Pak Wali',
+        body: 'Lokasi berhasil dihapus permanen.',
+        tone: 'warn',
+      });
+      return null;
+    },
+    [adminToken, screen, showToast]
+  );
+
+  // Lightweight fallback sync when user is not yet connected to a room WebSocket (e.g. TitleScreen)
+  useEffect(() => {
+    if (mpConnected) return;
+    const timer = window.setInterval(() => {
+      fetchAnnouncements().then((list) => {
+        if (list.length === 0) {
+          setAnnouncements([]);
+          return;
+        }
+        setAnnouncements(list);
+        let lastSeen = '';
+        try {
+          lastSeen = localStorage.getItem(SEEN_ANN_STORAGE_KEY) ?? '';
+        } catch {
+          // ignore
+        }
+        if (list[0].id !== lastSeen) {
+          setHighlightAnnouncementId(list[0].id);
+          setAnnouncementModalOpen(true);
+        }
+      });
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [mpConnected]);
+
+  const handleDismissAnnouncement = useCallback(() => {
+    setAnnouncementModalOpen(false);
+    const latestId = announcements[0]?.id;
+    if (latestId) {
+      try {
+        localStorage.setItem(SEEN_ANN_STORAGE_KEY, latestId);
+      } catch {
+        // ignore
+      }
+    }
+  }, [announcements]);
+
+  const handleCreateAnnouncement = useCallback(
+    async (input: {
+      title: string;
+      body: string;
+      priority: AnnouncementPriority;
+    }): Promise<string | null> => {
+      if (!adminToken) return 'Masuk sebagai Pak Wali (Walikota) terlebih dahulu.';
+      const res = await createAnnouncementAdmin(adminToken, input);
+      if (!res.ok) return res.error;
+      setAnnouncements(res.announcements);
+      try {
+        localStorage.setItem(SEEN_ANN_STORAGE_KEY, res.announcement.id);
+      } catch {
+        // ignore
+      }
+      showToast({
+        title: 'Pengumuman disiarkan',
+        body: `"${res.announcement.title}" telah dikirim ke seluruh warga.`,
+        tone: 'good',
+      });
+      return null;
+    },
+    [adminToken, showToast]
+  );
+
+  const handleDeleteAnnouncement = useCallback(
+    async (id: string): Promise<string | null> => {
+      if (!adminToken) return 'Masuk sebagai Pak Wali (Walikota) terlebih dahulu.';
+      const res = await deleteAnnouncementAdmin(adminToken, id);
+      if (!res.ok) return res.error;
+      setAnnouncements(res.announcements);
+      showToast({
+        title: 'Pengumuman dihapus',
+        body: 'Pengumuman Pak Wali telah dihapus.',
+        tone: 'info',
+      });
+      return null;
+    },
+    [adminToken, showToast]
   );
 
   const handleToggleProposeMode = useCallback(() => {
@@ -3116,7 +3540,7 @@ export default function App() {
           <div className="flex justify-between">
             <span className="text-white/55">Kampung RT</span>
             <span className="font-mono font-semibold text-[#7dd3fc]">
-              {getRoomDisplayName(roomCode)} · {peers.length + 1} online
+              {getRoomDisplayName(roomCode, rooms.find((r) => r.code === roomCode)?.displayName)} · {peers.length + 1} online
             </span>
           </div>
           <div className="flex justify-between">
@@ -3190,6 +3614,18 @@ export default function App() {
             rooms={rooms}
             onSelectRoom={handleSelectRoom}
             onRefreshRooms={handleRefreshRooms}
+            onOpenCreateLocation={() => setCreateLocationOpen(true)}
+            onRequestDeleteRoom={(rm) => setDeleteTargetRoom(rm)}
+            isAdmin={adminStatus.authenticated}
+            pendingRoomDeleteCount={
+              roomDeleteRequests.filter((r) => r.status === 'pending').length
+            }
+            latestAnnouncement={announcements[0] ?? null}
+            onOpenAnnouncements={() => {
+              setHighlightAnnouncementId(announcements[0]?.id ?? null);
+              setAnnouncementModalOpen(true);
+            }}
+            onOpenAdminPanel={() => setReviewOpen(true)}
             onlineCount={peers.length + 1}
             onSelectRole={(r) => {
               audio.unlock();
@@ -3198,11 +3634,13 @@ export default function App() {
               const nextApp = getDefaultAppearanceForRole(r);
               setAppearance(nextApp);
               saveAppearance(nextApp);
+              scheduleCloudProfileSync({ role: r, appearance: nextApp });
             }}
             appearance={appearance}
             onAppearanceChange={(nextApp) => {
               setAppearance(nextApp);
               saveAppearance(nextApp);
+              scheduleCloudProfileSync({ appearance: nextApp });
             }}
             startBuildChoice={startBuildChoice}
             onSelectStartBuild={(choice) => {
@@ -3214,6 +3652,12 @@ export default function App() {
             onContinue={() => saved && startDay(saved.role, saved.day, saved)}
             saved={saved}
             mapSource={mapData.source}
+            authConfig={authConfig}
+            authUser={authUser}
+            authBusy={authBusy}
+            authError={authError}
+            onGoogleCredential={handleGoogleCredential}
+            onLogoutGoogle={handleLogoutGoogle}
           />
         )}
 
@@ -3485,8 +3929,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenReview}
-                  aria-label="Panel Pak RT / Admin"
-                  title="Masuk Admin / Tinjau Ijin & Usulan Warga"
+                  aria-label="Panel Pak Wali (Walikota)"
+                  title="Panel Pak Wali: Pengumuman, Ijin & Usulan"
                   className={`relative flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
                     adminStatus.authenticated
                       ? 'border-[#25a366]/65 bg-[#13291f] text-[#86efac]'
@@ -3500,6 +3944,28 @@ export default function App() {
                     </span>
                   )}
                 </button>
+                {announcements.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playTap();
+                      setHighlightAnnouncementId(announcements[0]?.id ?? null);
+                      setAnnouncementModalOpen(true);
+                    }}
+                    aria-label="Pengumuman Pak Wali"
+                    title="Lihat Pengumuman dari Pak Wali"
+                    className={`relative flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                      announcements[0].priority === 'darurat'
+                        ? 'border-rose-400/75 bg-[#2f1319]/92 text-rose-200'
+                        : announcements[0].priority === 'penting'
+                          ? 'border-[#f2b705]/70 bg-[#2a210f]/92 text-[#fde68a]'
+                          : 'border-[#38bdf8]/65 bg-[#0f2230]/92 text-[#7dd3fc]'
+                    }`}
+                  >
+                    <Megaphone className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -3558,7 +4024,7 @@ export default function App() {
                   )
                 )}
                 <p className="text-[10px] text-white/70 drop-shadow">
-                  {getRoomDisplayName(roomCode)} · {peers.length + 1} warga · {customRoads.length} gang ·{' '}
+                  {getRoomDisplayName(roomCode, rooms.find((r) => r.code === roomCode)?.displayName)} · {peers.length + 1} warga · {customRoads.length} gang ·{' '}
                   {customBuildings.length} bangunan
                 </p>
               </div>
@@ -3794,21 +4260,6 @@ export default function App() {
               />
             )}
 
-            {reviewOpen && (
-              <AdminReviewModal
-                map={mapData}
-                proposals={proposals}
-                adminStatus={adminStatus}
-                loadingOsm={loadingOsm}
-                onClaimAdmin={handleClaimAdmin}
-                onLoginAdmin={handleLoginAdmin}
-                onLogoutAdmin={handleLogoutAdmin}
-                onReviewProposal={handleReviewProposal}
-                onRefreshOsm={handleRefreshOsm}
-                onClose={() => setReviewOpen(false)}
-              />
-            )}
-
             {editingBuilding && (
               <AdminBuildingModal
                 building={editingBuilding}
@@ -4024,6 +4475,58 @@ export default function App() {
               })
             }
             onChangeRole={() => setScreen('title')}
+          />
+        )}
+
+        {/* Global Location & Admin Modals (accessible from both TitleScreen and Gameplay) */}
+        {createLocationOpen && (
+          <CreateLocationModal
+            defaultCreatorName={playerName.trim() || authUser?.name || ''}
+            onCreate={handleCreateLocation}
+            onClose={() => setCreateLocationOpen(false)}
+          />
+        )}
+
+        {deleteTargetRoom && (
+          <DeleteLocationRequestModal
+            room={deleteTargetRoom}
+            isAdmin={adminStatus.authenticated}
+            defaultSubmittedBy={playerName.trim() || authUser?.name || ''}
+            onRequestDelete={handleSubmitRoomDeleteRequest}
+            onDirectDelete={handleDirectDeleteRoom}
+            onClose={() => setDeleteTargetRoom(null)}
+          />
+        )}
+
+        {reviewOpen && (
+          <AdminReviewModal
+            map={mapData}
+            proposals={proposals}
+            rooms={rooms}
+            roomDeleteRequests={roomDeleteRequests}
+            announcements={announcements}
+            adminStatus={adminStatus}
+            loadingOsm={loadingOsm}
+            onClaimAdmin={handleClaimAdmin}
+            onLoginAdmin={handleLoginAdmin}
+            onLogoutAdmin={handleLogoutAdmin}
+            onReviewProposal={handleReviewProposal}
+            onReviewRoomDeleteRequest={handleReviewRoomDeleteRequest}
+            onDirectDeleteRoom={handleDirectDeleteRoom}
+            onCreateAnnouncement={handleCreateAnnouncement}
+            onDeleteAnnouncement={handleDeleteAnnouncement}
+            onRefreshOsm={handleRefreshOsm}
+            onClose={() => setReviewOpen(false)}
+          />
+        )}
+
+        {announcementModalOpen && announcements.length > 0 && (
+          <MayorAnnouncementModal
+            announcements={announcements}
+            highlightId={highlightAnnouncementId}
+            isMayor={adminStatus.authenticated}
+            onDelete={handleDeleteAnnouncement}
+            onDismiss={handleDismissAnnouncement}
           />
         )}
       </div>

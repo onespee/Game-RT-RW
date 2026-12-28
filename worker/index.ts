@@ -5,7 +5,11 @@ import {
   ExecutionContextLike,
   jsonError,
   jsonResponse,
+  makeRoomCodeFromName,
+  readJsonBody,
   sanitizeRoomCode,
+  sanitizeRoomCodeStrict,
+  sanitizeRoomDisplayName,
 } from './shared';
 
 export { RoomDO } from './roomDO';
@@ -89,6 +93,33 @@ async function forwardToGlobal(
   return stub.fetch(`https://global${targetPath}`, request);
 }
 
+function broadcastToAllRooms(env: Env, ctx: ExecutionContextLike, payload: unknown) {
+  ctx.waitUntil(
+    (async () => {
+      try {
+        const regRes = await getGlobalStub(env).fetch('https://global/rooms');
+        if (!regRes.ok) return;
+        const regJson = (await regRes.json()) as { codes?: string[] };
+        const codes = Array.isArray(regJson.codes) ? regJson.codes.slice(0, 50) : [];
+        const body = JSON.stringify(payload);
+        await Promise.all(
+          codes.map((code) =>
+            getRoomStub(env, code)
+              .fetch(`https://room/broadcast?room=${encodeURIComponent(code)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Room-Code': code },
+                body,
+              })
+              .catch(() => {})
+          )
+        );
+      } catch {
+        // non-fatal broadcast
+      }
+    })()
+  );
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContextLike): Promise<Response> {
     const url = new URL(request.url);
@@ -145,13 +176,13 @@ export default {
       }
     }
 
-    // 3. Rooms listing
+    // 3. Rooms listing, creation, deletion & delete requests
     if (pathname === '/api/rooms' && request.method === 'GET') {
       const globalStub = getGlobalStub(env);
       const regRes = await globalStub.fetch('https://global/rooms');
       if (!regRes.ok) return jsonResponse({ rooms: [] });
       const regJson = (await regRes.json()) as { codes?: string[] };
-      const codes = Array.isArray(regJson.codes) ? regJson.codes.slice(0, 25) : [];
+      const codes = Array.isArray(regJson.codes) ? regJson.codes.slice(0, 50) : [];
 
       const summaries = await Promise.all(
         codes.map(async (code) => {
@@ -162,6 +193,8 @@ export default {
             if (!r.ok) return null;
             return (await r.json()) as {
               code: string;
+              displayName?: string;
+              createdBy?: string;
               onlineCount: number;
               roadCount: number;
               buildingCount: number;
@@ -178,6 +211,141 @@ export default {
         .filter((x): x is NonNullable<typeof x> => x !== null)
         .sort((a, b) => b.onlineCount - a.onlineCount || b.updatedAt - a.updatedAt);
       return jsonResponse({ rooms });
+    }
+
+    if (pathname === '/api/rooms' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const name = sanitizeRoomDisplayName(parsed.data.name);
+      if (name.length < 2) {
+        return jsonError('Nama lokasi minimal 2 karakter.', 400);
+      }
+      const lat = Number(parsed.data.lat);
+      const lon = Number(parsed.data.lon);
+      if (
+        !Number.isFinite(lat) ||
+        lat < -85 ||
+        lat > 85 ||
+        !Number.isFinite(lon) ||
+        lon < -180 ||
+        lon > 180
+      ) {
+        return jsonError('Pilih titik koordinat lokasi di peta terlebih dahulu.', 400);
+      }
+      const createdBy = String(parsed.data.createdBy ?? '').trim().slice(0, 32) || 'Warga';
+      const roomCode = makeRoomCodeFromName(name);
+
+      const initRes = await getRoomStub(env, roomCode).fetch(
+        `https://room/init?room=${encodeURIComponent(roomCode)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Room-Code': roomCode },
+          body: JSON.stringify({ displayName: name, createdBy, lat, lon }),
+        }
+      );
+      if (!initRes.ok) {
+        return initRes;
+      }
+      const initJson = (await initRes.json()) as { ok?: boolean; room?: unknown };
+      await getGlobalStub(env).fetch('https://global/rooms/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: roomCode }),
+      });
+      return jsonResponse({ ok: true, room: initJson.room }, 201);
+    }
+
+    if (
+      pathname === '/api/rooms/delete-requests' &&
+      (request.method === 'GET' || request.method === 'POST')
+    ) {
+      return forwardToGlobal(env, '/rooms/delete-requests', request);
+    }
+
+    const roomDelReviewApiMatch =
+      /^\/api\/rooms\/delete-requests\/([a-zA-Z0-9_-]{1,64})\/review$/.exec(pathname);
+    if (roomDelReviewApiMatch && request.method === 'POST') {
+      const res = await forwardToGlobal(env, pathname.slice('/api'.length), request);
+      if (res.ok) {
+        try {
+          const data = (await res.clone().json()) as {
+            ok?: boolean;
+            action?: string;
+            roomCode?: string;
+          };
+          if (data.ok && data.action === 'approve' && data.roomCode) {
+            const clean = sanitizeRoomCodeStrict(data.roomCode);
+            if (clean) {
+              ctx.waitUntil(
+                getRoomStub(env, clean)
+                  .fetch(`https://room/destroy?room=${encodeURIComponent(clean)}`, {
+                    method: 'DELETE',
+                    headers: { 'X-Room-Code': clean },
+                  })
+                  .catch(() => {})
+              );
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return res;
+    }
+
+    const roomDeleteApiMatch = /^\/api\/rooms\/([A-Za-z0-9_-]{3,24})$/.exec(pathname);
+    if (roomDeleteApiMatch && request.method === 'DELETE') {
+      const clean = sanitizeRoomCodeStrict(roomDeleteApiMatch[1]);
+      if (!clean) {
+        return jsonError('Kode lokasi tidak valid.', 400);
+      }
+      const res = await forwardToGlobal(env, `/rooms/${clean}`, request);
+      if (res.ok) {
+        ctx.waitUntil(
+          getRoomStub(env, clean)
+            .fetch(`https://room/destroy?room=${encodeURIComponent(clean)}`, {
+              method: 'DELETE',
+              headers: { 'X-Room-Code': clean },
+            })
+            .catch(() => {})
+        );
+      }
+      return res;
+    }
+
+    // 3b. Global Announcements from Pak Wali (Walikota)
+    if (pathname === '/api/announcements' && request.method === 'GET') {
+      return forwardToGlobal(env, '/announcements', request);
+    }
+
+    if (pathname === '/api/announcements' && request.method === 'POST') {
+      const res = await forwardToGlobal(env, '/announcements', request);
+      if (res.ok) {
+        try {
+          const data = (await res.clone().json()) as { ok?: boolean; announcement?: unknown };
+          if (data.ok && data.announcement) {
+            broadcastToAllRooms(env, ctx, {
+              type: 'announcement:new',
+              announcement: data.announcement,
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return res;
+    }
+
+    const annDeleteApiMatch = /^\/api\/announcements\/([a-zA-Z0-9_-]{1,64})$/.exec(pathname);
+    if (annDeleteApiMatch && request.method === 'DELETE') {
+      const res = await forwardToGlobal(env, pathname.slice('/api'.length), request);
+      if (res.ok) {
+        broadcastToAllRooms(env, ctx, {
+          type: 'announcement:deleted',
+          id: annDeleteApiMatch[1],
+        });
+      }
+      return res;
     }
 
     // 4. Room-scoped endpoints -> RoomDO
@@ -341,6 +509,7 @@ export default {
     }
 
     if (
+      pathname.startsWith('/api/auth/') ||
       pathname.startsWith('/api/admin/') ||
       pathname === '/api/uploads/billboard' ||
       pathname.startsWith('/api/uploads/billboard/')

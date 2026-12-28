@@ -4,8 +4,12 @@ import {
   DEFAULT_ROOM_CODE,
   DurableObjectStateLike,
   Env,
+  StoredAnnouncement,
+  StoredAuthUser,
   StoredOverride,
   StoredProposal,
+  StoredRoomDeleteRequest,
+  StoredSavedProgress,
   constantTimeEqualBytes,
   detectImageExtension,
   extractBearerToken,
@@ -15,12 +19,19 @@ import {
   jsonResponse,
   randomHex,
   readJsonBody,
+  sanitizeAnnouncementPriority,
+  sanitizeGooglePictureUrl,
   sanitizeRoomCode,
+  sanitizeRoomCodeStrict,
+  sanitizeRoomDisplayName,
+  sanitizeSavedProgress,
   sortProposals,
   timingSafeEqualStr,
+  verifyGoogleIdToken,
 } from './shared';
 
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_BYTES = 1_500_000;
 const CHUNK_CHARS = 240_000;
 const MAX_STORED_UPLOADS = 30;
@@ -62,12 +73,40 @@ export class GlobalStateDO extends DurableObject {
         data TEXT NOT NULL,
         PRIMARY KEY (filename, idx)
       );
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        user_id TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        name TEXT NOT NULL,
+        picture TEXT,
+        progress_json TEXT,
+        updated_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS room_delete_requests (
+        id TEXT PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        room_name TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        submitted_by TEXT NOT NULL,
+        status TEXT NOT NULL,
+        admin_note TEXT,
+        created_at INTEGER NOT NULL,
+        reviewed_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS announcements (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
     `);
-    this.ctx.storage.sql.exec(
-      'INSERT OR IGNORE INTO room_registry (code, updated_at) VALUES (?, ?)',
-      DEFAULT_ROOM_CODE,
-      Date.now()
-    );
   }
 
   private getKv(key: string): string | null {
@@ -187,6 +226,72 @@ export class GlobalStateDO extends DurableObject {
     return token;
   }
 
+  private getGoogleClientId(): string {
+    return String(this.env.GOOGLE_CLIENT_ID ?? '').trim();
+  }
+
+  private issueUserToken(userId: string): string {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('DELETE FROM user_sessions WHERE expires_at < ?', now);
+    const token = randomHex(32);
+    this.ctx.storage.sql.exec(
+      'INSERT INTO user_sessions (token, user_id, expires_at) VALUES (?, ?, ?)',
+      token,
+      userId,
+      now + USER_SESSION_TTL_MS
+    );
+    return token;
+  }
+
+  private getAuthenticatedUserProfile(
+    token: string | null
+  ): { user: StoredAuthUser; progress: StoredSavedProgress | null } | null {
+    if (!token) return null;
+    const now = Date.now();
+    const sessRows = this.ctx.storage.sql
+      .exec<{ user_id: string; expires_at: number }>(
+        'SELECT user_id, expires_at FROM user_sessions WHERE token = ?',
+        token
+      )
+      .toArray();
+    if (sessRows.length === 0) return null;
+    if (now > sessRows[0].expires_at) {
+      this.ctx.storage.sql.exec('DELETE FROM user_sessions WHERE token = ?', token);
+      return null;
+    }
+    const rows = this.ctx.storage.sql
+      .exec<{
+        user_id: string;
+        email: string;
+        name: string;
+        picture: string | null;
+        progress_json: string | null;
+      }>(
+        'SELECT user_id, email, name, picture, progress_json FROM user_profiles WHERE user_id = ?',
+        sessRows[0].user_id
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    let progress: StoredSavedProgress | null = null;
+    if (row.progress_json) {
+      try {
+        progress = sanitizeSavedProgress(JSON.parse(row.progress_json));
+      } catch {
+        progress = null;
+      }
+    }
+    return {
+      user: {
+        id: row.user_id,
+        email: row.email,
+        name: row.name,
+        picture: sanitizeGooglePictureUrl(row.picture),
+      },
+      progress,
+    };
+  }
+
   private pruneOldUploads() {
     const rows = this.ctx.storage.sql
       .exec<{ filename: string }>('SELECT filename FROM uploads ORDER BY created_at DESC')
@@ -201,6 +306,39 @@ export class GlobalStateDO extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Keep DEFAULT_ROOM_CODE referenced cleanly for legacy compatibility without auto-seeding
+    void DEFAULT_ROOM_CODE;
+
+    const listRoomDeleteRequests = (): StoredRoomDeleteRequest[] => {
+      const rows = this.ctx.storage.sql
+        .exec<{
+          id: string;
+          room_code: string;
+          room_name: string;
+          reason: string;
+          submitted_by: string;
+          status: string;
+          admin_note: string | null;
+          created_at: number;
+          reviewed_at: number | null;
+        }>(
+          'SELECT id, room_code, room_name, reason, submitted_by, status, admin_note, created_at, reviewed_at FROM room_delete_requests ORDER BY CASE status WHEN \'pending\' THEN 0 WHEN \'approved\' THEN 1 ELSE 2 END, created_at DESC LIMIT 100'
+        )
+        .toArray();
+      return rows.map((r) => ({
+        id: r.id,
+        roomCode: r.room_code,
+        roomName: r.room_name,
+        reason: r.reason,
+        submittedBy: r.submitted_by,
+        status:
+          r.status === 'approved' || r.status === 'rejected' ? r.status : 'pending',
+        ...(r.admin_note ? { adminNote: r.admin_note } : {}),
+        createdAt: r.created_at,
+        ...(r.reviewed_at ? { reviewedAt: r.reviewed_at } : {}),
+      }));
+    };
 
     // Room registry
     if (path === '/rooms/register' && request.method === 'POST') {
@@ -217,9 +355,237 @@ export class GlobalStateDO extends DurableObject {
 
     if (path === '/rooms' && request.method === 'GET') {
       const rows = this.ctx.storage.sql
-        .exec<{ code: string }>('SELECT code FROM room_registry ORDER BY updated_at DESC LIMIT 25')
+        .exec<{ code: string }>('SELECT code FROM room_registry ORDER BY updated_at DESC LIMIT 50')
         .toArray();
       return jsonResponse({ codes: rows.map((r) => r.code) });
+    }
+
+    // Room delete requests (User submit + Public list + Admin review)
+    if (path === '/rooms/delete-requests' && request.method === 'GET') {
+      const requests = listRoomDeleteRequests();
+      return jsonResponse({
+        requests,
+        pendingCount: requests.filter((r) => r.status === 'pending').length,
+      });
+    }
+
+    if (path === '/rooms/delete-requests' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 8 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const roomCode = sanitizeRoomCodeStrict(parsed.data.roomCode);
+      if (!roomCode) {
+        return jsonError('Kode lokasi tidak valid.', 400);
+      }
+      const roomName = sanitizeRoomDisplayName(parsed.data.roomName) || roomCode;
+      const reason = String(parsed.data.reason ?? '').trim().slice(0, 200);
+      const submittedBy = String(parsed.data.submittedBy ?? '').trim().slice(0, 32) || 'Warga';
+      if (reason.length < 3) {
+        return jsonError('Tuliskan alasan penghapusan lokasi minimal 3 karakter.', 400);
+      }
+      const exists = this.ctx.storage.sql
+        .exec<{ code: string }>('SELECT code FROM room_registry WHERE code = ?', roomCode)
+        .toArray();
+      if (exists.length === 0) {
+        return jsonError('Lokasi tersebut tidak ditemukan atau sudah dihapus.', 404);
+      }
+      const id = `rdel_${Date.now()}_${randomHex(3)}`;
+      const now = Date.now();
+      this.ctx.storage.sql.exec(
+        'INSERT INTO room_delete_requests (id, room_code, room_name, reason, submitted_by, status, admin_note, created_at, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL)',
+        id,
+        roomCode,
+        roomName,
+        reason,
+        submittedBy,
+        'pending',
+        now
+      );
+      const requests = listRoomDeleteRequests();
+      return jsonResponse(
+        {
+          ok: true,
+          request: requests.find((r) => r.id === id),
+          requests,
+          pendingCount: requests.filter((r) => r.status === 'pending').length,
+        },
+        201
+      );
+    }
+
+    const roomDelReviewMatch = /^\/rooms\/delete-requests\/([a-zA-Z0-9_-]{1,64})\/review$/.exec(path);
+    if (roomDelReviewMatch && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan. Silakan masuk sebagai Admin.', 401);
+      }
+      const id = roomDelReviewMatch[1];
+      const parsed = await readJsonBody(request, 8 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const action = String(parsed.data.action ?? '');
+      const adminNote = String(parsed.data.adminNote ?? '').trim().slice(0, 140);
+      if (action !== 'approve' && action !== 'reject') {
+        return jsonError('Aksi harus "approve" atau "reject".', 400);
+      }
+      const found = this.ctx.storage.sql
+        .exec<{ id: string; room_code: string; status: string }>(
+          'SELECT id, room_code, status FROM room_delete_requests WHERE id = ?',
+          id
+        )
+        .toArray();
+      if (found.length === 0) {
+        return jsonError('Pengajuan hapus lokasi tidak ditemukan.', 404);
+      }
+      if (found[0].status !== 'pending') {
+        return jsonError('Pengajuan ini sudah ditinjau sebelumnya.', 409);
+      }
+      const now = Date.now();
+      const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+      this.ctx.storage.sql.exec(
+        'UPDATE room_delete_requests SET status = ?, admin_note = ?, reviewed_at = ? WHERE id = ?',
+        nextStatus,
+        adminNote || null,
+        now,
+        id
+      );
+      if (action === 'approve') {
+        this.ctx.storage.sql.exec('DELETE FROM room_registry WHERE code = ?', found[0].room_code);
+        this.ctx.storage.sql.exec(
+          "UPDATE room_delete_requests SET status = 'approved', admin_note = COALESCE(admin_note, ?), reviewed_at = ? WHERE room_code = ? AND status = 'pending'",
+          'Lokasi sudah dihapus oleh Admin.',
+          now,
+          found[0].room_code
+        );
+      }
+      const requests = listRoomDeleteRequests();
+      return jsonResponse({
+        ok: true,
+        roomCode: found[0].room_code,
+        action,
+        requests,
+        pendingCount: requests.filter((r) => r.status === 'pending').length,
+      });
+    }
+
+    const roomDeleteMatch = /^\/rooms\/([A-Za-z0-9_-]{3,24})$/.exec(path);
+    if (roomDeleteMatch && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghapus lokasi secara langsung.', 401);
+      }
+      const roomCode = sanitizeRoomCodeStrict(roomDeleteMatch[1]);
+      if (!roomCode) {
+        return jsonError('Kode lokasi tidak valid.', 400);
+      }
+      const existing = this.ctx.storage.sql
+        .exec<{ code: string }>('SELECT code FROM room_registry WHERE code = ?', roomCode)
+        .toArray();
+      if (existing.length === 0) {
+        return jsonError('Lokasi tidak ditemukan.', 404);
+      }
+      const now = Date.now();
+      this.ctx.storage.sql.exec('DELETE FROM room_registry WHERE code = ?', roomCode);
+      this.ctx.storage.sql.exec(
+        "UPDATE room_delete_requests SET status = 'approved', admin_note = COALESCE(admin_note, ?), reviewed_at = ? WHERE room_code = ? AND status = 'pending'",
+        'Dihapus langsung oleh Admin.',
+        now,
+        roomCode
+      );
+      const requests = listRoomDeleteRequests();
+      return jsonResponse({
+        ok: true,
+        deletedRoom: roomCode,
+        requests,
+        pendingCount: requests.filter((r) => r.status === 'pending').length,
+      });
+    }
+
+    // Announcements from Pak Wali (Walikota)
+    const listAnnouncements = (): StoredAnnouncement[] => {
+      const rows = this.ctx.storage.sql
+        .exec<{
+          id: string;
+          title: string;
+          body: string;
+          priority: string;
+          created_by: string;
+          created_at: number;
+        }>(
+          'SELECT id, title, body, priority, created_by, created_at FROM announcements ORDER BY created_at DESC LIMIT 20'
+        )
+        .toArray();
+      return rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        body: r.body,
+        priority: sanitizeAnnouncementPriority(r.priority),
+        createdBy: r.created_by,
+        createdAt: r.created_at,
+      }));
+    };
+
+    if (path === '/announcements' && request.method === 'GET') {
+      return jsonResponse({ announcements: listAnnouncements() });
+    }
+
+    if (path === '/announcements' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Pak Wali (Admin) diperlukan untuk mengirim pengumuman.', 401);
+      }
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const title = String(parsed.data.title ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+      const body = String(parsed.data.body ?? '').trim().slice(0, 400);
+      const priority = sanitizeAnnouncementPriority(parsed.data.priority);
+      const createdBy = 'Pak Wali (Walikota)';
+      if (title.length < 2) {
+        return jsonError('Judul pengumuman minimal 2 karakter.', 400);
+      }
+      if (body.length < 3) {
+        return jsonError('Isi pengumuman minimal 3 karakter.', 400);
+      }
+      const id = `ann_${Date.now()}_${randomHex(3)}`;
+      const createdAt = Date.now();
+      this.ctx.storage.sql.exec(
+        'INSERT INTO announcements (id, title, body, priority, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        id,
+        title,
+        body,
+        priority,
+        createdBy,
+        createdAt
+      );
+      // Keep the latest 40 rows to stay tidy
+      this.ctx.storage.sql.exec(
+        'DELETE FROM announcements WHERE id NOT IN (SELECT id FROM announcements ORDER BY created_at DESC LIMIT 40)'
+      );
+      const announcement: StoredAnnouncement = {
+        id,
+        title,
+        body,
+        priority,
+        createdBy,
+        createdAt,
+      };
+      return jsonResponse(
+        {
+          ok: true,
+          announcement,
+          announcements: listAnnouncements(),
+        },
+        201
+      );
+    }
+
+    const annDeleteMatch = /^\/announcements\/([a-zA-Z0-9_-]{1,64})$/.exec(path);
+    if (annDeleteMatch && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Pak Wali (Admin) diperlukan untuk menghapus pengumuman.', 401);
+      }
+      const annId = annDeleteMatch[1];
+      this.ctx.storage.sql.exec('DELETE FROM announcements WHERE id = ?', annId);
+      return jsonResponse({
+        ok: true,
+        deletedId: annId,
+        announcements: listAnnouncements(),
+      });
     }
 
     // Admin auth endpoints
@@ -279,6 +645,101 @@ export class GlobalStateDO extends DurableObject {
       const token = extractBearerToken(request);
       if (token) {
         this.ctx.storage.sql.exec('DELETE FROM admin_sessions WHERE token = ?', token);
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    // Google Sign-In & Cloud Profile endpoints
+    if (path === '/auth/config' && request.method === 'GET') {
+      const clientId = this.getGoogleClientId();
+      return jsonResponse({
+        configured: clientId.length > 0,
+        clientId: clientId.length > 0 ? clientId : null,
+      });
+    }
+
+    if (path === '/auth/google' && request.method === 'POST') {
+      const clientId = this.getGoogleClientId();
+      if (!clientId) {
+        return jsonError('Login Google belum diaktifkan. Atur GOOGLE_CLIENT_ID di server.', 503);
+      }
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const credential = typeof parsed.data.credential === 'string' ? parsed.data.credential : '';
+      const identity = await verifyGoogleIdToken(credential, clientId);
+      if (!identity) {
+        return jsonError('Token Google tidak valid atau sudah kedaluwarsa.', 401);
+      }
+      const now = Date.now();
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_profiles (user_id, email, name, picture, progress_json, updated_at, created_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           email = excluded.email,
+           name = excluded.name,
+           picture = excluded.picture,
+           updated_at = excluded.updated_at`,
+        identity.sub,
+        identity.email,
+        identity.name,
+        identity.picture,
+        now,
+        now
+      );
+      const token = this.issueUserToken(identity.sub);
+      const loaded = this.getAuthenticatedUserProfile(token);
+      if (!loaded) {
+        return jsonError('Gagal memuat profil akun.', 500);
+      }
+      return jsonResponse({
+        ok: true,
+        token,
+        user: loaded.user,
+        progress: loaded.progress,
+      });
+    }
+
+    if (path === '/auth/me' && request.method === 'GET') {
+      const loaded = this.getAuthenticatedUserProfile(extractBearerToken(request));
+      if (!loaded) {
+        return jsonError('Sesi tidak valid. Silakan masuk ulang dengan Google.', 401);
+      }
+      return jsonResponse({
+        ok: true,
+        user: loaded.user,
+        progress: loaded.progress,
+      });
+    }
+
+    if (path === '/auth/profile' && request.method === 'PUT') {
+      const loaded = this.getAuthenticatedUserProfile(extractBearerToken(request));
+      if (!loaded) {
+        return jsonError('Sesi tidak valid. Silakan masuk ulang dengan Google.', 401);
+      }
+      const parsed = await readJsonBody(request, 32 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const cleanProgress = sanitizeSavedProgress(parsed.data.progress ?? parsed.data);
+      if (!cleanProgress) {
+        return jsonError('Data progres tidak valid.', 400);
+      }
+      const now = Date.now();
+      this.ctx.storage.sql.exec(
+        'UPDATE user_profiles SET progress_json = ?, updated_at = ? WHERE user_id = ?',
+        JSON.stringify(cleanProgress),
+        now,
+        loaded.user.id
+      );
+      return jsonResponse({
+        ok: true,
+        user: loaded.user,
+        progress: cleanProgress,
+      });
+    }
+
+    if (path === '/auth/logout' && request.method === 'POST') {
+      const token = extractBearerToken(request);
+      if (token) {
+        this.ctx.storage.sql.exec('DELETE FROM user_sessions WHERE token = ?', token);
       }
       return jsonResponse({ ok: true });
     }

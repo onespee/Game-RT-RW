@@ -90,6 +90,19 @@ export type MultiplayerServerEvent =
   | { type: 'facilities:updated'; room: string; facilityLevels: FacilityLevels }
   | { type: 'world:center'; room: string; center: { lat: number; lon: number } }
   | { type: 'world:reset'; room: string }
+  | { type: 'room:deleted'; room: string }
+  | {
+      type: 'announcement:new';
+      announcement: {
+        id: string;
+        title: string;
+        body: string;
+        priority: 'info' | 'penting' | 'darurat';
+        createdAt: number;
+        createdBy: string;
+      };
+    }
+  | { type: 'announcement:deleted'; id: string }
   | { type: 'chat:new'; room: string; message: ChatMessage }
   | { type: 'game:invited'; room: string; invite: BalaiGameInvite }
   | { type: 'game:declined'; room: string; inviteId: string; byName: string }
@@ -140,7 +153,11 @@ export class MultiplayerClient {
     if (this.disposed) return;
     this.cleanupSocket();
 
-    const targetRoom = this.pendingJoin?.room ?? DEFAULT_ROOM_CODE;
+    const targetRoom = this.pendingJoin?.room;
+    if (!targetRoom) {
+      this.onStatusChange(false);
+      return;
+    }
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.getWsUrl(targetRoom));
@@ -187,7 +204,7 @@ export class MultiplayerClient {
   }
 
   private scheduleReconnect() {
-    if (this.disposed || this.reconnectTimer !== null) return;
+    if (this.disposed || !this.pendingJoin || this.reconnectTimer !== null) return;
     const delay = Math.min(8000, 1000 * Math.pow(1.6, this.reconnectAttempt));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
@@ -322,12 +339,20 @@ export class MultiplayerClient {
     }
   }
 
-  public dispose() {
-    this.disposed = true;
+  public leaveRoom() {
+    this.pendingJoin = null;
+    this.lastSentPose = null;
+    this.socketRoom = null;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     this.cleanupSocket();
+    this.onStatusChange(false);
+  }
+
+  public dispose() {
+    this.disposed = true;
+    this.leaveRoom();
   }
 }

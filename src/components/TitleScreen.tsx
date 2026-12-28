@@ -1,10 +1,16 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Cloud,
+  LogOut,
   MapPin,
+  Megaphone,
+  Plus,
   RefreshCw,
+  ShieldCheck,
   Shirt,
   Shuffle,
   Sparkles,
+  Trash2,
   User,
   Users,
 } from 'lucide-react';
@@ -14,6 +20,7 @@ import {
   CharacterAppearance,
   CharacterGender,
   MapDataset,
+  MayorAnnouncement,
   RoleId,
   RoomListItem,
   SavedProgress,
@@ -36,6 +43,12 @@ import {
   getRoomDisplayName,
   randomizeAppearance,
 } from '../game/appearance';
+import {
+  AuthConfig,
+  AuthUser,
+  isSafeGoogleAvatarUrl,
+  loadGoogleIdentityScript,
+} from '../game/auth';
 
 interface TitleScreenProps {
   playerName: string;
@@ -44,6 +57,13 @@ interface TitleScreenProps {
   rooms: RoomListItem[];
   onSelectRoom: (code: string) => void;
   onRefreshRooms: () => void;
+  onOpenCreateLocation: () => void;
+  onRequestDeleteRoom: (room: RoomListItem) => void;
+  isAdmin: boolean;
+  pendingRoomDeleteCount: number;
+  latestAnnouncement?: MayorAnnouncement | null;
+  onOpenAnnouncements: () => void;
+  onOpenAdminPanel: () => void;
   onlineCount: number;
   selectedRole: RoleId;
   onSelectRole: (role: RoleId) => void;
@@ -55,6 +75,12 @@ interface TitleScreenProps {
   onContinue: () => void;
   saved: SavedProgress | null;
   mapSource: MapDataset['source'];
+  authConfig: AuthConfig;
+  authUser: AuthUser | null;
+  authBusy: boolean;
+  authError: string | null;
+  onGoogleCredential: (credential: string) => void;
+  onLogoutGoogle: () => void;
 }
 
 type CustomizeTab = 'dasar' | 'baju' | 'celana' | 'rambut' | 'hijab' | 'aksesoris';
@@ -104,6 +130,13 @@ export function TitleScreen({
   rooms,
   onSelectRoom,
   onRefreshRooms,
+  onOpenCreateLocation,
+  onRequestDeleteRoom,
+  isAdmin,
+  pendingRoomDeleteCount,
+  latestAnnouncement,
+  onOpenAnnouncements,
+  onOpenAdminPanel,
   onlineCount,
   selectedRole,
   onSelectRole,
@@ -115,15 +148,64 @@ export function TitleScreen({
   onContinue,
   saved,
   mapSource,
+  authConfig,
+  authUser,
+  authBusy,
+  authError,
+  onGoogleCredential,
+  onLogoutGoogle,
 }: TitleScreenProps) {
   const [panelMode, setPanelMode] = useState<'main' | 'char'>('main');
   const [charTab, setCharTab] = useState<CustomizeTab>('dasar');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [roomError, setRoomError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const googleCbRef = useRef(onGoogleCredential);
+
+  useEffect(() => {
+    googleCbRef.current = onGoogleCredential;
+  }, [onGoogleCredential]);
+
+  useEffect(() => {
+    if (panelMode !== 'main' || authUser || !authConfig.configured || !authConfig.clientId) {
+      return;
+    }
+    let cancelled = false;
+    loadGoogleIdentityScript().then((loaded) => {
+      if (cancelled || !loaded || !googleBtnRef.current || !window.google?.accounts?.id) return;
+      const gsi = window.google.accounts.id;
+      gsi.initialize({
+        client_id: authConfig.clientId!,
+        callback: (res) => {
+          if (res.credential) {
+            googleCbRef.current(res.credential);
+          }
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      googleBtnRef.current.innerHTML = '';
+      gsi.renderButton(googleBtnRef.current, {
+        theme: 'filled_black',
+        size: 'medium',
+        shape: 'pill',
+        text: 'signin_with',
+        width: Math.min(300, Math.max(220, googleBtnRef.current.clientWidth || 260)),
+        locale: 'id',
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [panelMode, authUser, authConfig.configured, authConfig.clientId]);
+
+  const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
 
   const activeRole = PLAYABLE_ROLES.find((r) => r.id === selectedRole) ?? PLAYABLE_ROLES[0];
   const activeBuild =
     BUILD_START_OPTIONS.find((b) => b.id === startBuildChoice) ?? BUILD_START_OPTIONS[0];
+  const selectedRoomObj = rooms.find((r) => r.code === roomCode) ?? null;
 
   const requireNameThen = (action: () => void) => {
     const clean = playerName.trim();
@@ -134,6 +216,12 @@ export function TitleScreen({
       return;
     }
     setNameError(null);
+    if (!selectedRoomObj) {
+      setRoomError('Pilih lokasi yang sudah ada atau klik + Buat Baru terlebih dahulu.');
+      setPanelMode('main');
+      return;
+    }
+    setRoomError(null);
     action();
   };
 
@@ -197,51 +285,93 @@ export function TitleScreen({
     { id: 'aksesoris', label: 'Aksesoris' },
   ];
 
-  const sortedRooms =
-    rooms.length > 0
-      ? rooms
-      : [
-          {
-            code: 'DINOYO-RT01',
-            onlineCount: Math.max(0, onlineCount - 1),
-            roadCount: 0,
-            buildingCount: 0,
-            center: { lat: -7.93765, lon: 112.60615 },
-            updatedAt: Date.now(),
-          },
-        ];
+  const sortedRooms = rooms;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 pt-safe pb-safe">
       {/* Top Title over soft scrim */}
       <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
-        <div>
-          <p className="text-xs font-medium text-[#fcd34d]">
-            {getRoomDisplayName(roomCode)} · Kel. Dinoyo, Malang
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-[#fcd34d]">
+            {selectedRoomObj
+              ? getRoomDisplayName(selectedRoomObj.code, selectedRoomObj.displayName)
+              : 'Belum pilih lokasi · Buat atau pilih kampung'}
           </p>
           <h1 className="font-display mt-0.5 text-3xl font-bold leading-tight text-white [text-wrap:balance]">
             OYI, KER!
           </h1>
           <p className="mt-1 text-xs text-white/80">
-            {mapSource === 'custom_empty'
-              ? `${onlineCount} warga online · Putar kamera lihat karaktermu`
-              : `Peta kampung Dinoyo · ${onlineCount} warga online`}
+            {selectedRoomObj
+              ? `${selectedRoomObj.buildingCount} bangunan · ${onlineCount} warga online`
+              : `${rooms.length} lokasi tersedia · Putar kamera lihat karaktermu`}
           </p>
         </div>
 
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenAdminPanel}
+            className={`relative flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
+              isAdmin
+                ? 'border-[#25a366] bg-[#13291f] text-[#86efac]'
+                : 'border-white/20 bg-[#151b23]/88 text-white/85 hover:bg-[#1e2733]'
+            }`}
+            title="Panel Pak Wali (Walikota)"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Pak Wali</span>
+            {pendingRoomDeleteCount > 0 && (
+              <span className="ml-0.5 rounded-full bg-red-500 px-1.5 py-0.2 text-[9px] font-bold text-white">
+                {pendingRoomDeleteCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanelMode((m) => (m === 'main' ? 'char' : 'main'))}
+            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition-colors ${
+              panelMode === 'char'
+                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                : 'border-white/20 bg-[#151b23]/88 text-white hover:bg-[#1e2733]'
+            }`}
+          >
+            <Shirt className="h-3.5 w-3.5" />
+            <span>{panelMode === 'char' ? 'Selesai' : 'Karakter'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Latest Announcement Banner from Pak Wali */}
+      {latestAnnouncement && panelMode === 'main' && (
         <button
           type="button"
-          onClick={() => setPanelMode((m) => (m === 'main' ? 'char' : 'main'))}
-          className={`pointer-events-auto flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-            panelMode === 'char'
-              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-              : 'border-white/20 bg-[#151b23]/88 text-white hover:bg-[#1e2733]'
+          onClick={onOpenAnnouncements}
+          className={`pointer-events-auto mb-auto mt-2 flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2 text-left shadow-lg backdrop-blur-sm transition-transform active:scale-[0.99] ${
+            latestAnnouncement.priority === 'darurat'
+              ? 'border-rose-400/70 bg-[#2f1319]/92 text-rose-100'
+              : latestAnnouncement.priority === 'penting'
+                ? 'border-[#f2b705]/65 bg-[#2a210f]/92 text-[#fef3c7]'
+                : 'border-[#38bdf8]/55 bg-[#0f2230]/92 text-[#e0f2fe]'
           }`}
         >
-          <Shirt className="h-3.5 w-3.5" />
-          <span>{panelMode === 'char' ? 'Selesai' : 'Atur Karakter'}</span>
+          <Megaphone
+            className={`h-4 w-4 shrink-0 ${
+              latestAnnouncement.priority === 'darurat'
+                ? 'text-rose-300'
+                : latestAnnouncement.priority === 'penting'
+                  ? 'text-[#fcd34d]'
+                  : 'text-[#7dd3fc]'
+            }`}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">
+              Pengumuman Pak Wali
+            </p>
+            <p className="truncate text-xs font-bold">{latestAnnouncement.title}</p>
+          </div>
+          <span className="shrink-0 text-[10px] font-semibold opacity-75">Baca →</span>
         </button>
-      </div>
+      )}
 
       {/* Bottom Card */}
       <div className="pointer-events-auto rounded-2xl border border-white/15 bg-[#151b23]/94 p-3.5 text-[#f4f6f8] shadow-2xl">
@@ -275,6 +405,67 @@ export function TitleScreen({
 
         {panelMode === 'main' ? (
           <>
+            {/* Optional Google (Gmail) Account Bar */}
+            <div className="mb-2 rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
+              {authUser ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {safeAvatarUrl ? (
+                      <img
+                        src={safeAvatarUrl}
+                        alt={authUser.name}
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 shrink-0 rounded-full border border-white/20 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f2b705]/25 text-xs font-bold text-[#fcd34d]">
+                        {(authUser.name || authUser.email).slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-[11px] font-semibold text-white">
+                        {authUser.email}
+                      </p>
+                      <p className="flex items-center gap-1 text-[9px] text-[#6ee7b7]">
+                        <Cloud className="h-2.5 w-2.5" />
+                        <span>Progres & karakter tersimpan di cloud</span>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onLogoutGoogle}
+                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/80 hover:bg-[#2a3647]"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    <span>Keluar</span>
+                  </button>
+                </div>
+              ) : authConfig.configured ? (
+                <div className="flex flex-col items-center gap-1">
+                  <div ref={googleBtnRef} className="flex min-h-[34px] w-full justify-center" />
+                  <p className="text-[10px] text-white/50">
+                    {authBusy
+                      ? 'Memverifikasi akun Google...'
+                      : 'Masuk Gmail agar progres tersimpan, atau lanjut sebagai tamu.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 text-[10px] text-white/60">
+                  <span className="truncate">
+                    Login Gmail belum aktif di server (atur{' '}
+                    <span className="font-mono text-[#fcd34d]">GOOGLE_CLIENT_ID</span>)
+                  </span>
+                  <span className="shrink-0 font-semibold text-white/75">Mode Tamu</span>
+                </div>
+              )}
+              {authError && (
+                <p className="mt-1 text-center text-[10px] font-medium text-rose-300">
+                  {authError}
+                </p>
+              )}
+            </div>
+
             {/* Required Name Field */}
             <label className="mb-2 block">
               <div className="flex items-center justify-between">
@@ -305,56 +496,115 @@ export function TitleScreen({
               )}
             </label>
 
-            {/* Area Picker (replaces manual room code input) */}
+            {/* Location Picker: choose existing OR create brand-new empty location */}
             <div className="mb-2">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1 text-[11px] font-semibold text-[#fcd34d]">
                   <MapPin className="h-3 w-3" />
-                  <span>Pilih Kampung RT/RW</span>
+                  <span>Pilih atau Buat Lokasi</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={onRefreshRooms}
-                  className="flex items-center gap-1 text-[10px] font-medium text-white/60 hover:text-white"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Segarkan</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onRefreshRooms}
+                    className="flex items-center gap-1 text-[10px] font-medium text-white/60 hover:text-white"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Segarkan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoomError(null);
+                      onOpenCreateLocation();
+                    }}
+                    className="flex items-center gap-1 rounded-lg bg-[#f2b705] px-2 py-0.5 text-[10px] font-bold text-[#12161c]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Buat Baru</span>
+                  </button>
+                </div>
               </div>
-              <div className="thin-scroll flex max-h-[76px] flex-col gap-1.5 overflow-y-auto pr-0.5">
-                {sortedRooms.map((rm) => {
-                  const active = rm.code === roomCode;
-                  const summaryParts: string[] = [];
-                  if (rm.buildingCount > 0) summaryParts.push(`${rm.buildingCount} bangunan`);
-                  if (rm.roadCount > 0) summaryParts.push(`${rm.roadCount} gang`);
-                  if (summaryParts.length === 0) summaryParts.push('Lahan siap bangun');
-                  return (
-                    <button
-                      key={rm.code}
-                      type="button"
-                      onClick={() => onSelectRoom(rm.code)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left transition-colors ${
-                        active
-                          ? 'border-[#f2b705] bg-[#f2b705]/18 text-white'
-                          : 'border-white/12 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold leading-tight">
-                          {getRoomDisplayName(rm.code)}
-                        </p>
-                        <p className="truncate text-[10px] text-white/55">
-                          {summaryParts.join(' · ')}
-                        </p>
+              <div
+                className={`thin-scroll flex max-h-[96px] flex-col gap-1.5 overflow-y-auto rounded-xl pr-0.5 ${
+                  roomError ? 'ring-1 ring-rose-400/70' : ''
+                }`}
+              >
+                {sortedRooms.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoomError(null);
+                      onOpenCreateLocation();
+                    }}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#f2b705]/50 bg-[#1a222d] px-3 py-3 text-center text-[11px] text-[#fcd34d]"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
+                    <span>Belum ada lokasi. Klik untuk membuat lokasi pertamamu!</span>
+                  </button>
+                ) : (
+                  sortedRooms.map((rm) => {
+                    const active = rm.code === roomCode;
+                    const summaryParts: string[] = [];
+                    if (rm.buildingCount > 0) summaryParts.push(`${rm.buildingCount} bangunan`);
+                    if (rm.roadCount > 0) summaryParts.push(`${rm.roadCount} gang`);
+                    if (summaryParts.length === 0) summaryParts.push('Kondisi awal (kosong)');
+                    return (
+                      <div
+                        key={rm.code}
+                        className={`flex w-full items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 transition-colors ${
+                          active
+                            ? 'border-[#f2b705] bg-[#f2b705]/18 text-white'
+                            : 'border-white/12 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoomError(null);
+                            onSelectRoom(rm.code);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="truncate text-xs font-bold leading-tight">
+                            {getRoomDisplayName(rm.code, rm.displayName)}
+                          </p>
+                          <p className="truncate text-[10px] text-white/55">
+                            {summaryParts.join(' · ')}
+                          </p>
+                        </button>
+                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-mono text-[#6ee7b7]">
+                          <Users className="h-2.5 w-2.5" />
+                          {rm.onlineCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRequestDeleteRoom(rm);
+                          }}
+                          title={
+                            isAdmin
+                              ? 'Hapus lokasi langsung (Pak Wali)'
+                              : 'Ajukan hapus lokasi ke Pak Wali'
+                          }
+                          aria-label={isAdmin ? 'Hapus lokasi' : 'Ajukan hapus lokasi'}
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                            isAdmin
+                              ? 'border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/35'
+                              : 'border-white/15 bg-black/25 text-white/60 hover:border-red-400/40 hover:text-red-200'
+                          }`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-mono text-[#6ee7b7]">
-                        <Users className="h-2.5 w-2.5" />
-                        {rm.onlineCount}
-                      </span>
-                    </button>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
+              {roomError && (
+                <p className="mt-1 text-[10px] font-medium text-rose-300">{roomError}</p>
+              )}
             </div>
 
             {/* Role Selector */}
@@ -741,7 +991,7 @@ export function TitleScreen({
               ? 'Mulai Main'
               : `Masuk & Bangun ${activeBuild.label}`}
           </button>
-          {saved && (
+          {saved && selectedRoomObj && (
             <button
               type="button"
               onClick={() => requireNameThen(onContinue)}

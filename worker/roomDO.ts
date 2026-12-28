@@ -118,6 +118,8 @@ export class RoomDO extends DurableObject {
             ? { lat: parsed.center.lat, lon: parsed.center.lon }
             : { ...DEFAULT_DINOYO_CENTER };
         return {
+          displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
+          createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
           center,
           roads: Array.isArray(parsed.roads) ? parsed.roads : [],
           buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
@@ -139,6 +141,8 @@ export class RoomDO extends DurableObject {
 
   private writeRoomData(data: RoomData) {
     const sanitized: RoomData = {
+      ...(data.displayName ? { displayName: data.displayName } : {}),
+      ...(data.createdBy ? { createdBy: data.createdBy } : {}),
       center: data.center,
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
@@ -278,6 +282,9 @@ export class RoomDO extends DurableObject {
       const onlineCount = this.findUniquePeers().length;
       return jsonResponse({
         code: roomCode,
+        displayName:
+          data.displayName || (roomCode === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : roomCode),
+        ...(data.createdBy ? { createdBy: data.createdBy } : {}),
         onlineCount,
         roadCount: data.roads.length,
         buildingCount: data.buildings.length,
@@ -286,10 +293,76 @@ export class RoomDO extends DurableObject {
       });
     }
 
+    if (url.pathname === '/init' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const lat = Number(parsed.data.lat);
+      const lon = Number(parsed.data.lon);
+      if (!Number.isFinite(lat) || lat < -85 || lat > 85 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+        return jsonError('Koordinat lokasi tidak valid.', 400);
+      }
+      const displayName = String(parsed.data.displayName ?? '').trim().slice(0, 48);
+      const createdBy = String(parsed.data.createdBy ?? '').trim().slice(0, 32);
+      const fresh: RoomData = {
+        displayName: displayName || roomCode,
+        ...(createdBy ? { createdBy } : {}),
+        center: {
+          lat: Math.round(lat * 1000000) / 1000000,
+          lon: Math.round(lon * 1000000) / 1000000,
+        },
+        roads: [],
+        buildings: [],
+        facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
+        updatedAt: Date.now(),
+      };
+      this.writeRoomData(fresh);
+      this.writeChat([]);
+      return jsonResponse(
+        {
+          ok: true,
+          room: {
+            code: roomCode,
+            displayName: fresh.displayName,
+            ...(fresh.createdBy ? { createdBy: fresh.createdBy } : {}),
+            onlineCount: 0,
+            roadCount: 0,
+            buildingCount: 0,
+            center: fresh.center,
+            updatedAt: fresh.updatedAt,
+          },
+        },
+        201
+      );
+    }
+
+    if (url.pathname === '/destroy' && request.method === 'DELETE') {
+      this.broadcast({ type: 'room:deleted', room: roomCode });
+      for (const sock of this.ctx.getWebSockets()) {
+        try {
+          sock.close(1000, 'room_deleted');
+        } catch {
+          // ignore
+        }
+      }
+      this.ctx.storage.sql.exec('DELETE FROM kv');
+      this.ctx.storage.sql.exec('DELETE FROM invites');
+      this.ctx.storage.sql.exec('DELETE FROM matches');
+      return jsonResponse({ ok: true, room: roomCode });
+    }
+
+    if (url.pathname === '/broadcast' && request.method === 'POST') {
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      this.broadcast(parsed.data);
+      return jsonResponse({ ok: true });
+    }
+
     if (url.pathname === '/state' && request.method === 'GET') {
       const data = this.readRoomData();
       return jsonResponse({
         room: roomCode,
+        displayName:
+          data.displayName || (roomCode === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : roomCode),
         center: data.center,
         roads: data.roads,
         buildings: data.buildings,

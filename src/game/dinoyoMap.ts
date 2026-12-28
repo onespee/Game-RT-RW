@@ -1025,6 +1025,8 @@ export async function saveFacilityLevels(
 export async function fetchRooms(): Promise<
   Array<{
     code: string;
+    displayName?: string;
+    createdBy?: string;
     onlineCount: number;
     roadCount: number;
     buildingCount: number;
@@ -1038,6 +1040,8 @@ export async function fetchRooms(): Promise<
       const json = (await res.json()) as {
         rooms?: Array<{
           code?: unknown;
+          displayName?: unknown;
+          createdBy?: unknown;
           onlineCount?: unknown;
           roadCount?: unknown;
           buildingCount?: unknown;
@@ -1045,11 +1049,17 @@ export async function fetchRooms(): Promise<
           updatedAt?: unknown;
         }>;
       };
-      if (Array.isArray(json.rooms) && json.rooms.length > 0) {
+      if (Array.isArray(json.rooms)) {
         return json.rooms
           .filter((r) => typeof r.code === 'string' && r.code.trim().length >= 3)
           .map((r) => ({
             code: String(r.code).toUpperCase(),
+            ...(typeof r.displayName === 'string' && r.displayName.trim()
+              ? { displayName: r.displayName.trim() }
+              : {}),
+            ...(typeof r.createdBy === 'string' && r.createdBy.trim()
+              ? { createdBy: r.createdBy.trim() }
+              : {}),
             onlineCount: Number.isFinite(Number(r.onlineCount)) ? Number(r.onlineCount) : 0,
             roadCount: Number.isFinite(Number(r.roadCount)) ? Number(r.roadCount) : 0,
             buildingCount: Number.isFinite(Number(r.buildingCount)) ? Number(r.buildingCount) : 0,
@@ -1064,18 +1074,265 @@ export async function fetchRooms(): Promise<
       }
     }
   } catch {
-    // fallback below
+    // return empty list on failure
   }
-  return [
-    {
-      code: 'DINOYO-RT01',
-      onlineCount: 0,
-      roadCount: 0,
-      buildingCount: 0,
-      center: { ...DINOYO_CENTER_DEFAULT },
-      updatedAt: Date.now(),
-    },
-  ];
+  return [];
+}
+
+export async function createNewRoom(input: {
+  name: string;
+  lat: number;
+  lon: number;
+  createdBy: string;
+}): Promise<
+  | {
+      ok: true;
+      room: {
+        code: string;
+        displayName?: string;
+        createdBy?: string;
+        onlineCount: number;
+        roadCount: number;
+        buildingCount: number;
+        center: { lat: number; lon: number };
+        updatedAt: number;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      room?: {
+        code: string;
+        displayName?: string;
+        createdBy?: string;
+        onlineCount: number;
+        roadCount: number;
+        buildingCount: number;
+        center: { lat: number; lon: number };
+        updatedAt: number;
+      };
+    };
+    if (!res.ok || !json.room) {
+      return { ok: false, error: json.error || 'Gagal membuat lokasi baru.' };
+    }
+    return { ok: true, room: json.room };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function fetchRoomDeleteRequests(): Promise<
+  Array<{
+    id: string;
+    roomCode: string;
+    roomName: string;
+    reason: string;
+    submittedBy: string;
+    status: 'pending' | 'approved' | 'rejected';
+    adminNote?: string;
+    createdAt: number;
+    reviewedAt?: number;
+  }>
+> {
+  try {
+    const res = await fetch('/api/rooms/delete-requests');
+    if (res.ok) {
+      const json = (await res.json()) as { requests?: Array<Record<string, unknown>> };
+      if (Array.isArray(json.requests)) {
+        return json.requests as Array<{
+          id: string;
+          roomCode: string;
+          roomName: string;
+          reason: string;
+          submittedBy: string;
+          status: 'pending' | 'approved' | 'rejected';
+          adminNote?: string;
+          createdAt: number;
+          reviewedAt?: number;
+        }>;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function submitRoomDeleteRequest(input: {
+  roomCode: string;
+  roomName: string;
+  reason: string;
+  submittedBy: string;
+}): Promise<
+  | { ok: true; requests: Awaited<ReturnType<typeof fetchRoomDeleteRequests>> }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/rooms/delete-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      requests?: Awaited<ReturnType<typeof fetchRoomDeleteRequests>>;
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal mengirim pengajuan hapus lokasi.' };
+    }
+    return { ok: true, requests: json.requests ?? [] };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function reviewRoomDeleteRequest(
+  token: string,
+  id: string,
+  action: 'approve' | 'reject',
+  adminNote?: string
+): Promise<
+  | { ok: true; roomCode?: string; requests: Awaited<ReturnType<typeof fetchRoomDeleteRequests>> }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`/api/rooms/delete-requests/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ action, adminNote }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      roomCode?: string;
+      requests?: Awaited<ReturnType<typeof fetchRoomDeleteRequests>>;
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal memproses pengajuan hapus lokasi.' };
+    }
+    return { ok: true, roomCode: json.roomCode, requests: json.requests ?? [] };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function deleteRoomAdmin(
+  token: string,
+  roomCode: string
+): Promise<
+  | { ok: true; requests: Awaited<ReturnType<typeof fetchRoomDeleteRequests>> }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      requests?: Awaited<ReturnType<typeof fetchRoomDeleteRequests>>;
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal menghapus lokasi.' };
+    }
+    return { ok: true, requests: json.requests ?? [] };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export interface ApiMayorAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  priority: 'info' | 'penting' | 'darurat';
+  createdAt: number;
+  createdBy: string;
+}
+
+export async function fetchAnnouncements(): Promise<ApiMayorAnnouncement[]> {
+  try {
+    const res = await fetch('/api/announcements');
+    if (!res.ok) return [];
+    const json = (await res.json()) as { announcements?: ApiMayorAnnouncement[] };
+    return Array.isArray(json.announcements) ? json.announcements : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createAnnouncementAdmin(
+  token: string,
+  input: { title: string; body: string; priority: 'info' | 'penting' | 'darurat' }
+): Promise<
+  | { ok: true; announcement: ApiMayorAnnouncement; announcements: ApiMayorAnnouncement[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/announcements', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      announcement?: ApiMayorAnnouncement;
+      announcements?: ApiMayorAnnouncement[];
+    };
+    if (!res.ok || !json.announcement) {
+      return { ok: false, error: json.error || 'Gagal mengirim pengumuman Pak Wali.' };
+    }
+    return {
+      ok: true,
+      announcement: json.announcement,
+      announcements: Array.isArray(json.announcements) ? json.announcements : [json.announcement],
+    };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function deleteAnnouncementAdmin(
+  token: string,
+  id: string
+): Promise<
+  | { ok: true; announcements: ApiMayorAnnouncement[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`/api/announcements/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      announcements?: ApiMayorAnnouncement[];
+    };
+    if (!res.ok) {
+      return { ok: false, error: json.error || 'Gagal menghapus pengumuman.' };
+    }
+    return { ok: true, announcements: Array.isArray(json.announcements) ? json.announcements : [] };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
 }
 
 export async function updateRoomCenter(

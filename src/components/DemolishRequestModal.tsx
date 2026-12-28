@@ -123,7 +123,7 @@ export function DemolishRequestModal({
           <div className="mt-3 space-y-3 text-xs">
             <p className="leading-relaxed text-white/80">
               Sebelum menghancurkan <span className="font-bold text-white">{displayName}</span>,
-              apakah sudah mendapat ijin dari <span className="font-bold text-[#fcd34d]">Pak RT (Admin)</span>?
+              apakah sudah mendapat ijin dari <span className="font-bold text-[#fcd34d]">Pak Wali (Walikota)</span>?
             </p>
             <div className="space-y-2">
               <button
@@ -136,7 +136,7 @@ export function DemolishRequestModal({
                 }}
                 className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#f2b705] text-xs font-extrabold text-[#12161c] active:scale-[0.98] disabled:opacity-60"
               >
-                Belum, Minta Ijin Pak RT
+                Belum, Minta Ijin Pak Wali
               </button>
               <button
                 type="button"
@@ -167,7 +167,7 @@ export function DemolishRequestModal({
               <div className="rounded-xl border border-[#25a366]/45 bg-[#13291f] p-2.5 text-[11px] leading-snug text-[#bbf7d0]">
                 <p>
                   Untuk memastikan penghancuran sudah disetujui, kirim form ijin ini atau minta{' '}
-                  <span className="font-bold">Pak RT (Admin)</span> masuk dulu.
+                  <span className="font-bold">Pak Wali (Walikota)</span> masuk dulu.
                 </p>
                 <button
                   type="button"
@@ -178,7 +178,7 @@ export function DemolishRequestModal({
                   className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#25a366] px-2.5 py-1 text-[11px] font-bold text-white"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Masuk sebagai Pak RT (Admin)
+                  Masuk sebagai Pak Wali (Walikota)
                 </button>
               </div>
             )}

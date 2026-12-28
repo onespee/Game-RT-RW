@@ -222,11 +222,36 @@ export interface CharacterAppearance {
 
 export interface RoomListItem {
   code: string;
+  displayName?: string;
+  createdBy?: string;
   onlineCount: number;
   roadCount: number;
   buildingCount: number;
   center: { lat: number; lon: number };
   updatedAt: number;
+}
+
+export interface RoomDeleteRequest {
+  id: string;
+  roomCode: string;
+  roomName: string;
+  reason: string;
+  submittedBy: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAt: number;
+  reviewedAt?: number;
+}
+
+export type AnnouncementPriority = 'info' | 'penting' | 'darurat';
+
+export interface MayorAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  priority: AnnouncementPriority;
+  createdAt: number;
+  createdBy: string;
 }
 
 export interface RoleCostume {

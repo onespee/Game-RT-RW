@@ -35,6 +35,9 @@ const CUSTOM_ROADS_FILE = safeDataFile('custom_roads.json');
 const CUSTOM_BUILDINGS_FILE = safeDataFile('custom_buildings.json');
 const ROOMS_DIR = safeDataFile('rooms');
 const UPLOADS_DIR = safeDataFile('uploads');
+const USER_PROFILES_FILE = safeDataFile('user_profiles.json');
+const ROOM_DELETE_REQUESTS_FILE = safeDataFile('room_delete_requests.json');
+const ANNOUNCEMENTS_FILE = safeDataFile('announcements.json');
 const DEFAULT_ROOM_CODE = 'DINOYO-RT01';
 
 const ALLOWED_KINDS = new Set([
@@ -148,12 +151,41 @@ function sanitizeFacilityLevels(raw: unknown): FacilityLevels {
 }
 
 type RoomData = {
+  displayName?: string;
+  createdBy?: string;
   center: { lat: number; lon: number };
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels?: FacilityLevels;
   updatedAt: number;
 };
+
+type StoredRoomDeleteRequest = {
+  id: string;
+  roomCode: string;
+  roomName: string;
+  reason: string;
+  submittedBy: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAt: number;
+  reviewedAt?: number;
+};
+type AnnouncementPriority = 'info' | 'penting' | 'darurat';
+type StoredAnnouncement = {
+  id: string;
+  title: string;
+  body: string;
+  priority: AnnouncementPriority;
+  createdAt: number;
+  createdBy: string;
+};
+function sanitizeAnnouncementPriorityServer(raw: unknown): AnnouncementPriority {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'darurat') return 'darurat';
+  if (v === 'penting') return 'penting';
+  return 'info';
+}
 type StoredAppearance = {
   gender: 'pria' | 'wanita';
   skin: number;
@@ -193,6 +225,37 @@ type ChatMessage = {
 
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const adminSessions = new Map<string, { expiresAt: number }>();
+
+type StoredAuthUser = {
+  id: string;
+  email: string;
+  name: string;
+  picture: string | null;
+};
+type StoredSavedProgress = {
+  playerName: string;
+  role: string;
+  appearance?: StoredAppearance;
+  day: number;
+  guyub: number;
+  ghibah: number;
+  dompet: number;
+  kasRT01: number;
+  totalMissionsDone: number;
+  totalJulidSurvived: number;
+  duesPaidMonth?: number;
+};
+type StoredUserRecord = StoredAuthUser & {
+  progress: StoredSavedProgress | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const userSessions = new Map<string, { userId: string; expiresAt: number }>();
+const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_JWKS_TTL_MS = 6 * 60 * 60 * 1000;
+let cachedGoogleJwks: { fetchedAt: number; keys: Array<JsonWebKey & { kid?: string }> } | null = null;
 
 interface OsmNode {
   type: 'node';
@@ -851,6 +914,8 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
     return {
       code,
       data: {
+        displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
+        createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
         center,
         roads: Array.isArray(parsed.roads) ? parsed.roads : [],
         buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
@@ -859,45 +924,34 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
       },
     };
   }
-
-  // Migrate legacy global custom roads & buildings into default room on first access
-  if (code === DEFAULT_ROOM_CODE) {
-    const migrated: RoomData = {
-      center: { ...DEFAULT_DINOYO_CENTER },
-      roads: readCustomRoads(),
-      buildings: readCustomBuildings(),
-      facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
+  
+    return {
+      code,
+      data: {
+        center: { ...DEFAULT_DINOYO_CENTER },
+        roads: [],
+        buildings: [],
+        facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
+        updatedAt: Date.now(),
+      },
+    };
+  }
+  
+  function writeRoomData(rawCode: unknown, data: RoomData): string {
+    const code = sanitizeRoomCode(rawCode);
+    const filePath = safeRoomFile(code);
+    const sanitized: RoomData = {
+      ...(data.displayName ? { displayName: data.displayName } : {}),
+      ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+      center: data.center,
+      roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
+      buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
+      facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
       updatedAt: Date.now(),
     };
-    writeRoomData(code, migrated);
-    return { code, data: migrated };
+    writeJsonFile(filePath, sanitized);
+    return code;
   }
-
-  return {
-    code,
-    data: {
-      center: { ...DEFAULT_DINOYO_CENTER },
-      roads: [],
-      buildings: [],
-      facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
-      updatedAt: Date.now(),
-    },
-  };
-}
-
-function writeRoomData(rawCode: unknown, data: RoomData): string {
-  const code = sanitizeRoomCode(rawCode);
-  const filePath = safeRoomFile(code);
-  const sanitized: RoomData = {
-    center: data.center,
-    roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
-    buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
-    facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
-    updatedAt: Date.now(),
-  };
-  writeJsonFile(filePath, sanitized);
-  return code;
-}
 
 type LiveRoomState = {
   clients: Map<string, { ws: WebSocket; peer: PeerPlayer }>;
@@ -922,6 +976,17 @@ function broadcastRoom(roomCode: string, payload: unknown, excludeClientId?: str
     if (excludeClientId && cid === excludeClientId) continue;
     if (entry.ws.readyState === WebSocket.OPEN) {
       entry.ws.send(serialized);
+    }
+  }
+}
+
+function broadcastAll(payload: unknown) {
+  const serialized = JSON.stringify(payload);
+  for (const state of liveRooms.values()) {
+    for (const entry of state.clients.values()) {
+      if (entry.ws.readyState === WebSocket.OPEN) {
+        entry.ws.send(serialized);
+      }
     }
   }
 }
@@ -1027,6 +1092,201 @@ function sortProposals(list: StoredProposal[]): StoredProposal[] {
     if (r !== 0) return r;
     return b.createdAt - a.createdAt;
   });
+}
+
+function getGoogleClientId(): string {
+  return String(process.env.GOOGLE_CLIENT_ID ?? '').trim();
+}
+
+function sanitizeGooglePictureUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com')) {
+      return u.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeSavedProgress(raw: unknown): StoredSavedProgress | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const clampInt = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  const roleRaw = sanitizeRole(src.role);
+  const role = roleRaw === 'pak_rt' ? 'bapak' : roleRaw;
+  const appearance = sanitizeAppearance(src.appearance);
+  const playerName = String(src.playerName ?? '').trim().slice(0, 24);
+  const duesPaidMonth =
+    src.duesPaidMonth !== undefined ? clampInt(src.duesPaidMonth, 0, 10000, 0) : undefined;
+
+  return {
+    playerName,
+    role,
+    ...(appearance ? { appearance } : {}),
+    day: clampInt(src.day, 1, 99999, 1),
+    guyub: clampInt(src.guyub, 0, 100, 55),
+    ghibah: clampInt(src.ghibah, 0, 100, 15),
+    dompet: clampInt(src.dompet, 0, 999_999_999, 0),
+    kasRT01: clampInt(src.kasRT01, 0, 999_999_999, 85000),
+    totalMissionsDone: clampInt(src.totalMissionsDone, 0, 999_999, 0),
+    totalJulidSurvived: clampInt(src.totalJulidSurvived, 0, 999_999, 0),
+    ...(duesPaidMonth !== undefined ? { duesPaidMonth } : {}),
+  };
+}
+
+function readUserProfiles(): Record<string, StoredUserRecord> {
+  const data = readJsonFile<Record<string, StoredUserRecord>>(USER_PROFILES_FILE, {});
+  return Array.isArray(data) ? {} : data;
+}
+
+function writeUserProfiles(profiles: Record<string, StoredUserRecord>) {
+  writeJsonFile(USER_PROFILES_FILE, profiles);
+}
+
+function issueUserToken(userId: string): string {
+  const now = Date.now();
+  for (const [k, v] of userSessions.entries()) {
+    if (now > v.expiresAt) userSessions.delete(k);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  userSessions.set(token, { userId, expiresAt: now + USER_SESSION_TTL_MS });
+  return token;
+}
+
+function getAuthenticatedUserProfile(
+  token: string | null
+): { user: StoredAuthUser; progress: StoredSavedProgress | null } | null {
+  if (!token) return null;
+  const session = userSessions.get(token);
+  if (!session) return null;
+  if (Date.now() > session.expiresAt) {
+    userSessions.delete(token);
+    return null;
+  }
+  const profiles = readUserProfiles();
+  const record = profiles[session.userId];
+  if (!record) return null;
+  return {
+    user: {
+      id: record.id,
+      email: record.email,
+      name: record.name,
+      picture: sanitizeGooglePictureUrl(record.picture),
+    },
+    progress: sanitizeSavedProgress(record.progress),
+  };
+}
+
+function decodeBase64UrlNode(input: string): Uint8Array<ArrayBuffer> {
+  const buf = Buffer.from(input, 'base64url');
+  const out = new Uint8Array(new ArrayBuffer(buf.length));
+  out.set(buf);
+  return out;
+}
+
+async function fetchGoogleJwks(forceRefresh = false): Promise<Array<JsonWebKey & { kid?: string }>> {
+  if (
+    !forceRefresh &&
+    cachedGoogleJwks &&
+    Date.now() - cachedGoogleJwks.fetchedAt < GOOGLE_JWKS_TTL_MS
+  ) {
+    return cachedGoogleJwks.keys;
+  }
+  const res = await fetch(GOOGLE_JWKS_URL);
+  if (!res.ok) throw new Error('Gagal mengambil sertifikat publik Google.');
+  const json = (await res.json()) as { keys?: unknown };
+  if (!Array.isArray(json.keys)) throw new Error('Format sertifikat Google tidak valid.');
+  const keys = json.keys.filter(
+    (k): k is JsonWebKey & { kid?: string } =>
+      Boolean(k && typeof k === 'object' && (k as JsonWebKey).kty === 'RSA')
+  );
+  cachedGoogleJwks = { fetchedAt: Date.now(), keys };
+  return keys;
+}
+
+async function verifyGoogleIdToken(
+  idToken: string,
+  expectedClientId: string
+): Promise<{ sub: string; email: string; name: string; picture: string | null } | null> {
+  const token = idToken.trim();
+  if (!token || token.length > 4096 || !expectedClientId) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header: Record<string, unknown>;
+  let payload: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as Record<string, unknown>;
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!header || !payload || header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return null;
+  }
+  let keys: Array<JsonWebKey & { kid?: string }>;
+  try {
+    keys = await fetchGoogleJwks(false);
+  } catch {
+    return null;
+  }
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    try {
+      keys = await fetchGoogleJwks(true);
+    } catch {
+      return null;
+    }
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) return null;
+
+  try {
+    const key = await globalThis.crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const data = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const sig = decodeBase64UrlNode(sigB64);
+    const ok = await globalThis.crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, data);
+    if (!ok) return null;
+  } catch {
+    return null;
+  }
+
+  const iss = String(payload.iss ?? '');
+  if (iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') return null;
+  if (payload.aud !== expectedClientId) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = Number(payload.exp);
+  if (!Number.isFinite(exp) || exp <= nowSec) return null;
+  if (payload.nbf !== undefined) {
+    const nbf = Number(payload.nbf);
+    if (!Number.isFinite(nbf) || nbf > nowSec + 60) return null;
+  }
+  if (payload.email_verified !== true) return null;
+
+  const sub = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  if (!sub || sub.length > 128 || !email || email.length > 180 || !email.includes('@')) return null;
+  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+  const name = (rawName || email.split('@')[0] || 'Warga Dinoyo').slice(0, 24);
+  const picture = sanitizeGooglePictureUrl(payload.picture);
+  return { sub, email, name, picture };
 }
 
 async function startServer() {
@@ -1209,35 +1469,361 @@ async function startServer() {
     }
   });
 
-  // Public: List RT rooms summary (active online + saved room files)
+  function readRoomDeleteRequests(): StoredRoomDeleteRequest[] {
+    const list = readJsonFile<StoredRoomDeleteRequest[]>(ROOM_DELETE_REQUESTS_FILE, []);
+    if (!Array.isArray(list)) return [];
+    const rank = { pending: 0, approved: 1, rejected: 2 };
+    return [...list].sort((a, b) => rank[a.status] - rank[b.status] || b.createdAt - a.createdAt);
+  }
+
+  function writeRoomDeleteRequests(list: StoredRoomDeleteRequest[]) {
+    writeJsonFile(ROOM_DELETE_REQUESTS_FILE, list.slice(0, 100));
+  }
+
+  function sanitizeRoomCodeStrictServer(raw: unknown): string | null {
+    const cleaned = String(raw ?? '')
+      .toUpperCase()
+      .trim()
+      .replace(/[^A-Z0-9_-]/g, '');
+    if (cleaned.length < 3 || cleaned.length > 24) return null;
+    return cleaned;
+  }
+
+  function destroyRoomLocal(roomCode: string) {
+    broadcastRoom(roomCode, { type: 'room:deleted', room: roomCode });
+    const rs = liveRooms.get(roomCode);
+    if (rs) {
+      for (const entry of rs.clients.values()) {
+        try {
+          entry.ws.close(1000, 'room_deleted');
+        } catch {
+          // ignore
+        }
+      }
+      liveRooms.delete(roomCode);
+    }
+    try {
+      const filePath = safeRoomFile(roomCode);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch {
+      // ignore
+    }
+  }
+
+  // Public: List ONLY actually created RT rooms (no forced phantom default)
   app.get('/api/rooms', (_req, res) => {
-    const codes = new Set<string>([DEFAULT_ROOM_CODE]);
-    for (const c of liveRooms.keys()) codes.add(c);
+    const codes = new Set<string>();
     try {
       if (fs.existsSync(ROOMS_DIR)) {
         for (const f of fs.readdirSync(ROOMS_DIR)) {
           if (f.endsWith('.json')) {
-            codes.add(sanitizeRoomCode(f.slice(0, -5)));
+            const clean = sanitizeRoomCodeStrictServer(f.slice(0, -5));
+            if (clean) codes.add(clean);
           }
         }
       }
     } catch {
       // ignore
     }
-    const rooms = Array.from(codes).map((code) => {
-      const { data } = readRoomData(code);
-      const onlineCount = liveRooms.get(code)?.clients.size ?? 0;
-      return {
-        code,
-        onlineCount,
-        roadCount: data.roads.length,
-        buildingCount: data.buildings.length,
-        center: data.center,
-        updatedAt: data.updatedAt,
-      };
-    });
+    const rooms = Array.from(codes)
+      .filter((code) => {
+        try {
+          return fs.existsSync(safeRoomFile(code));
+        } catch {
+          return false;
+        }
+      })
+      .map((code) => {
+        const { data } = readRoomData(code);
+        const onlineCount = liveRooms.get(code)?.clients.size ?? 0;
+        return {
+          code,
+          displayName:
+            data.displayName || (code === DEFAULT_ROOM_CODE ? 'RT 01 / RW 05 Dinoyo' : code),
+          ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+          onlineCount,
+          roadCount: data.roads.length,
+          buildingCount: data.buildings.length,
+          center: data.center,
+          updatedAt: data.updatedAt,
+        };
+      });
     rooms.sort((a, b) => b.onlineCount - a.onlineCount || b.updatedAt - a.updatedAt);
     res.json({ rooms });
+  });
+
+  // Public: Create a brand-new empty location with chosen name & coordinates
+  app.post('/api/rooms', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = String(body.name ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 48);
+    if (name.length < 2) {
+      res.status(400).json({ error: 'Nama lokasi minimal 2 karakter.' });
+      return;
+    }
+    const lat = Number(body.lat);
+    const lon = Number(body.lon);
+    if (
+      !Number.isFinite(lat) ||
+      lat < -85 ||
+      lat > 85 ||
+      !Number.isFinite(lon) ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      res.status(400).json({ error: 'Pilih titik koordinat lokasi di peta terlebih dahulu.' });
+      return;
+    }
+    const createdBy = String(body.createdBy ?? '').trim().slice(0, 32) || 'Warga';
+    const slug = name
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '')
+      .slice(0, 14);
+    const base = slug.length >= 3 ? slug : 'LOKASI';
+    const roomCode = `${base}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`.slice(0, 24);
+    const fresh: RoomData = {
+      displayName: name,
+      createdBy,
+      center: {
+        lat: Math.round(lat * 1000000) / 1000000,
+        lon: Math.round(lon * 1000000) / 1000000,
+      },
+      roads: [],
+      buildings: [],
+      facilityLevels: { ...DEFAULT_FACILITY_LEVELS },
+      updatedAt: Date.now(),
+    };
+    writeRoomData(roomCode, fresh);
+    res.status(201).json({
+      ok: true,
+      room: {
+        code: roomCode,
+        displayName: fresh.displayName,
+        createdBy: fresh.createdBy,
+        onlineCount: 0,
+        roadCount: 0,
+        buildingCount: 0,
+        center: fresh.center,
+        updatedAt: fresh.updatedAt,
+      },
+    });
+  });
+
+  // Public: List room deletion requests
+  app.get('/api/rooms/delete-requests', (_req, res) => {
+    const requests = readRoomDeleteRequests();
+    res.json({
+      requests,
+      pendingCount: requests.filter((r) => r.status === 'pending').length,
+    });
+  });
+
+  // Public: Submit a user request to delete an existing location (for Admin review)
+  app.post('/api/rooms/delete-requests', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const roomCode = sanitizeRoomCodeStrictServer(body.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Kode lokasi tidak valid.' });
+      return;
+    }
+    const filePath = safeRoomFile(roomCode);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Lokasi tersebut tidak ditemukan atau sudah dihapus.' });
+      return;
+    }
+    const reason = String(body.reason ?? '').trim().slice(0, 200);
+    if (reason.length < 3) {
+      res.status(400).json({ error: 'Tuliskan alasan penghapusan lokasi minimal 3 karakter.' });
+      return;
+    }
+    const submittedBy = String(body.submittedBy ?? '').trim().slice(0, 32) || 'Warga';
+    const roomName =
+      String(body.roomName ?? '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 48) ||
+      readRoomData(roomCode).data.displayName ||
+      roomCode;
+
+    const item: StoredRoomDeleteRequest = {
+      id: `rdel_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      roomCode,
+      roomName,
+      reason,
+      submittedBy,
+      status: 'pending',
+      createdAt: Date.now(),
+    };
+    const next = [item, ...readRoomDeleteRequests()];
+    writeRoomDeleteRequests(next);
+    const sorted = readRoomDeleteRequests();
+    res.status(201).json({
+      ok: true,
+      request: item,
+      requests: sorted,
+      pendingCount: sorted.filter((r) => r.status === 'pending').length,
+    });
+  });
+
+  // Admin-only: Approve or reject a location deletion request
+  app.post('/api/rooms/delete-requests/:id/review', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    const action = String(req.body?.action ?? '');
+    const adminNote = String(req.body?.adminNote ?? '').trim().slice(0, 140);
+    if (action !== 'approve' && action !== 'reject') {
+      res.status(400).json({ error: 'Aksi harus "approve" atau "reject".' });
+      return;
+    }
+    const list = readRoomDeleteRequests();
+    const idx = list.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Pengajuan hapus lokasi tidak ditemukan.' });
+      return;
+    }
+    const target = list[idx];
+    if (target.status !== 'pending') {
+      res.status(409).json({ error: 'Pengajuan ini sudah ditinjau sebelumnya.' });
+      return;
+    }
+    const now = Date.now();
+    list[idx] = {
+      ...target,
+      status: action === 'approve' ? 'approved' : 'rejected',
+      adminNote: adminNote || undefined,
+      reviewedAt: now,
+    };
+    if (action === 'approve') {
+      destroyRoomLocal(target.roomCode);
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].roomCode === target.roomCode && list[i].status === 'pending') {
+          list[i] = {
+            ...list[i],
+            status: 'approved',
+            adminNote: list[i].adminNote || 'Lokasi sudah dihapus oleh Admin.',
+            reviewedAt: now,
+          };
+        }
+      }
+    }
+    writeRoomDeleteRequests(list);
+    const sorted = readRoomDeleteRequests();
+    res.json({
+      ok: true,
+      roomCode: target.roomCode,
+      action,
+      requests: sorted,
+      pendingCount: sorted.filter((r) => r.status === 'pending').length,
+    });
+  });
+
+  // Admin-only: Directly delete ANY existing location without waiting for a user request
+  app.delete('/api/rooms/:code', requireAdmin, (req, res) => {
+    const roomCode = sanitizeRoomCodeStrictServer(req.params.code);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Kode lokasi tidak valid.' });
+      return;
+    }
+    const filePath = safeRoomFile(roomCode);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Lokasi tidak ditemukan.' });
+      return;
+    }
+    destroyRoomLocal(roomCode);
+    const now = Date.now();
+    const list = readRoomDeleteRequests().map((r) =>
+      r.roomCode === roomCode && r.status === 'pending'
+        ? {
+            ...r,
+            status: 'approved' as const,
+            adminNote: r.adminNote || 'Dihapus langsung oleh Admin.',
+            reviewedAt: now,
+          }
+        : r
+    );
+    writeRoomDeleteRequests(list);
+    const sorted = readRoomDeleteRequests();
+    res.json({
+      ok: true,
+      deletedRoom: roomCode,
+      requests: sorted,
+      pendingCount: sorted.filter((r) => r.status === 'pending').length,
+    });
+  });
+
+  function readAnnouncements(): StoredAnnouncement[] {
+    try {
+      if (!fs.existsSync(ANNOUNCEMENTS_FILE)) return [];
+      const raw = fs.readFileSync(ANNOUNCEMENTS_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string')
+        .sort((a: StoredAnnouncement, b: StoredAnnouncement) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+        .slice(0, 20);
+    } catch {
+      return [];
+    }
+  }
+
+  function writeAnnouncements(list: StoredAnnouncement[]) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(ANNOUNCEMENTS_FILE, JSON.stringify(list.slice(0, 40), null, 2), 'utf-8');
+  }
+
+  // Public: List announcements from Pak Wali (Walikota)
+  app.get('/api/announcements', (_req, res) => {
+    res.json({ announcements: readAnnouncements() });
+  });
+
+  // Pak Wali (Admin) only: Broadcast a new announcement to all warga
+  app.post('/api/announcements', requireAdmin, (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const title = String(body.title ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const messageBody = String(body.body ?? '').trim().slice(0, 400);
+    const priority = sanitizeAnnouncementPriorityServer(body.priority);
+    if (title.length < 2) {
+      res.status(400).json({ error: 'Judul pengumuman minimal 2 karakter.' });
+      return;
+    }
+    if (messageBody.length < 3) {
+      res.status(400).json({ error: 'Isi pengumuman minimal 3 karakter.' });
+      return;
+    }
+    const announcement: StoredAnnouncement = {
+      id: `ann_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      title,
+      body: messageBody,
+      priority,
+      createdAt: Date.now(),
+      createdBy: 'Pak Wali (Walikota)',
+    };
+    const next = [announcement, ...readAnnouncements()].slice(0, 40);
+    writeAnnouncements(next);
+    broadcastAll({ type: 'announcement:new', announcement });
+    res.status(201).json({
+      ok: true,
+      announcement,
+      announcements: next.slice(0, 20),
+    });
+  });
+
+  // Pak Wali (Admin) only: Delete an announcement
+  app.delete('/api/announcements/:id', requireAdmin, (req, res) => {
+    const rawId = String(req.params.id ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(rawId)) {
+      res.status(400).json({ error: 'ID pengumuman tidak valid.' });
+      return;
+    }
+    const next = readAnnouncements().filter((a) => a.id !== rawId);
+    writeAnnouncements(next);
+    broadcastAll({ type: 'announcement:deleted', id: rawId });
+    res.json({
+      ok: true,
+      deletedId: rawId,
+      announcements: next.slice(0, 20),
+    });
   });
 
   // Public: Update room center coordinate and broadcast to peers in that RT room
@@ -1630,6 +2216,95 @@ async function startServer() {
   app.post('/api/admin/logout', (req, res) => {
     const token = extractBearerToken(req);
     if (token) adminSessions.delete(token);
+    res.json({ ok: true });
+  });
+
+  // Google Sign-In & Cloud Profile endpoints (parity with Cloudflare GlobalStateDO)
+  app.get('/api/auth/config', (_req, res) => {
+    const clientId = getGoogleClientId();
+    res.json({
+      configured: clientId.length > 0,
+      clientId: clientId.length > 0 ? clientId : null,
+    });
+  });
+
+  app.post('/api/auth/google', async (req, res) => {
+    const clientId = getGoogleClientId();
+    if (!clientId) {
+      res.status(503).json({ error: 'Login Google belum diaktifkan. Atur GOOGLE_CLIENT_ID di server.' });
+      return;
+    }
+    const credential = typeof req.body?.credential === 'string' ? req.body.credential : '';
+    const identity = await verifyGoogleIdToken(credential, clientId);
+    if (!identity) {
+      res.status(401).json({ error: 'Token Google tidak valid atau sudah kedaluwarsa.' });
+      return;
+    }
+    const profiles = readUserProfiles();
+    const existing = profiles[identity.sub];
+    const now = Date.now();
+    profiles[identity.sub] = {
+      id: identity.sub,
+      email: identity.email,
+      name: identity.name,
+      picture: identity.picture,
+      progress: existing?.progress ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    writeUserProfiles(profiles);
+    const token = issueUserToken(identity.sub);
+    res.json({
+      ok: true,
+      token,
+      user: {
+        id: identity.sub,
+        email: identity.email,
+        name: identity.name,
+        picture: identity.picture,
+      },
+      progress: sanitizeSavedProgress(profiles[identity.sub].progress),
+    });
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const loaded = getAuthenticatedUserProfile(extractBearerToken(req));
+    if (!loaded) {
+      res.status(401).json({ error: 'Sesi tidak valid. Silakan masuk ulang dengan Google.' });
+      return;
+    }
+    res.json({ ok: true, user: loaded.user, progress: loaded.progress });
+  });
+
+  app.put('/api/auth/profile', (req, res) => {
+    const loaded = getAuthenticatedUserProfile(extractBearerToken(req));
+    if (!loaded) {
+      res.status(401).json({ error: 'Sesi tidak valid. Silakan masuk ulang dengan Google.' });
+      return;
+    }
+    const cleanProgress = sanitizeSavedProgress(req.body?.progress ?? req.body);
+    if (!cleanProgress) {
+      res.status(400).json({ error: 'Data progres tidak valid.' });
+      return;
+    }
+    const profiles = readUserProfiles();
+    const existing = profiles[loaded.user.id];
+    if (!existing) {
+      res.status(404).json({ error: 'Profil tidak ditemukan.' });
+      return;
+    }
+    profiles[loaded.user.id] = {
+      ...existing,
+      progress: cleanProgress,
+      updatedAt: Date.now(),
+    };
+    writeUserProfiles(profiles);
+    res.json({ ok: true, user: loaded.user, progress: cleanProgress });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) userSessions.delete(token);
     res.json({ ok: true });
   });
 
