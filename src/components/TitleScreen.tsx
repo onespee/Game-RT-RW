@@ -343,7 +343,7 @@ export function TitleScreen({
             alt="Suasana Alun-Alun Tugu Kota Malang saat senja"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover object-center"
+            className="animate-tugu-zoom absolute inset-0 h-full w-full object-cover object-center"
           />
         ) : (
           <div
@@ -360,19 +360,16 @@ export function TitleScreen({
 
         {/* Quiet centered title at top */}
         <header className="relative z-10 flex flex-col items-center px-6 pt-safe pt-8 text-center">
-          <h1 className="font-display text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl [text-wrap:balance]">
-            OYI, KER!
-          </h1>
-          <p className="mt-1.5 text-xs font-medium tracking-wide text-[#fde68a] drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] sm:text-sm">
-            Alun-Alun Tugu · Kota Malang
+          <p className="text-xs font-medium tracking-wide text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-sm">
+            Wayahe mbangun kampunge umak dewe
           </p>
+          <h1 className="mt-1 font-sans text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl [text-wrap:balance]">
+            OYI, KER?
+          </h1>
         </header>
 
-        {/* Single primary CTA at bottom so the monument dominates the frame */}
-        <footer className="relative z-10 flex flex-col items-center gap-3 px-6 pb-safe pb-12 text-center">
-          <p className="max-w-sm text-sm font-medium text-white/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-            Wayahe mbangun kampunge umak dewe!
-          </p>
+        {/* Bottom CTA stack: raised Mulai button & small credit below */}
+        <footer className="relative z-10 flex flex-col items-center gap-3.5 px-6 pb-safe pb-20 text-center">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -381,6 +378,9 @@ export function TitleScreen({
             <Play className="h-5 w-5 fill-current" aria-hidden="true" />
             <span>Mulai</span>
           </button>
+          <p className="text-[11px] font-medium tracking-wide text-[#fde68a]/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+            Ratakiri | 2027
+          </p>
         </footer>
       </div>
     );
