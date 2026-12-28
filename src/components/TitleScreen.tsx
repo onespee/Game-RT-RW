@@ -292,18 +292,11 @@ export function TitleScreen({
       {/* Top Title over soft scrim */}
       <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-[#fcd34d]">
-            {selectedRoomObj
-              ? getRoomDisplayName(selectedRoomObj.code, selectedRoomObj.displayName)
-              : 'Belum pilih lokasi · Buat atau pilih kampung'}
-          </p>
-          <h1 className="font-display mt-0.5 text-3xl font-bold leading-tight text-white [text-wrap:balance]">
+          <h1 className="font-display text-3xl font-bold leading-tight text-white [text-wrap:balance]">
             OYI, KER!
           </h1>
-          <p className="mt-1 text-xs text-white/80">
-            {selectedRoomObj
-              ? `${selectedRoomObj.buildingCount} bangunan · ${onlineCount} warga online`
-              : `${rooms.length} lokasi tersedia · Putar kamera lihat karaktermu`}
+          <p className="mt-0.5 text-xs font-medium text-[#fcd34d]">
+            Wayahe mbangun kampunge umak dewe!
           </p>
         </div>
 

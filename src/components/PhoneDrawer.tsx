@@ -28,6 +28,7 @@ interface PhoneDrawerProps {
   missions: ActiveMission[];
   chatMessages: ChatMessage[];
   roomCode: string;
+  roomDisplayName?: string;
   onlineCount: number;
   mpConnected: boolean;
   selfClientId: string;
@@ -63,6 +64,7 @@ export function PhoneDrawer({
   missions,
   chatMessages,
   roomCode,
+  roomDisplayName,
   onlineCount,
   mpConnected,
   selfClientId,
@@ -115,8 +117,8 @@ export function PhoneDrawer({
             <p className="font-display text-base font-bold leading-tight truncate">
               HP Warga · {roleLabel}
             </p>
-            <p className="text-[11px] text-white/60">
-              Ruang {roomCode} · {onlineCount} warga {mpConnected ? 'terhubung' : '(offline)'}
+            <p className="text-[11px] text-white/60 truncate">
+              {roomDisplayName || roomCode} · {onlineCount} warga {mpConnected ? 'terhubung' : '(offline)'}
             </p>
           </div>
           <button
@@ -350,7 +352,7 @@ export function PhoneDrawer({
                     </p>
                   </div>
                   <div>
-                    <p className="text-white/55">Kas RT 01</p>
+                    <p className="text-white/55">Kas RT</p>
                     <p className="mt-0.5 font-mono text-sm font-semibold text-[#fcd34d] tabular-nums">
                       {formatRupiah(kasRT01)}
                     </p>
@@ -391,7 +393,7 @@ export function PhoneDrawer({
                     <div>
                       <p className="font-semibold text-[#7dd3fc]">Upgrade Fasilitas Umum</p>
                       <p className="text-[10px] text-white/60">
-                        Pakai Kas RT 01 · semua warga satu ruang melihat hasilnya
+                        Pakai Kas RT · semua warga satu wilayah melihat hasilnya
                       </p>
                     </div>
                     <span className="font-mono text-[11px] font-bold text-[#fcd34d] tabular-nums">

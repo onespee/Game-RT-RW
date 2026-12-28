@@ -45,7 +45,7 @@ export function DaySummaryModal({
             </p>
           </div>
           <div>
-            <p className="text-white/55">Kas RT 01</p>
+            <p className="text-white/55">Kas RT</p>
             <p className="mt-0.5 font-mono text-sm font-semibold text-[#fcd34d] tabular-nums">
               {formatRupiah(summary.kasRT01)}
             </p>

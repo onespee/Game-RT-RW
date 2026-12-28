@@ -12,6 +12,7 @@ import {
   ZoomOut,
   Eye,
   Building2,
+  MapPin,
   Megaphone,
   ShieldCheck,
   ShieldAlert,
@@ -289,6 +290,15 @@ export default function App() {
   const cloudSyncTimerRef = useRef<number | null>(null);
   const [roomCode, setRoomCode] = useState<string>('');
   const [rooms, setRooms] = useState<RoomListItem[]>([]);
+  const activeRoomDisplayName = useMemo(() => {
+    if (!roomCode) return '';
+    const match = rooms.find((r) => r.code === roomCode);
+    return getRoomDisplayName(roomCode, match?.displayName);
+  }, [roomCode, rooms]);
+  const activeRoomDisplayNameRef = useRef<string>('');
+  useEffect(() => {
+    activeRoomDisplayNameRef.current = activeRoomDisplayName;
+  }, [activeRoomDisplayName]);
   const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
   const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
@@ -1085,9 +1095,9 @@ export default function App() {
 
     const note =
       rtDuesDeducted > 0
-        ? `Akhir Bulan ${currentMonth}: uang saku otomatis dipotong 10% (${formatRupiah(rtDuesDeducted)}) untuk Kas RT 01.`
+        ? `Akhir Bulan ${currentMonth}: uang saku otomatis dipotong 10% (${formatRupiah(rtDuesDeducted)}) untuk Kas RT.`
         : completedCount >= 3
-          ? 'Warga Dinoyo RT 1 / RW 5 salut dengan kontribusimu hari ini!'
+          ? `Warga ${activeRoomDisplayNameRef.current || 'kampung'} salut dengan kontribusimu hari ini!`
           : ghibah >= 55
             ? 'Hati-hati, nama kamu lagi hangat dibahas di Grup WA ibu-ibu.'
             : 'Besok sempatkan kerja bakti, bangun fasilitas, dan ronda bareng Pak Ja’i ya.';
@@ -1219,11 +1229,11 @@ export default function App() {
             setMessages((prev) => [
               {
                 id: `adzan_${key}_${Date.now()}`,
-                sender: 'Masjid Dinoyo',
+                sender: 'Masjid Kampung',
                 senderRole: 'Jadwal Adzan WIB',
                 channel: 'grup_rt',
                 timeText: timeStr,
-                text: `Allahu Akbar... Telah masuk waktu adzan ${matched} (${timeStr} WIB) untuk wilayah Dinoyo, Kota Malang dan sekitarnya.`,
+                text: `Allahu Akbar... Telah masuk waktu adzan ${matched} (${timeStr} WIB) untuk wilayah ${activeRoomDisplayNameRef.current || 'sekitarmu'}.`,
                 unread: true,
               },
               ...prev,
@@ -1330,7 +1340,7 @@ export default function App() {
         setMessages((msgs) => [
           {
             id: `dmg_${picked.id}_${Date.now()}`,
-            sender: 'Pak RT 01',
+            sender: 'Pak RT',
             senderRole: 'Laporan Warga',
             channel: 'grup_rt',
             timeText: timeStr,
@@ -1446,7 +1456,7 @@ export default function App() {
     } else if (!prevF.hasGapura && worldFacilities.hasGapura) {
       unlockNotice(
         'Gapura merah-putih terpasang!',
-        'Pintu masuk kampung Dinoyo RT 1 / RW 5 makin gagah!',
+        `Pintu masuk kampung ${activeRoomDisplayNameRef.current || 'kita'} makin gagah!`,
         { guyub: 14, kasRT01: 20000 }
       );
     } else if (!prevF.hasBalaiRt && worldFacilities.hasBalaiRt) {
@@ -1483,12 +1493,12 @@ export default function App() {
         setMessages((prev) => [
           {
             id: `threat_${Date.now()}_${Math.random()}`,
-            sender: 'Pak RT 01',
+            sender: 'Pak RT',
             senderRole: 'Keamanan Warga',
             channel: 'grup_rt',
             timeText: timeStr,
             text: isMaling
-              ? 'Darurat! Ada maling berkeliaran di RT 1/RW 5. Segera kejar pakai Pukul atau Sleeding agar uang, Kas RT, & barang warga tidak digasak!'
+              ? `Darurat! Ada maling berkeliaran di ${activeRoomDisplayNameRef.current || 'kampung'}. Segera kejar pakai Pukul atau Sleeding agar uang, Kas RT, & barang warga tidak digasak!`
               : 'Info ronda! Ada preman berulah di kampung. Cepat amankan pakai Pukul atau Sleeding supaya warga tenang & Warung Mba Sri tetap buka!',
             unread: true,
           },
@@ -1605,7 +1615,7 @@ export default function App() {
           {
             id: `threat_esc_${Date.now()}_${Math.random()}`,
             sender: isMaling ? 'Pak Jai' : 'Bu Nora',
-            senderRole: isMaling ? 'Ketua Ronda' : 'Warga RT 01',
+            senderRole: isMaling ? 'Ketua Ronda' : 'Warga',
             channel: 'grup_rt',
             timeText: timeStr,
             text: isMaling
@@ -1618,7 +1628,7 @@ export default function App() {
         if (becameRawan) {
           newMsgs.unshift({
             id: `rawan_${Date.now()}_${Math.random()}`,
-            sender: 'Pak RT 01',
+            sender: 'Pak RT',
             senderRole: 'Teguran Resmi',
             channel: 'grup_rt',
             timeText: timeStr,
@@ -1679,7 +1689,7 @@ export default function App() {
     const guidance = getPakRtGuidanceWa(worldFacilities, formatClock(minutes));
     if (guidance && minutes >= 7 * 60 + 25 && !sentWaKeysRef.current.has(guidance.key)) {
       sentWaKeysRef.current.add(guidance.key);
-      pushWaMessage(guidance.message, 'WA · Pak RT 01');
+      pushWaMessage(guidance.message, 'WA · Pak RT');
     }
 
     // 2. Role errand WA — ONLY fires once the required facility actually exists!
@@ -1700,18 +1710,18 @@ export default function App() {
       }
     }
 
-    // 3. Afternoon Grup WA RT 01 gossip reaction (adapts to world & ghibah level)
+    // 3. Afternoon Grup WA RT gossip reaction (adapts to world & ghibah level)
     if (minutes >= 15 * 60 + 10 && !flags.afternoonGossipSent) {
       setFlags((f) => ({ ...f, afternoonGossipSent: true }));
       const msg = createAfternoonGossipWa(role, flags.gotDone, formatClock(minutes), worldFacilities, ghibah);
-      pushWaMessage(msg, 'Grup WA RT 01');
+      pushWaMessage(msg, 'Grup WA RT');
     }
 
     // 4. Night ronda announcement (adapts to whether Poskamling exists)
     if (minutes >= 18 * 60 + 10 && !flags.nightWaSent) {
       setFlags((f) => ({ ...f, nightWaSent: true }));
       const msg = createNightRondaWa(formatClock(minutes), worldFacilities);
-      pushWaMessage(msg, 'Grup WA RT 01');
+      pushWaMessage(msg, 'Grup WA RT');
     }
   }, [
     screen,
@@ -2663,7 +2673,7 @@ export default function App() {
           title: isDemolish ? 'Bangunan dihancurkan' : 'Usulan disetujui',
           body: isDemolish
             ? `${res.proposal.currentLabel || 'Bangunan'} telah dihancurkan atas izin Pak RT.`
-            : `${res.proposal.proposedLabel || 'Bangunan'} kini aktif di peta Dinoyo!`,
+            : `${res.proposal.proposedLabel || 'Bangunan'} kini aktif di peta kampung!`,
           tone: 'good',
         });
       } else {
@@ -2806,10 +2816,10 @@ export default function App() {
     setMessages((prev) => [
       {
         id: `grp_dues_${Date.now()}`,
-        sender: 'Bendahara RT 01',
-        senderRole: 'Grup WA RT 01',
+        sender: 'Bendahara RT',
+        senderRole: 'Grup WA RT',
         channel: 'grup_rt',
-        text: `Terima kasih ${playerName.trim() || ROLES_BY_ID[role].label}! Iuran 10% Bulan ${currentMonth} (${formatRupiah(dues)}) sudah masuk Kas RT 01.`,
+        text: `Terima kasih ${playerName.trim() || ROLES_BY_ID[role].label}! Iuran 10% Bulan ${currentMonth} (${formatRupiah(dues)}) sudah masuk Kas RT.`,
         timeText: formatClock(minutes),
         unread: false,
       },
@@ -2817,7 +2827,7 @@ export default function App() {
     ]);
     showToast({
       title: `Iuran RT 10% terbayar`,
-      body: `${formatRupiah(dues)} masuk ke Kas RT 01 · Guyub +5`,
+      body: `${formatRupiah(dues)} masuk ke Kas RT · Guyub +5`,
       tone: 'good',
     });
   }, [day, duesPaidMonth, dompet, playerName, role, minutes, showToast]);
@@ -2833,10 +2843,10 @@ export default function App() {
       setMessages((prev) => [
         {
           id: `grp_urun_${Date.now()}`,
-          sender: 'Bendahara RT 01',
-          senderRole: 'Grup WA RT 01',
+          sender: 'Bendahara RT',
+          senderRole: 'Grup WA RT',
           channel: 'grup_rt',
-          text: `${playerName.trim() || ROLES_BY_ID[role].label} urunan ${formatRupiah(amount)} untuk Kas RT 01. Matur nuwun!`,
+          text: `${playerName.trim() || ROLES_BY_ID[role].label} urunan ${formatRupiah(amount)} untuk Kas RT. Matur nuwun!`,
           timeText: formatClock(minutes),
           unread: false,
         },
@@ -2844,7 +2854,7 @@ export default function App() {
       ]);
       showToast({
         title: `Urunan ${formatRupiah(amount)} masuk!`,
-        body: `Kas RT 01 bertambah · Guyub +${guyubGain}`,
+        body: `Kas RT bertambah · Guyub +${guyubGain}`,
         tone: 'good',
       });
     },
@@ -2860,7 +2870,7 @@ export default function App() {
       const cost = info.costs[curLv - 1];
       if (kasRT01 < cost) {
         showToast({
-          title: 'Kas RT 01 belum cukup',
+          title: 'Kas RT belum cukup',
           body: `Butuh ${formatRupiah(cost)}. Ajak warga urunan atau setor iuran 10%.`,
           tone: 'warn',
         });
@@ -2881,10 +2891,10 @@ export default function App() {
       setMessages((prev) => [
         {
           id: `grp_upg_${Date.now()}`,
-          sender: 'Pak RT 01',
-          senderRole: 'Grup WA RT 01',
+          sender: 'Pak RT',
+          senderRole: 'Grup WA RT',
           channel: 'grup_rt',
-          text: `Alhamdulillah! ${info.label} resmi naik ke Lv ${nextLv}: ${info.tierNames[nextLv - 1]}! Terima kasih iuran warga Dinoyo RT 1.`,
+          text: `Alhamdulillah! ${info.label} resmi naik ke Lv ${nextLv}: ${info.tierNames[nextLv - 1]}! Terima kasih iuran warga ${activeRoomDisplayNameRef.current || 'kampung'}.`,
           timeText: formatClock(minutes),
           unread: false,
         },
@@ -3045,7 +3055,7 @@ export default function App() {
         setMiniGame({
           kind: 'jemuran',
           title: 'Angkat Jemuran Teras',
-          subtitle: 'Cepat bereskan sebelum gerimis turun di Dinoyo!',
+          subtitle: 'Cepat bereskan sebelum gerimis turun!',
           actionLabel: 'Angkat Baju',
           progress: 0,
           goal: 3,
@@ -3096,7 +3106,7 @@ export default function App() {
       setMiniGame({
         kind: 'kentongan',
         title: 'Bunyikan Kentongan Ronda',
-        subtitle: 'Tabuh 4x untuk tanda aman Dinoyo RT 1 / RW 5!',
+        subtitle: `Tabuh 4x untuk tanda aman ${activeRoomDisplayNameRef.current || 'kampung'}!`,
         actionLabel: 'Tok! Pukul Kentongan',
         progress: 0,
         goal: 4,
@@ -3183,7 +3193,7 @@ export default function App() {
       setMessages((msgs) => [
         {
           id: `rep_${fid}_${Date.now()}`,
-          sender: 'Pak RT 01',
+          sender: 'Pak RT',
           senderRole: 'Grup Warga',
           channel: 'grup_rt',
           timeText: formatClock(getDinoyoNow().minutes),
@@ -3256,7 +3266,7 @@ export default function App() {
         setMapInitialTarget(choice.openBuildTarget);
         setFullMapOpen(true);
         showToast({
-          title: 'Tugas dari Pak RT 01',
+          title: 'Tugas dari Pak RT',
           body: 'Ketuk posisi yang sesuai di peta untuk mulai membangun.',
           tone: 'good',
         });
@@ -3522,11 +3532,13 @@ export default function App() {
       {/* Desktop Left Info Rail (hidden on mobile portrait) */}
       <aside className="hidden lg:flex w-64 flex-col gap-5 text-[#f4f6f8]">
         <div>
-          <p className="text-xs font-medium text-[#fcd34d]">Dinoyo RT 1 / RW 5</p>
-          <h1 className="font-display mt-1 text-3xl font-bold leading-tight">OYI, KER!</h1>
+          <h1 className="font-display text-3xl font-bold leading-tight">OYI, KER!</h1>
+          <p className="mt-1 text-xs font-medium text-[#fcd34d]">
+            Wayahe mbangun kampunge umak dewe!
+          </p>
           <p className="mt-2 text-xs leading-relaxed text-white/65">
-            Mulai dari lahan kosong di RT 1 / RW 5 Dinoyo. Gambar gang & bangun rumah sendiri sesuai
-            peta asli Google Maps.
+            Pilih wilayah yang sudah ada atau mulai dari lahan kosong. Gambar gang & bangun kampung
+            sendiri sesuai peta asli.
           </p>
         </div>
 
@@ -3537,12 +3549,14 @@ export default function App() {
               {playerName.trim() || roleProfile.label}
             </span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Kampung RT</span>
-            <span className="font-mono font-semibold text-[#7dd3fc]">
-              {getRoomDisplayName(roomCode, rooms.find((r) => r.code === roomCode)?.displayName)} · {peers.length + 1} online
-            </span>
-          </div>
+          {screen === 'playing' && activeRoomDisplayName && (
+            <div className="flex justify-between gap-2">
+              <span className="text-white/55 shrink-0">Wilayah Aktif</span>
+              <span className="font-mono font-semibold text-[#7dd3fc] text-right truncate">
+                {activeRoomDisplayName} · {peers.length + 1} online
+              </span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-white/55">Peran Aktif</span>
             <span className="font-semibold text-white">{roleProfile.label}</span>
@@ -3566,7 +3580,7 @@ export default function App() {
             <span className="font-mono tabular-nums">{formatRupiah(dompet)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-white/55">Kas RT 01</span>
+            <span className="text-white/55">Kas RT</span>
             <span className="font-mono text-[#fcd34d] tabular-nums">{formatRupiah(kasRT01)}</span>
           </div>
         </div>
@@ -3681,6 +3695,12 @@ export default function App() {
               />
 
               <div className="flex flex-1 flex-col items-end gap-1 min-w-0">
+                {activeRoomDisplayName && (
+                  <div className="flex max-w-full items-center gap-1 rounded-xl border border-[#f2b705]/30 bg-[#151b23]/86 px-2 py-0.5 text-[10px] font-semibold text-[#fcd34d]">
+                    <MapPin className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">{activeRoomDisplayName}</span>
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2.5 py-1.5 text-[11px]">
                   <span className="font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
                     {formatClock(minutes)} WIB
@@ -3762,7 +3782,7 @@ export default function App() {
               </div>
             </header>
 
-            {/* Live Adzan Banner (Dinoyo, Kota Malang) */}
+            {/* Live Adzan Banner */}
             {adzanBanner && (
               <div className="pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
                 <div>
@@ -3770,7 +3790,7 @@ export default function App() {
                     Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
                   </p>
                   <p className="text-[10px] text-emerald-100/80">
-                    Wilayah Dinoyo, Kota Malang & sekitarnya ·{' '}
+                    Wilayah {activeRoomDisplayName || 'sekitarmu'} ·{' '}
                     {PRAYER_ORDER.map((p) => `${p[0]} ${prayerSchedule[p]}`).join(' · ')}
                   </p>
                 </div>
@@ -4240,7 +4260,11 @@ export default function App() {
                 beaconTarget={beaconTarget}
                 gotCleaned={gotCleaned}
                 rondaVisited={rondaVisited}
-                objectiveText={beaconTarget?.label ?? activeMission?.title ?? 'Bangun RT 1 / RW 5'}
+                objectiveText={
+                  beaconTarget?.label ??
+                  activeMission?.title ??
+                  (activeRoomDisplayName ? `Bangun ${activeRoomDisplayName}` : 'Bangun Kampung')
+                }
                 distanceMeters={distanceMeters}
                 initialBuildTarget={mapInitialTarget}
                 initialEditBuildingId={mapInitialEditId}
@@ -4427,6 +4451,7 @@ export default function App() {
                 missions={missions}
                 chatMessages={chatMessages}
                 roomCode={roomCode}
+                roomDisplayName={activeRoomDisplayName}
                 onlineCount={peers.length + 1}
                 mpConnected={mpConnected}
                 selfClientId={clientIdRef.current}

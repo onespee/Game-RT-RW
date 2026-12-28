@@ -274,8 +274,8 @@ export function RadarMiniMap({
         onOpenFullMap();
       }}
       className="pointer-events-auto relative h-[80px] w-[80px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
-      aria-label="Buka Peta Lengkap Dinoyo"
-      title="Ketuk untuk buka Peta Dinoyo"
+      aria-label="Buka Peta Lengkap"
+      title="Ketuk untuk buka Peta Lengkap"
     >
       <canvas ref={canvasRef} className="pointer-events-none block h-[80px] w-[80px] rounded-full" />
       <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#161b22] px-1.5 text-[9px] font-semibold tracking-wide text-[#fcd34d]">

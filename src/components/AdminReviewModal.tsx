@@ -697,7 +697,7 @@ export function AdminReviewModal({
               <div className="rounded-2xl border border-white/10 bg-[#1c2430] px-4 py-8 text-center">
                 <p className="text-sm font-semibold text-white/85">Belum ada usulan</p>
                 <p className="mt-1 text-xs text-white/55">
-                  Warga dapat mengetuk bangunan di Peta Dinoyo atau mode Usul di layar 3D untuk
+                  Warga dapat mengetuk bangunan di Peta Kampung atau mode Usul di layar 3D untuk
                   mengirim usulan perubahan.
                 </p>
               </div>
@@ -854,7 +854,7 @@ export function AdminReviewModal({
 
                 <div className="rounded-2xl border border-white/12 bg-[#1d2632] p-3 space-y-2">
                   <p className="text-[11px] font-semibold text-[#fcd34d]">
-                    Segarkan Koordinat Asli OSM Dinoyo
+                    Segarkan Koordinat Asli OSM Wilayah Ini
                   </p>
                   <div className="flex gap-1.5">
                     <input
