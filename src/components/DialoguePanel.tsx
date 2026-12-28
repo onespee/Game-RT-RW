@@ -30,6 +30,8 @@ function toneClass(tone: DialogueChoice['tone']): string {
       return 'text-[#6ee7b7]';
     case 'Satir':
       return 'text-[#fca5a5]';
+    case 'Canda':
+      return 'text-[#f472b6]';
     case 'Jajan':
       return 'text-[#fcd34d]';
     case 'Tanya':
@@ -50,9 +52,11 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
     }
   }, [session.history.length, session.finished]);
 
+  const playerTurns = session.history.filter((t) => t.speaker === 'player').length;
+
   return (
     <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 p-3 pb-safe">
-      <div className="mx-auto flex max-h-[68vh] w-full max-w-[400px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/96 p-3.5 text-[#f4f6f8] shadow-2xl">
+      <div className="mx-auto flex max-h-[76vh] w-full max-w-[400px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/97 p-3.5 text-[#f4f6f8] shadow-2xl">
         {/* Header */}
         <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/10 pb-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -62,11 +66,18 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
               aria-hidden="true"
             />
             <div className="min-w-0">
-              <h3 className="font-display text-base font-bold leading-tight truncate">
-                {session.npcName}
-              </h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-display text-base font-bold leading-tight truncate">
+                  {session.npcName}
+                </h3>
+                {playerTurns > 0 && (
+                  <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-[#fcd34d]">
+                    {playerTurns}x balas
+                  </span>
+                )}
+              </div>
               <p className="truncate text-[10px] text-white/55">
-                {session.npcRole}
+                {session.topicTitle ? `${session.topicTitle}` : session.npcRole}
                 {session.julidTierLabel && (
                   <span
                     className={`ml-1.5 font-semibold ${
@@ -97,7 +108,7 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
         {/* Multi-turn conversation bubbles */}
         <div
           ref={scrollRef}
-          className="thin-scroll flex-1 min-h-[72px] max-h-[190px] overflow-y-auto space-y-2 pr-1"
+          className="thin-scroll flex-1 min-h-[100px] max-h-[250px] overflow-y-auto space-y-2 pr-1"
         >
           {session.history.map((turn, idx) =>
             turn.speaker === 'npc' ? (
@@ -105,6 +116,12 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
                 key={`t_${idx}`}
                 className="mr-5 rounded-2xl rounded-tl-sm border border-white/10 bg-[#1f2937] px-3 py-2 text-[13px] leading-relaxed text-[#f4f6f8]"
               >
+                <span
+                  className="mb-0.5 block text-[9px] font-bold uppercase tracking-wider opacity-75"
+                  style={{ color: session.accentColor }}
+                >
+                  {session.npcName}
+                </span>
                 {turn.text}
               </div>
             ) : (
@@ -112,6 +129,9 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
                 key={`t_${idx}`}
                 className="ml-8 rounded-2xl rounded-tr-sm bg-[#256348] px-3 py-1.5 text-[12px] leading-snug text-white"
               >
+                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wider text-[#bbf7d0]/80">
+                  Kamu
+                </span>
                 {turn.text}
               </div>
             )

@@ -336,7 +336,7 @@ export interface PhoneMessage {
   missionId?: string;
 }
 
-export type DialogueTone = 'Sopan' | 'Satir' | 'Tanya' | 'Jajan' | 'Pamit';
+export type DialogueTone = 'Sopan' | 'Satir' | 'Canda' | 'Tanya' | 'Jajan' | 'Pamit';
 
 export interface DialogueChoice {
   id: string;
@@ -379,6 +379,7 @@ export interface DialogueSession {
   totalDelta: MetricDelta;
   julidTier?: JulidTier;
   julidTierLabel?: string;
+  topicTitle?: string;
 }
 
 export interface PeerPlayer {
