@@ -76,10 +76,12 @@ const ALLOWED_ROLES = new Set([
   'mahasiswa',
 ]);
 
-type StoredOverride = { buildingId: string; label: string; kind: string };
+type StoredOverride = { buildingId: string; label: string; kind: string; demolished?: boolean };
 type StoredProposal = {
   id: string;
   buildingId: string;
+  actionType?: 'modify' | 'demolish';
+  roomCode?: string;
   currentLabel?: string;
   currentKind?: string;
   proposedLabel: string;
@@ -1417,13 +1419,18 @@ async function startServer() {
     });
   });
 
-  // Public: ANY citizen can submit a building change proposal for Admin approval
+  // Public: ANY citizen can submit a building change or demolish proposal for Admin approval
   app.post('/api/osm/proposals', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const buildingId = String(body.buildingId ?? '').trim().slice(0, 64);
+    const actionType = body.actionType === 'demolish' ? 'demolish' : 'modify';
+    const roomCode = sanitizeRoomCode(body.roomCode ?? body.room);
+    const currentKindRaw = String(body.currentKind ?? '').trim();
+    const currentKind = ALLOWED_KINDS.has(currentKindRaw) ? currentKindRaw : 'house';
     const proposedLabel = String(body.proposedLabel ?? '').trim().slice(0, 48);
-    const proposedKind = String(body.proposedKind ?? '').trim();
-    const reason = String(body.reason ?? '').trim().slice(0, 160);
+    const proposedKindRaw = String(body.proposedKind ?? (actionType === 'demolish' ? currentKind : '')).trim();
+    const proposedKind = ALLOWED_KINDS.has(proposedKindRaw) ? proposedKindRaw : '';
+    const reason = String(body.reason ?? '').trim().slice(0, 200);
     const submittedBy = String(body.submittedBy ?? '').trim().slice(0, 40) || 'Warga Dinoyo';
 
     if (!buildingId || !/^[a-zA-Z0-9_-]+$/.test(buildingId)) {
@@ -1434,7 +1441,12 @@ async function startServer() {
       res.status(400).json({ error: 'Jenis bangunan tidak valid.' });
       return;
     }
-    if (!proposedLabel && proposedKind === 'house') {
+    if (actionType === 'demolish') {
+      if (reason.length < 3) {
+        res.status(400).json({ error: 'Tulis alasan penghancuran bangunan minimal 3 karakter.' });
+        return;
+      }
+    } else if (!proposedLabel && proposedKind === 'house') {
       res.status(400).json({ error: 'Isi nama/label baru atau pilih jenis bangunan khusus.' });
       return;
     }
@@ -1443,12 +1455,19 @@ async function startServer() {
     const existingOv = overrides[buildingId];
     const proposals = readProposals();
 
+    const currentLabel =
+      existingOv?.label ??
+      (typeof body.currentLabel === 'string' ? body.currentLabel.trim().slice(0, 48) : undefined);
+
     const newProposal: StoredProposal = {
       id: `prop_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       buildingId,
-      currentLabel: existingOv?.label ?? (typeof body.currentLabel === 'string' ? body.currentLabel.slice(0, 48) : undefined),
-      currentKind: existingOv?.kind ?? 'house',
-      proposedLabel,
+      actionType,
+      ...(actionType === 'demolish' ? { roomCode } : {}),
+      currentLabel: currentLabel || undefined,
+      currentKind: existingOv?.kind ?? currentKind,
+      proposedLabel:
+        actionType === 'demolish' ? proposedLabel || currentLabel || 'Bangunan' : proposedLabel,
       proposedKind,
       reason: reason || undefined,
       submittedBy,
@@ -1561,12 +1580,38 @@ async function startServer() {
 
     const overrides = readOverrides();
     if (action === 'approve') {
-      overrides[target.buildingId] = {
-        buildingId: target.buildingId,
-        label: target.proposedLabel,
-        kind: target.proposedKind,
-      };
-      writeOverrides(overrides);
+      if (target.actionType === 'demolish') {
+        if (target.buildingId.startsWith('cb_')) {
+          const roomCode = sanitizeRoomCode(target.roomCode);
+          const roomState = readRoomData(roomCode);
+          const nextBuildings = roomState.data.buildings.filter((b) => b.id !== target.buildingId);
+          writeRoomData(roomCode, {
+            ...roomState.data,
+            buildings: nextBuildings,
+            updatedAt: Date.now(),
+          });
+          broadcastRoom(roomCode, {
+            type: 'building:deleted',
+            room: roomCode,
+            id: target.buildingId,
+          });
+        } else {
+          overrides[target.buildingId] = {
+            buildingId: target.buildingId,
+            label: target.currentLabel ?? target.proposedLabel ?? '',
+            kind: target.currentKind ?? target.proposedKind ?? 'house',
+            demolished: true,
+          };
+          writeOverrides(overrides);
+        }
+      } else {
+        overrides[target.buildingId] = {
+          buildingId: target.buildingId,
+          label: target.proposedLabel,
+          kind: target.proposedKind,
+        };
+        writeOverrides(overrides);
+      }
     }
 
     const sorted = sortProposals(proposals);

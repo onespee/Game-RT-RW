@@ -285,6 +285,52 @@ export default {
     }
 
     // 5. Global endpoints -> GlobalStateDO
+    const reviewApiMatch = /^\/api\/osm\/proposals\/([a-zA-Z0-9_-]{1,64})\/review$/.exec(pathname);
+    if (reviewApiMatch && request.method === 'POST') {
+      const res = await forwardToGlobal(env, pathname.slice('/api'.length), request);
+      if (res.ok) {
+        try {
+          const data = (await res.clone().json()) as {
+            ok?: boolean;
+            proposal?: {
+              actionType?: string;
+              status?: string;
+              buildingId?: string;
+              roomCode?: string;
+            };
+          };
+          const prop = data.proposal;
+          if (
+            data.ok &&
+            prop &&
+            prop.actionType === 'demolish' &&
+            prop.status === 'approved' &&
+            typeof prop.buildingId === 'string' &&
+            prop.buildingId.startsWith('cb_') &&
+            /^[a-zA-Z0-9_-]{1,64}$/.test(prop.buildingId)
+          ) {
+            const roomCode = sanitizeRoomCode(prop.roomCode);
+            ctx.waitUntil(
+              getRoomStub(env, roomCode)
+                .fetch(
+                  `https://room/buildings/${prop.buildingId}?room=${encodeURIComponent(roomCode)}`,
+                  {
+                    method: 'DELETE',
+                    headers: { 'X-Room-Code': roomCode },
+                  }
+                )
+                .catch(() => {
+                  // non-fatal if already deleted
+                })
+            );
+          }
+        } catch {
+          // ignore JSON parse issues
+        }
+      }
+      return res;
+    }
+
     if (
       pathname === '/api/osm/overrides' ||
       pathname.startsWith('/api/osm/overrides/') ||

@@ -267,16 +267,18 @@ export function RadarMiniMap({
   return (
     <button
       type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         onOpenFullMap();
       }}
-      className="pointer-events-auto relative h-[80px] w-[80px] shrink-0 rounded-full active:scale-95 transition-transform"
+      className="pointer-events-auto relative h-[80px] w-[80px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
       aria-label="Buka Peta Lengkap Dinoyo"
       title="Ketuk untuk buka Peta Dinoyo"
     >
-      <canvas ref={canvasRef} className="block h-[80px] w-[80px] rounded-full" />
-      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#161b22] px-1.5 text-[9px] font-semibold tracking-wide text-[#fcd34d]">
+      <canvas ref={canvasRef} className="pointer-events-none block h-[80px] w-[80px] rounded-full" />
+      <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#161b22] px-1.5 text-[9px] font-semibold tracking-wide text-[#fcd34d]">
         Peta Asli
       </span>
     </button>

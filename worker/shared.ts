@@ -87,11 +87,18 @@ export const ALLOWED_ROLES = new Set([
   'mahasiswa',
 ]);
 
-export type StoredOverride = { buildingId: string; label: string; kind: string };
+export type StoredOverride = {
+  buildingId: string;
+  label: string;
+  kind: string;
+  demolished?: boolean;
+};
 
 export type StoredProposal = {
   id: string;
   buildingId: string;
+  actionType?: 'modify' | 'demolish';
+  roomCode?: string;
   currentLabel?: string;
   currentKind?: string;
   proposedLabel: string;

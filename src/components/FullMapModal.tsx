@@ -15,10 +15,12 @@ import {
   RotateCcw,
   RotateCw,
   Route,
+  ShieldCheck,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
+import { DemolishRequestModal } from './DemolishRequestModal';
 import {
   BuildingKind,
   BuildingOverride,
@@ -76,6 +78,17 @@ interface FullMapModalProps {
   distanceMeters: number | null;
   initialBuildTarget?: BuildStartChoice | null;
   initialEditBuildingId?: string | null;
+  isAdmin?: boolean;
+  defaultSubmittedBy?: string;
+  pendingCount?: number;
+  onRequestDemolish?: (input: {
+    buildingId: string;
+    currentLabel?: string;
+    currentKind: BuildingKind;
+    reason: string;
+    submittedBy: string;
+  }) => Promise<string | null>;
+  onOpenAdminLogin?: () => void;
   onClose: () => void;
 }
 
@@ -341,6 +354,11 @@ export function FullMapModal({
   distanceMeters,
   initialBuildTarget,
   initialEditBuildingId,
+  isAdmin = false,
+  defaultSubmittedBy = 'Warga Dinoyo',
+  pendingCount = 0,
+  onRequestDemolish,
+  onOpenAdminLogin,
   onClose,
 }: FullMapModalProps) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
@@ -404,6 +422,7 @@ export function FullMapModal({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showDemolishModal, setShowDemolishModal] = useState(false);
 
   const modeRef = useRef<BuilderMode>(mode);
   modeRef.current = mode;
@@ -1035,14 +1054,37 @@ export function FullMapModal({
               {map.center.lon.toFixed(5)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white"
-            aria-label="Tutup Peta"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenAdminLogin && (
+              <button
+                type="button"
+                onClick={onOpenAdminLogin}
+                className={`relative flex h-9 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold ${
+                  isAdmin
+                    ? 'border-[#25a366]/60 bg-[#13291f] text-[#86efac]'
+                    : 'border-[#f2b705]/45 bg-white/5 text-[#fcd34d]'
+                }`}
+                aria-label="Masuk Admin / Pak RT"
+                title="Panel Admin / Pak RT"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>{isAdmin ? 'Admin' : 'Pak RT'}</span>
+                {pendingCount > 0 && (
+                  <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white"
+              aria-label="Tutup Peta"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Interactive OpenStreetMap / Satellite (Leaflet) */}
@@ -1518,11 +1560,12 @@ export function FullMapModal({
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={handleDeleteEditingBuilding}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#f87171]/40 bg-[#f87171]/15 text-[#fca5a5]"
-                        aria-label="Hapus bangunan"
+                        onClick={() => setShowDemolishModal(true)}
+                        className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-[#f87171]/50 bg-[#f87171]/15 px-2.5 text-[11px] font-bold text-[#fca5a5]"
+                        aria-label="Hancurkan bangunan"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Hancurkan
                       </button>
                     )}
                     <button
@@ -1628,6 +1671,31 @@ export function FullMapModal({
           )}
         </div>
       </div>
+
+      {showDemolishModal && draftBuilding?.editingId && onRequestDemolish && (
+        <DemolishRequestModal
+          buildingId={draftBuilding.editingId}
+          buildingLabel={
+            draftBuilding.label ||
+            KIND_OPTIONS.find((k) => k.id === draftBuilding.kind)?.label ||
+            'Bangunan'
+          }
+          buildingKind={draftBuilding.kind}
+          defaultSubmittedBy={defaultSubmittedBy}
+          isAdmin={isAdmin}
+          onSubmitRequest={async (input) => {
+            const err = await onRequestDemolish(input);
+            if (!err) {
+              clearDrafts();
+              setMode('none');
+            }
+            return err;
+          }}
+          onDirectDemolish={handleDeleteEditingBuilding}
+          onOpenAdminLogin={() => onOpenAdminLogin?.()}
+          onClose={() => setShowDemolishModal(false)}
+        />
+      )}
     </div>
   );
 }

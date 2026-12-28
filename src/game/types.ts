@@ -81,6 +81,7 @@ export interface BuildingOverride {
   label: string;
   kind: BuildingKind;
   imageUrl?: string;
+  demolished?: boolean;
 }
 
 export type ProposalStatus = 'pending' | 'approved' | 'rejected';
@@ -88,6 +89,8 @@ export type ProposalStatus = 'pending' | 'approved' | 'rejected';
 export interface BuildingProposal {
   id: string;
   buildingId: string;
+  actionType?: 'modify' | 'demolish';
+  roomCode?: string;
   currentLabel?: string;
   currentKind?: BuildingKind;
   proposedLabel: string;

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Check, Move, X } from 'lucide-react';
+import { Check, Move, Trash2, X } from 'lucide-react';
 import {
   BuildingKind,
   BuildingOverride,
   MapBuilding,
 } from '../game/types';
+import { DemolishRequestModal } from './DemolishRequestModal';
 
 interface AdminBuildingModalProps {
   building: MapBuilding;
@@ -17,6 +18,17 @@ interface AdminBuildingModalProps {
   }) => Promise<string | null>;
   onResetDirect: (buildingId: string) => void;
   onOpenMapTransform?: () => void;
+  isAdmin?: boolean;
+  defaultSubmittedBy?: string;
+  onRequestDemolish?: (input: {
+    buildingId: string;
+    currentLabel?: string;
+    currentKind: BuildingKind;
+    reason: string;
+    submittedBy: string;
+  }) => Promise<string | null>;
+  onDirectDemolish?: (buildingId: string) => Promise<void>;
+  onOpenAdminLogin?: () => void;
   onClose: () => void;
 }
 
@@ -45,11 +57,17 @@ export function AdminBuildingModal({
   onSaveDirect,
   onResetDirect,
   onOpenMapTransform,
+  isAdmin = false,
+  defaultSubmittedBy = 'Warga Dinoyo',
+  onRequestDemolish,
+  onDirectDemolish,
+  onOpenAdminLogin,
   onClose,
 }: AdminBuildingModalProps) {
   const [label, setLabel] = useState(existing?.label ?? building.name ?? '');
   const [kind, setKind] = useState<BuildingKind>(existing?.kind ?? 'house');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showDemolish, setShowDemolish] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,7 +180,7 @@ export function AdminBuildingModal({
           )}
         </div>
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {existing && (
             <button
               type="button"
@@ -171,6 +189,17 @@ export function AdminBuildingModal({
               className="h-11 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white/80 hover:bg-white/10 disabled:opacity-60"
             >
               Reset OSM
+            </button>
+          )}
+          {onRequestDemolish && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setShowDemolish(true)}
+              className="flex h-11 items-center justify-center gap-1 rounded-xl border border-red-400/50 bg-red-950/60 px-3 text-xs font-bold text-red-200 hover:bg-red-900/60 disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hancurkan
             </button>
           )}
           <button
@@ -183,6 +212,28 @@ export function AdminBuildingModal({
           </button>
         </div>
       </form>
+
+      {showDemolish && onRequestDemolish && (
+        <DemolishRequestModal
+          buildingId={building.id}
+          buildingLabel={label || building.name || building.id}
+          buildingKind={kind}
+          defaultSubmittedBy={defaultSubmittedBy}
+          isAdmin={isAdmin}
+          onSubmitRequest={onRequestDemolish}
+          onDirectDemolish={async () => {
+            if (onDirectDemolish) {
+              await onDirectDemolish(building.id);
+              onClose();
+            }
+          }}
+          onOpenAdminLogin={() => {
+            onClose();
+            onOpenAdminLogin?.();
+          }}
+          onClose={() => setShowDemolish(false)}
+        />
+      )}
     </div>
   );
 }

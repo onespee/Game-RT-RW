@@ -358,9 +358,16 @@ export class GlobalStateDO extends DurableObject {
       if (!parsed.ok) return parsed.response;
       const body = parsed.data;
       const buildingId = String(body.buildingId ?? '').trim().slice(0, 64);
+      const actionType = body.actionType === 'demolish' ? 'demolish' : 'modify';
+      const roomCode = sanitizeRoomCode(body.roomCode ?? body.room);
+      const currentKindRaw = String(body.currentKind ?? '').trim();
+      const currentKind = ALLOWED_KINDS.has(currentKindRaw) ? currentKindRaw : 'house';
       const proposedLabel = String(body.proposedLabel ?? '').trim().slice(0, 48);
-      const proposedKind = String(body.proposedKind ?? '').trim();
-      const reason = String(body.reason ?? '').trim().slice(0, 160);
+      const proposedKindRaw = String(
+        body.proposedKind ?? (actionType === 'demolish' ? currentKind : '')
+      ).trim();
+      const proposedKind = ALLOWED_KINDS.has(proposedKindRaw) ? proposedKindRaw : '';
+      const reason = String(body.reason ?? '').trim().slice(0, 200);
       const submittedBy = String(body.submittedBy ?? '').trim().slice(0, 40) || 'Warga Dinoyo';
 
       if (!buildingId || !/^[a-zA-Z0-9_-]+$/.test(buildingId)) {
@@ -369,21 +376,30 @@ export class GlobalStateDO extends DurableObject {
       if (!ALLOWED_KINDS.has(proposedKind)) {
         return jsonError('Jenis bangunan tidak valid.', 400);
       }
-      if (!proposedLabel && proposedKind === 'house') {
+      if (actionType === 'demolish') {
+        if (reason.length < 3) {
+          return jsonError('Tulis alasan penghancuran bangunan minimal 3 karakter.', 400);
+        }
+      } else if (!proposedLabel && proposedKind === 'house') {
         return jsonError('Isi nama/label baru atau pilih jenis bangunan khusus.', 400);
       }
 
       const overrides = this.readOverrides();
       const existingOv = overrides[buildingId];
       const proposals = this.readProposals();
+      const currentLabel =
+        existingOv?.label ??
+        (typeof body.currentLabel === 'string' ? body.currentLabel.trim().slice(0, 48) : undefined);
+
       const newProposal: StoredProposal = {
         id: `prop_${Date.now()}_${randomHex(3)}`,
         buildingId,
-        currentLabel:
-          existingOv?.label ??
-          (typeof body.currentLabel === 'string' ? body.currentLabel.slice(0, 48) : undefined),
-        currentKind: existingOv?.kind ?? 'house',
-        proposedLabel,
+        actionType,
+        ...(actionType === 'demolish' ? { roomCode } : {}),
+        currentLabel: currentLabel || undefined,
+        currentKind: existingOv?.kind ?? currentKind,
+        proposedLabel:
+          actionType === 'demolish' ? proposedLabel || currentLabel || 'Bangunan' : proposedLabel,
         proposedKind,
         reason: reason || undefined,
         submittedBy,
@@ -435,12 +451,24 @@ export class GlobalStateDO extends DurableObject {
 
       const overrides = this.readOverrides();
       if (action === 'approve') {
-        overrides[target.buildingId] = {
-          buildingId: target.buildingId,
-          label: target.proposedLabel,
-          kind: target.proposedKind,
-        };
-        this.writeOverrides(overrides);
+        if (target.actionType === 'demolish') {
+          if (!target.buildingId.startsWith('cb_')) {
+            overrides[target.buildingId] = {
+              buildingId: target.buildingId,
+              label: target.currentLabel ?? target.proposedLabel ?? '',
+              kind: target.currentKind ?? target.proposedKind ?? 'house',
+              demolished: true,
+            };
+            this.writeOverrides(overrides);
+          }
+        } else {
+          overrides[target.buildingId] = {
+            buildingId: target.buildingId,
+            label: target.proposedLabel,
+            kind: target.proposedKind,
+          };
+          this.writeOverrides(overrides);
+        }
       }
 
       const sorted = sortProposals(proposals);

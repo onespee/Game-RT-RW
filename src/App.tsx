@@ -12,6 +12,7 @@ import {
   ZoomOut,
   Eye,
   Building2,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -271,14 +272,16 @@ export default function App() {
     () => ({ ...overrides, ...deriveOverridesFromCustomBuildings(customBuildings) }),
     [overrides, customBuildings]
   );
-  const mapData = useMemo(
-    () =>
-      mergeCustomBuildingsIntoMap(
-        mergeCustomRoadsIntoMap(rawMapData, customRoads),
-        customBuildings
-      ),
-    [rawMapData, customRoads, customBuildings]
-  );
+  const mapData = useMemo(() => {
+    const merged = mergeCustomBuildingsIntoMap(
+      mergeCustomRoadsIntoMap(rawMapData, customRoads),
+      customBuildings
+    );
+    return {
+      ...merged,
+      buildings: merged.buildings.filter((b) => !effectiveOverrides[b.id]?.demolished),
+    };
+  }, [rawMapData, customRoads, customBuildings, effectiveOverrides]);
   const worldFacilities = useMemo(
     () => computeWorldFacilities(customRoads, customBuildings),
     [customRoads, customBuildings]
@@ -598,7 +601,10 @@ export default function App() {
         mergeCustomRoadsIntoMap(nextBase, nextRoads),
         nextBuildings
       );
-      engine.updateMap(merged, mergedOv);
+      engine.updateMap(
+        { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+        mergedOv
+      );
     };
 
     const mp = new MultiplayerClient(
@@ -1580,7 +1586,10 @@ export default function App() {
         mergeCustomRoadsIntoMap(nextBase, nextRoads),
         nextBuildings
       );
-      engineRef.current?.updateMap(merged, mergedOv);
+      engineRef.current?.updateMap(
+        { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+        mergedOv
+      );
     },
     []
   );
@@ -1758,6 +1767,43 @@ export default function App() {
     [showToast]
   );
 
+  const handleRequestDemolish = useCallback(
+    async (input: {
+      buildingId: string;
+      currentLabel?: string;
+      currentKind: BuildingKind;
+      reason: string;
+      submittedBy: string;
+    }): Promise<string | null> => {
+      setSubmittingProposal(true);
+      try {
+        const res = await submitBuildingProposal({
+          buildingId: input.buildingId,
+          actionType: 'demolish',
+          roomCode: sanitizeRoomCode(roomCodeRef.current),
+          currentLabel: input.currentLabel,
+          currentKind: input.currentKind,
+          proposedLabel: input.currentLabel || 'Bangunan',
+          proposedKind: input.currentKind,
+          reason: input.reason,
+          submittedBy: input.submittedBy,
+        });
+        if (!res.ok) return res.error;
+        audio.playCoin();
+        setProposals(res.proposals);
+        showToast({
+          title: 'Permohonan ijin terkirim!',
+          body: 'Menunggu persetujuan Pak RT (Admin) sebelum bangunan dihancurkan.',
+          tone: 'good',
+        });
+        return null;
+      } finally {
+        setSubmittingProposal(false);
+      }
+    },
+    [showToast]
+  );
+
   const handleClaimAdmin = useCallback(
     async (password: string): Promise<string | null> => {
       const res = await claimAdminPassword(password);
@@ -1824,28 +1870,53 @@ export default function App() {
       setProposals(res.proposals);
       setOverrides(res.overrides);
       if (action === 'approve') {
-        const merged = mergeCustomRoadsIntoMap(
-          applyOverridesToAnchors(rawMapData, res.overrides),
-          customRoads
+        const isDemolish = res.proposal.actionType === 'demolish';
+        let nextBuildings = customBuildings;
+        const propRoom = res.proposal.roomCode ? sanitizeRoomCode(res.proposal.roomCode) : null;
+        if (
+          isDemolish &&
+          res.proposal.buildingId.startsWith('cb_') &&
+          (!propRoom || propRoom === sanitizeRoomCode(roomCodeRef.current))
+        ) {
+          nextBuildings = customBuildings.filter((b) => b.id !== res.proposal.buildingId);
+          customBuildingsRef.current = nextBuildings;
+          setCustomBuildings(nextBuildings);
+          saveLocalCustomBuildings(nextBuildings, sanitizeRoomCode(roomCodeRef.current));
+        }
+        const mergedOv = {
+          ...res.overrides,
+          ...deriveOverridesFromCustomBuildings(nextBuildings),
+        };
+        const merged = mergeCustomBuildingsIntoMap(
+          mergeCustomRoadsIntoMap(
+            applyOverridesToAnchors(rawMapData, res.overrides),
+            customRoads
+          ),
+          nextBuildings
         );
-        engineRef.current?.updateMap(merged, res.overrides);
+        engineRef.current?.updateMap(
+          { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+          mergedOv
+        );
         audio.playCoin();
         showToast({
-          title: 'Usulan disetujui',
-          body: `${res.proposal.proposedLabel || 'Bangunan'} kini aktif di peta Dinoyo!`,
+          title: isDemolish ? 'Bangunan dihancurkan' : 'Usulan disetujui',
+          body: isDemolish
+            ? `${res.proposal.currentLabel || 'Bangunan'} telah dihancurkan atas izin Pak RT.`
+            : `${res.proposal.proposedLabel || 'Bangunan'} kini aktif di peta Dinoyo!`,
           tone: 'good',
         });
       } else {
         audio.playTap();
         showToast({
           title: 'Usulan ditolak',
-          body: 'Bangunan tetap menggunakan bentuk sebelumnya.',
+          body: 'Bangunan tetap dipertahankan.',
           tone: 'info',
         });
       }
       return null;
     },
-    [adminToken, rawMapData, customRoads, showToast]
+    [adminToken, rawMapData, customRoads, customBuildings, showToast]
   );
 
   const handleResetOverrideAdmin = useCallback(
@@ -2532,7 +2603,24 @@ export default function App() {
 
   // Camera drag (snappy 1-finger pan), 2-finger pinch zoom, wheel zoom & citizen tap-to-propose
   const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (screen !== 'playing' || phoneOpen || dialogue || fullMapOpen || reviewOpen || editingBuilding) {
+    if (
+      screen !== 'playing' ||
+      phoneOpen ||
+      dialogue ||
+      fullMapOpen ||
+      reviewOpen ||
+      editingBuilding ||
+      balaiOpen ||
+      activeBoardGame
+    ) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, a, input, textarea, select, label, [role="button"], .leaflet-container'
+      )
+    ) {
       return;
     }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2804,7 +2892,7 @@ export default function App() {
 
             {/* Live Adzan Banner (Dinoyo, Kota Malang) */}
             {adzanBanner && (
-              <div className="pointer-events-auto absolute inset-x-3 top-[92px] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
                 <div>
                   <p className="text-xs font-bold text-emerald-300">
                     Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
@@ -2832,7 +2920,7 @@ export default function App() {
                   if (toast.tone === 'wa') handleOpenPhone();
                   setToast(null);
                 }}
-                className={`pointer-events-auto absolute inset-x-3 top-[92px] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
+                className={`pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
                   toast.tone === 'wa'
                     ? 'border-[#25a366]/65 bg-[#13291f]/95 text-white'
                     : toast.tone === 'good'
@@ -2923,6 +3011,24 @@ export default function App() {
                 >
                   <Building2 className="h-4 w-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={handleOpenReview}
+                  aria-label="Panel Pak RT / Admin"
+                  title="Masuk Admin / Tinjau Ijin & Usulan Warga"
+                  className={`relative flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                    adminStatus.authenticated
+                      ? 'border-[#25a366]/65 bg-[#13291f] text-[#86efac]'
+                      : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  {pendingProposals.length > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white shadow">
+                      {pendingProposals.length}
+                    </span>
+                  )}
+                </button>
               </div>
             )}
 
@@ -3012,7 +3118,7 @@ export default function App() {
 
             {/* Incoming Balai RT Game Invite banner (outside modal) */}
             {incomingGameInvite && !balaiOpen && !activeBoardGame && (
-              <div className="pointer-events-auto absolute inset-x-3 top-[92px] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
                 <p className="text-xs font-bold text-[#fde047]">
                   Tantangan {incomingGameInvite.game === 'karambol' ? 'Karambol' : 'Catur'} dari{' '}
                   {incomingGameInvite.fromName}
@@ -3201,6 +3307,14 @@ export default function App() {
                 distanceMeters={distanceMeters}
                 initialBuildTarget={mapInitialTarget}
                 initialEditBuildingId={mapInitialEditId}
+                isAdmin={adminStatus.authenticated}
+                defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
+                pendingCount={pendingProposals.length}
+                onRequestDemolish={handleRequestDemolish}
+                onOpenAdminLogin={() => {
+                  setFullMapOpen(false);
+                  void handleOpenReview();
+                }}
                 onClose={() => {
                   setFullMapOpen(false);
                   setMapInitialTarget(null);
@@ -3243,6 +3357,20 @@ export default function App() {
                       }
                     : undefined
                 }
+                isAdmin={adminStatus.authenticated}
+                defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
+                onRequestDemolish={handleRequestDemolish}
+                onDirectDemolish={async (id) => {
+                  if (customBuildings.some((cb) => cb.id === id)) {
+                    await handleDeleteCustomBuilding(id);
+                  } else {
+                    await handleResetOverrideAdmin(id);
+                  }
+                }}
+                onOpenAdminLogin={() => {
+                  setEditingBuilding(null);
+                  void handleOpenReview();
+                }}
                 onClose={() => setEditingBuilding(null)}
               />
             )}

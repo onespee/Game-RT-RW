@@ -456,7 +456,10 @@ export async function fetchBuildingProposals(): Promise<BuildingProposal[]> {
 
 export async function submitBuildingProposal(input: {
   buildingId: string;
+  actionType?: 'modify' | 'demolish';
+  roomCode?: string;
   currentLabel?: string;
+  currentKind?: BuildingKind;
   proposedLabel: string;
   proposedKind: BuildingKind;
   reason?: string;

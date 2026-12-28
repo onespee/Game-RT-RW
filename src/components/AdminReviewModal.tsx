@@ -230,12 +230,15 @@ export function AdminReviewModal({
               proposals.map((p) => {
                 const isPending = p.status === 'pending';
                 const isApproved = p.status === 'approved';
+                const isDemolish = p.actionType === 'demolish';
                 return (
                   <div
                     key={p.id}
                     className={`rounded-2xl border p-3 text-xs ${
                       isPending
-                        ? 'border-[#f2b705]/40 bg-[#1e2631]'
+                        ? isDemolish
+                          ? 'border-red-400/55 bg-[#2a181b]'
+                          : 'border-[#f2b705]/40 bg-[#1e2631]'
                         : isApproved
                           ? 'border-[#25a366]/35 bg-[#14231d]'
                           : 'border-red-400/25 bg-[#251a1d]'
@@ -243,14 +246,30 @@ export function AdminReviewModal({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
+                        {isDemolish && (
+                          <span className="mb-1 inline-block rounded bg-red-500/25 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-red-200">
+                            Ijin Hancurkan Bangunan
+                          </span>
+                        )}
                         <p className="truncate text-sm font-bold text-white">
-                          {p.proposedLabel || KIND_LABEL[p.proposedKind] || p.proposedKind}
+                          {isDemolish
+                            ? p.currentLabel || p.proposedLabel || KIND_LABEL[p.currentKind ?? 'house'] || 'Bangunan'
+                            : p.proposedLabel || KIND_LABEL[p.proposedKind] || p.proposedKind}
                         </p>
                         <p className="text-[11px] text-white/70">
-                          {KIND_LABEL[p.currentKind ?? 'house'] ?? 'Rumah Warga'} →{' '}
-                          <span className="font-semibold text-[#fcd34d]">
-                            {KIND_LABEL[p.proposedKind] ?? p.proposedKind}
-                          </span>
+                          {isDemolish ? (
+                            <>
+                              Jenis: {KIND_LABEL[p.currentKind ?? 'house'] ?? 'Rumah Warga'}
+                              {p.roomCode ? ` · Ruang ${p.roomCode}` : ''}
+                            </>
+                          ) : (
+                            <>
+                              {KIND_LABEL[p.currentKind ?? 'house'] ?? 'Rumah Warga'} →{' '}
+                              <span className="font-semibold text-[#fcd34d]">
+                                {KIND_LABEL[p.proposedKind] ?? p.proposedKind}
+                              </span>
+                            </>
+                          )}
                         </p>
                       </div>
                       <span
@@ -269,7 +288,13 @@ export function AdminReviewModal({
                         ) : (
                           <XCircle className="h-3 w-3" />
                         )}
-                        {isPending ? 'Menunggu' : isApproved ? 'Disetujui' : 'Ditolak'}
+                        {isPending
+                          ? 'Menunggu'
+                          : isApproved
+                            ? isDemolish
+                              ? 'Dihancurkan'
+                              : 'Disetujui'
+                            : 'Ditolak'}
                       </span>
                     </div>
 
@@ -280,8 +305,8 @@ export function AdminReviewModal({
                     </p>
 
                     {p.reason && (
-                      <p className="mt-1 rounded-lg bg-black/25 px-2 py-1 text-[11px] text-white/75">
-                        “{p.reason}”
+                      <p className="mt-1 rounded-lg bg-black/25 px-2 py-1 text-[11px] text-white/80">
+                        {isDemolish ? 'Alasan: ' : ''}“{p.reason}”
                       </p>
                     )}
 
@@ -300,7 +325,7 @@ export function AdminReviewModal({
                           onChange={(e) =>
                             setReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
                           }
-                          placeholder="Catatan Admin (opsional)"
+                          placeholder="Catatan Pak RT / Admin (opsional)"
                           className="h-8 w-full rounded-lg border border-white/15 bg-[#12161c] px-2.5 text-[11px] text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
                         />
                         <div className="flex gap-2">
@@ -308,7 +333,7 @@ export function AdminReviewModal({
                             type="button"
                             disabled={busyId === p.id}
                             onClick={() => handleReview(p.id, 'reject')}
-                            className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-red-400/40 bg-red-950/60 text-xs font-bold text-red-200 disabled:opacity-50"
+                            className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/5 text-xs font-bold text-white/85 disabled:opacity-50"
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             Tolak
@@ -317,10 +342,12 @@ export function AdminReviewModal({
                             type="button"
                             disabled={busyId === p.id}
                             onClick={() => handleReview(p.id, 'approve')}
-                            className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-[#25a366] text-xs font-bold text-white disabled:opacity-50"
+                            className={`flex h-9 flex-1 items-center justify-center gap-1 rounded-xl text-xs font-bold text-white disabled:opacity-50 ${
+                              isDemolish ? 'bg-red-600' : 'bg-[#25a366]'
+                            }`}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Setujui
+                            {isDemolish ? 'Setujui & Hancurkan' : 'Setujui'}
                           </button>
                         </div>
                       </div>
