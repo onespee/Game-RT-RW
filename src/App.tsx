@@ -22,6 +22,7 @@ import {
   Radio,
   Flashlight,
   FlashlightOff,
+  Aperture,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -447,6 +448,13 @@ export default function App() {
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaPlayingLabel, setMediaPlayingLabel] = useState<string | null>(null);
   const [headlampMode, setHeadlampMode] = useState<'auto' | 'on' | 'off'>('auto');
+  const [dofEnabled, setDofEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('oyi_dof_enabled_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
   const [editingAdSlot, setEditingAdSlot] = useState<AdSlot | null>(null);
@@ -1193,6 +1201,7 @@ export default function App() {
           isRawan: threatNeglectStreak >= 2,
           adSlots,
           headlampMode,
+          dofEnabled,
           charPreview: screen === 'title' && charPreviewMode,
         },
         {
@@ -1289,6 +1298,7 @@ export default function App() {
       isRawan: threatNeglectStreak >= 2,
       adSlots,
       headlampMode,
+      dofEnabled,
       charPreview: screen === 'title' && charPreviewMode,
     });
   }, [
@@ -1325,6 +1335,7 @@ export default function App() {
     threatNeglectStreak,
     adSlots,
     headlampMode,
+    dofEnabled,
   ]);
 
   // Fetch active multi-slot ads & videotrons whenever room changes (deferred until setup menu opens)
@@ -4204,6 +4215,35 @@ export default function App() {
                     ) : (
                       <Flashlight className="h-3.5 w-3.5" />
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.unlock();
+                      audio.playTap();
+                      setDofEnabled((prev) => {
+                        const next = !prev;
+                        try {
+                          localStorage.setItem('oyi_dof_enabled_v1', next ? '1' : '0');
+                        } catch {
+                          // ignore storage quota errors
+                        }
+                        return next;
+                      });
+                    }}
+                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
+                      dofEnabled
+                        ? 'bg-[#38bdf8]/25 text-[#7dd3fc]'
+                        : 'text-white/60 hover:bg-white/10'
+                    }`}
+                    aria-label="Toggle Depth of Field"
+                    title={
+                      dofEnabled
+                        ? 'Blur Latar (Depth of Field): Aktif · Ketuk untuk matikan'
+                        : 'Blur Latar (Depth of Field): Mati (lebih ringan di HP)'
+                    }
+                  >
+                    <Aperture className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"

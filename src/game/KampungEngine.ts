@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -125,6 +126,7 @@ export interface EngineStateSync {
   isRawan?: boolean;
   adSlots?: AdSlot[];
   headlampMode?: 'auto' | 'on' | 'off';
+  dofEnabled?: boolean;
   charPreview?: boolean;
 }
 
@@ -245,8 +247,44 @@ export class KampungEngine {
   private skyDome: SkyDomeHandle;
   private atmosphereParticles: AtmosphereParticlesHandle;
   private composer: EffectComposer | null = null;
+  private bokehPass: BokehPass | null = null;
+  private dofFocusCurrent = 11.5;
   private bloomPass: UnrealBloomPass | null = null;
   private gradePass: ShaderPass | null = null;
+  private steamGroup = new THREE.Group();
+  private damageSmokeGroup = new THREE.Group();
+  private steamParticles: Array<{
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    ox: number;
+    oy: number;
+    oz: number;
+    age: number;
+    life: number;
+    riseSpeed: number;
+    driftX: number;
+    driftZ: number;
+    swayPhase: number;
+    baseScale: number;
+    maxOpacity: number;
+    frameIdx: number;
+  }> = [];
+  private damageSmokeParticles: Array<{
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    ox: number;
+    oy: number;
+    oz: number;
+    age: number;
+    life: number;
+    riseSpeed: number;
+    driftX: number;
+    driftZ: number;
+    swayPhase: number;
+    baseScale: number;
+    maxOpacity: number;
+    frameIdx: number;
+  }> = [];
   private isSoftwareGl: boolean;
   private clock = new THREE.Clock();
   private frameId = 0;
@@ -569,6 +607,15 @@ export class KampungEngine {
       composer.setSize(cw, ch);
       composer.addPass(new RenderPass(this.scene, this.camera));
 
+      // Optional Depth of Field (disabled by default to keep mobile FPS smooth)
+      const bokehPass = new BokehPass(this.scene, this.camera, {
+        focus: 11.5,
+        aperture: 0.00018,
+        maxblur: 0.006,
+      });
+      bokehPass.enabled = false;
+      composer.addPass(bokehPass);
+
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(96, Math.floor(cw * 0.35)), Math.max(96, Math.floor(ch * 0.35))),
         0.16,
@@ -582,6 +629,7 @@ export class KampungEngine {
       composer.addPass(new OutputPass());
 
       this.composer = composer;
+      this.bokehPass = bokehPass;
       this.bloomPass = bloomPass;
       this.gradePass = gradePass;
     }
@@ -592,6 +640,8 @@ export class KampungEngine {
     this.scene.add(this.threatGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.damageGroup);
+    this.scene.add(this.steamGroup);
+    this.scene.add(this.damageSmokeGroup);
     this.scene.add(this.adGroup);
     this.initRainSystem();
 
@@ -1135,6 +1185,9 @@ export class KampungEngine {
       this.charPreviewIdleTimer = 1.6;
     }
     this.state = { ...next };
+    if (this.bokehPass) {
+      this.bokehPass.enabled = Boolean(next.dofEnabled);
+    }
     if (roleChanged || appChanged) {
       this.playerRole = next.role;
       this.playerAppearance = next.appearance;
@@ -1206,6 +1259,7 @@ export class KampungEngine {
     this.motor2Mesh = null;
     this.baksoPos = null;
     this.swimmingFish = [];
+    this.clearSteamParticles();
 
     // Ground plane extending beyond playable zone to horizon fog (full PBR maps)
     const ground = new THREE.Mesh(
@@ -1615,6 +1669,15 @@ export class KampungEngine {
         wLight.position.set(2, 2.4, 0);
         w.group.add(wLight);
         this.nightLights.push(wLight);
+        this.spawnSteamEmitter(
+          this.steamGroup,
+          this.steamParticles,
+          b.cx + Math.cos(buildingRotY) * 0.9,
+          2.05,
+          b.cz - Math.sin(buildingRotY) * 0.9,
+          4,
+          'steam'
+        );
         obj = w.group;
         badgeColor = '#fb923c';
       } else if (effectiveKind === 'musala' || (!ov && b.landmarkType === 'masjid')) {
@@ -2047,6 +2110,15 @@ export class KampungEngine {
           this.worldGroup.add(bakso);
           this.buildingObjects.push(bakso);
           this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
+          this.spawnSteamEmitter(
+            this.steamGroup,
+            this.steamParticles,
+            bakso.position.x,
+            1.62,
+            bakso.position.z,
+            5,
+            'steam'
+          );
         }
         if (!this.overrides.prop_gas_lpg?.demolished) {
           const gas = createAsiaPropGroup(ASIA_MODEL_URLS.gasCylinder, 0.58);
@@ -2187,7 +2259,7 @@ export class KampungEngine {
         const treeId = `auto_tree_h_${idx}`;
         if (this.overrides[treeId]?.demolished) continue;
         const [tx, tz, ts] = horizonTrees[idx];
-        const tree = buildTree(ts);
+        const tree = buildTree(ts, this.textures);
         tree.position.set(tx, 0, tz);
         tree.userData = {
           buildingId: treeId,
@@ -2267,6 +2339,15 @@ export class KampungEngine {
       warungLight.position.set(A.warung_sri.x + 2.2, 2.4, A.warung_sri.z);
       this.worldGroup.add(warungLight);
       this.nightLights.push(warungLight);
+      this.spawnSteamEmitter(
+        this.steamGroup,
+        this.steamParticles,
+        A.warung_sri.x + Math.cos(A.warung_sri.rotY) * 0.9,
+        2.05,
+        A.warung_sri.z - Math.sin(A.warung_sri.rotY) * 0.9,
+        4,
+        'steam'
+      );
       this.colliders.push({
         kind: 'box',
         minX: A.warung_sri.x - 1.6,
@@ -2428,6 +2509,15 @@ export class KampungEngine {
       this.worldGroup.add(bakso);
       this.buildingObjects.push(bakso);
       this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
+      this.spawnSteamEmitter(
+        this.steamGroup,
+        this.steamParticles,
+        bakso.position.x,
+        1.62,
+        bakso.position.z,
+        5,
+        'steam'
+      );
     }
 
     if (!this.overrides.prop_gas_lpg?.demolished) {
@@ -2530,7 +2620,7 @@ export class KampungEngine {
       const treeId = `auto_tree_r_${idx}`;
       if (this.overrides[treeId]?.demolished) continue;
       const [tx, tz, ts] = treeRing[idx];
-      const tree = buildTree(ts);
+      const tree = buildTree(ts, this.textures);
       tree.position.set(tx, 0, tz);
       tree.userData = {
         buildingId: treeId,
@@ -2924,6 +3014,7 @@ export class KampungEngine {
     if (sig !== this.lastDamageSig) {
       this.lastDamageSig = sig;
       this.clearGroup(this.damageGroup);
+      this.clearDamageSmokeParticles();
       this.damageSprites = [];
       const A = this.map.anchors;
       for (const d of list) {
@@ -2933,6 +3024,15 @@ export class KampungEngine {
         sprite.position.set(a.x, d.id === 'lampu_gang' ? 4.8 : d.id === 'got_1' ? 2.1 : 5.4, a.z);
         this.damageGroup.add(sprite);
         this.damageSprites.push(sprite);
+        this.spawnSteamEmitter(
+          this.damageSmokeGroup,
+          this.damageSmokeParticles,
+          a.x,
+          d.id === 'got_1' ? 0.55 : 2.1,
+          a.z,
+          4,
+          'smoke'
+        );
       }
     }
     for (let i = 0; i < this.damageSprites.length; i++) {
@@ -3628,6 +3728,9 @@ export class KampungEngine {
       isOvercast
     );
 
+    // Animated sprite-sequence steam/smoke wisps (warung, bakso cart, damaged facilities)
+    this.updateSteamParticles(dt, elapsed);
+
     // Sync subtle bloom & cinematic color grading
     if (this.bloomPass) {
       const targetStrength = isRain
@@ -4221,6 +4324,14 @@ export class KampungEngine {
       });
     }
 
+      if (this.bokehPass && this.bokehPass.enabled) {
+        const rawFocus = Math.max(1.8, this.camera.position.distanceTo(_vCamTarget));
+        this.dofFocusCurrent = THREE.MathUtils.damp(this.dofFocusCurrent, rawFocus, 9, dt);
+        const bu = this.bokehPass.uniforms as Record<string, THREE.IUniform>;
+        if (bu.focus) bu.focus.value = this.dofFocusCurrent;
+        if (bu.aperture) bu.aperture.value = this.state.charPreview ? 0.00032 : 0.00018;
+      }
+
       if (this.composer && !this.isSoftwareGl) {
         this.composer.render();
       } else {
@@ -4326,11 +4437,115 @@ export class KampungEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private spawnSteamEmitter(
+    group: THREE.Group,
+    list: typeof this.steamParticles,
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    kind: 'steam' | 'smoke'
+  ) {
+    const frames = this.textures.steamFrames;
+    if (!frames || frames.length === 0) return;
+    const isSmoke = kind === 'smoke';
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: frames[0],
+        color: isSmoke ? 0x555860 : 0xfff8eb,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      const baseScale = isSmoke ? 0.9 + Math.random() * 0.45 : 0.55 + Math.random() * 0.25;
+      sprite.scale.set(baseScale, baseScale, 1);
+      const life = isSmoke ? 2.6 + Math.random() * 1.1 : 2.1 + Math.random() * 0.9;
+      const ox = x + (Math.random() - 0.5) * (isSmoke ? 0.65 : 0.35);
+      const oz = z + (Math.random() - 0.5) * (isSmoke ? 0.65 : 0.35);
+      sprite.position.set(ox, y, oz);
+      group.add(sprite);
+      list.push({
+        sprite,
+        mat,
+        ox,
+        oy: y,
+        oz,
+        age: (i / count) * life,
+        life,
+        riseSpeed: isSmoke ? 0.85 + Math.random() * 0.3 : 0.72 + Math.random() * 0.25,
+        driftX: (Math.random() - 0.5) * 0.28,
+        driftZ: (Math.random() - 0.5) * 0.28,
+        swayPhase: Math.random() * Math.PI * 2,
+        baseScale,
+        maxOpacity: isSmoke ? 0.58 : 0.5,
+        frameIdx: 0,
+      });
+    }
+  }
+
+  private clearSteamParticles() {
+    for (const p of this.steamParticles) {
+      this.steamGroup.remove(p.sprite);
+      p.mat.dispose();
+    }
+    this.steamParticles = [];
+  }
+
+  private clearDamageSmokeParticles() {
+    for (const p of this.damageSmokeParticles) {
+      this.damageSmokeGroup.remove(p.sprite);
+      p.mat.dispose();
+    }
+    this.damageSmokeParticles = [];
+  }
+
+  private advanceSpriteList(
+    list: typeof this.steamParticles,
+    dt: number,
+    elapsed: number
+  ) {
+    const frames = this.textures.steamFrames;
+    const fCount = frames.length;
+    if (fCount === 0 || list.length === 0) return;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.age -= p.life;
+      }
+      const t = p.age / p.life;
+      const sway = Math.sin(elapsed * 1.45 + p.swayPhase) * 0.22 * t;
+      p.sprite.position.set(
+        p.ox + p.driftX * t * 2.2 + sway,
+        p.oy + p.riseSpeed * p.age,
+        p.oz + p.driftZ * t * 2.2
+      );
+      const scale = p.baseScale * (0.55 + t * 1.65);
+      p.sprite.scale.set(scale, scale, 1);
+      const fadeIn = t < 0.18 ? t / 0.18 : 1;
+      const fadeOut = t > 0.62 ? Math.max(0, 1 - (t - 0.62) / 0.38) : 1;
+      p.mat.opacity = p.maxOpacity * fadeIn * fadeOut;
+      const nextFrame = Math.min(fCount - 1, Math.floor(t * fCount));
+      if (nextFrame !== p.frameIdx) {
+        p.frameIdx = nextFrame;
+        p.mat.map = frames[nextFrame];
+      }
+    }
+  }
+
+  private updateSteamParticles(dt: number, elapsed: number) {
+    this.advanceSpriteList(this.steamParticles, dt, elapsed);
+    this.advanceSpriteList(this.damageSmokeParticles, dt, elapsed);
+  }
+
   public dispose() {
     this.disposed = true;
     audio.stopAmbience();
     this.clearAdInstances();
     this.clearVehicleWraps();
+    this.clearSteamParticles();
+    this.clearDamageSmokeParticles();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
@@ -4347,6 +4562,7 @@ export class KampungEngine {
     this.skyDome.dispose();
     this.atmosphereParticles.dispose();
     this.envTarget?.dispose();
+    this.bokehPass?.dispose();
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.textures.dispose();

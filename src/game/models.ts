@@ -2298,7 +2298,7 @@ export function buildGapura(label = 'GAPURA', spanWidth = 7.4, level = 1): THREE
   return g;
 }
 
-export function buildTree(scale = 1): THREE.Group {
+export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(
     new THREE.CylinderGeometry(0.22, 0.32, 2.4, 7),
@@ -2330,6 +2330,63 @@ export function buildTree(scale = 1): THREE.Group {
     leaf.receiveShadow = true;
     g.add(leaf);
   });
+
+  // Alpha-cutout foliage cards around the canopy & crisp grass tufts around the trunk base
+  if (textures) {
+    const cardSpecs: Array<[number, number, number, number, number, number, number]> = [
+      // [x, y, z, size, rotX, rotY, rotZ]
+      [0, 3.35, 1.05, 1.85, -0.2, 0.1, 0.1],
+      [0, 3.25, -1.08, 1.9, 0.22, Math.PI - 0.15, -0.08],
+      [1.08, 3.05, 0.12, 1.75, 0.12, Math.PI * 0.5 + 0.18, 0.1],
+      [-1.08, 3.1, -0.08, 1.78, -0.1, -Math.PI * 0.5 - 0.12, -0.08],
+      [0.65, 3.72, 0.55, 1.65, -0.78, 0.65, 0.2],
+      [-0.62, 3.68, -0.58, 1.68, 0.75, -0.55, -0.18],
+    ];
+    for (let i = 0; i < cardSpecs.length; i++) {
+      const [cx, cy, cz, size, rx, ry, rz] = cardSpecs[i];
+      const card = new THREE.Mesh(
+        new THREE.PlaneGeometry(size, size),
+        new THREE.MeshStandardMaterial({
+          map: textures.leafCutout,
+          color: i % 2 === 0 ? 0xffffff : 0xdff2c8,
+          alphaTest: 0.45,
+          transparent: false,
+          side: THREE.DoubleSide,
+          roughness: 0.82,
+          metalness: 0.0,
+        })
+      );
+      card.position.set(cx, cy, cz);
+      card.rotation.set(rx, ry, rz);
+      card.castShadow = true;
+      card.receiveShadow = true;
+      g.add(card);
+    }
+
+    const tuftPositions: Array<[number, number, number]> = [
+      [0.42, 0.36, 0.32],
+      [-0.45, -0.28, 1.15],
+    ];
+    for (const [tx, tz, rotBase] of tuftPositions) {
+      for (let k = 0; k < 2; k++) {
+        const tuft = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.92, 0.68),
+          new THREE.MeshStandardMaterial({
+            map: textures.grassTuftCutout,
+            alphaTest: 0.42,
+            transparent: false,
+            side: THREE.DoubleSide,
+            roughness: 0.88,
+            metalness: 0.0,
+          })
+        );
+        tuft.position.set(tx, 0.31, tz);
+        tuft.rotation.y = rotBase + k * (Math.PI * 0.5);
+        tuft.receiveShadow = true;
+        g.add(tuft);
+      }
+    }
+  }
 
   g.scale.setScalar(scale);
   return g;

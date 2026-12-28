@@ -179,6 +179,13 @@ export interface ProceduralTextures {
   signPortal: THREE.CanvasTexture;
   signMusala: THREE.CanvasTexture;
 
+  // Alpha-cutout foliage & grass tufts (sRGB, transparent alpha)
+  leafCutout: THREE.CanvasTexture;
+  grassTuftCutout: THREE.CanvasTexture;
+
+  // Multi-frame animated sprite textures for rising steam / smoke wisps
+  steamFrames: THREE.CanvasTexture[];
+
   dispose: () => void;
 }
 
@@ -617,6 +624,132 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     maxAnisotropy
   );
 
+  // Procedural alpha-cutout leaf cluster card for lush tree canopies
+  const leafC = document.createElement('canvas');
+  leafC.width = 128;
+  leafC.height = 128;
+  const lCtx = leafC.getContext('2d')!;
+  lCtx.clearRect(0, 0, 128, 128);
+  const leafRng = makeRng(7331);
+  // Subtle twigs from center-bottom outward
+  lCtx.strokeStyle = '#4f3a25';
+  lCtx.lineCap = 'round';
+  lCtx.lineWidth = 3.2;
+  const twigs = [
+    [64, 108, 64, 34],
+    [64, 86, 30, 50],
+    [64, 84, 98, 52],
+    [64, 62, 42, 30],
+    [64, 60, 88, 30],
+  ];
+  for (const [x1, y1, x2, y2] of twigs) {
+    lCtx.beginPath();
+    lCtx.moveTo(x1, y1);
+    lCtx.lineTo(x2, y2);
+    lCtx.stroke();
+  }
+  const leafPalette = ['#2f6b2e', '#3e7f34', '#4e963d', '#62aa47', '#73b852', '#356f2c'];
+  for (let i = 0; i < 42; i++) {
+    const ang = leafRng() * Math.PI * 2;
+    const dist = 6 + Math.pow(leafRng(), 0.72) * 42;
+    const lx = 64 + Math.cos(ang) * dist;
+    const ly = 60 + Math.sin(ang) * dist * 0.9;
+    const rx = 10 + leafRng() * 11;
+    const ry = 5 + leafRng() * 5.5;
+    const rot = ang + (leafRng() - 0.5) * 0.85;
+    lCtx.save();
+    lCtx.translate(lx, ly);
+    lCtx.rotate(rot);
+    lCtx.fillStyle = leafPalette[Math.floor(leafRng() * leafPalette.length)];
+    lCtx.beginPath();
+    lCtx.moveTo(-rx, 0);
+    lCtx.quadraticCurveTo(0, -ry * 1.45, rx, 0);
+    lCtx.quadraticCurveTo(0, ry * 1.45, -rx, 0);
+    lCtx.fill();
+    // Crisp leaf mid-rib highlight
+    lCtx.strokeStyle = 'rgba(182, 232, 130, 0.35)';
+    lCtx.lineWidth = 1;
+    lCtx.beginPath();
+    lCtx.moveTo(-rx * 0.72, 0);
+    lCtx.lineTo(rx * 0.7, 0);
+    lCtx.stroke();
+    lCtx.restore();
+  }
+  const leafCutout = new THREE.CanvasTexture(leafC);
+  leafCutout.colorSpace = THREE.SRGBColorSpace;
+  leafCutout.wrapS = THREE.ClampToEdgeWrapping;
+  leafCutout.wrapT = THREE.ClampToEdgeWrapping;
+  leafCutout.anisotropy = Math.min(8, maxAnisotropy);
+  leafCutout.needsUpdate = true;
+
+  // Procedural alpha-cutout grass tuft card around tree bases
+  const tuftC = document.createElement('canvas');
+  tuftC.width = 128;
+  tuftC.height = 96;
+  const tCtx = tuftC.getContext('2d')!;
+  tCtx.clearRect(0, 0, 128, 96);
+  const tuftRng = makeRng(9127);
+  for (let i = 0; i < 22; i++) {
+    const baseX = 18 + (i / 21) * 92 + (tuftRng() - 0.5) * 6;
+    const h = 28 + tuftRng() * 52;
+    const lean = (tuftRng() - 0.5) * 32;
+    const halfW = 3.2 + tuftRng() * 3.0;
+    const grad = tCtx.createLinearGradient(baseX, 94, baseX + lean, 94 - h);
+    grad.addColorStop(0, '#2a5624');
+    grad.addColorStop(0.55, '#468236');
+    grad.addColorStop(1, tuftRng() > 0.35 ? '#7bc156' : '#96d166');
+    tCtx.fillStyle = grad;
+    tCtx.beginPath();
+    tCtx.moveTo(baseX - halfW, 96);
+    tCtx.quadraticCurveTo(baseX + lean * 0.38 - halfW * 0.3, 96 - h * 0.55, baseX + lean, 96 - h);
+    tCtx.quadraticCurveTo(baseX + lean * 0.38 + halfW * 0.3, 96 - h * 0.55, baseX + halfW, 96);
+    tCtx.closePath();
+    tCtx.fill();
+  }
+  const grassTuftCutout = new THREE.CanvasTexture(tuftC);
+  grassTuftCutout.colorSpace = THREE.SRGBColorSpace;
+  grassTuftCutout.wrapS = THREE.ClampToEdgeWrapping;
+  grassTuftCutout.wrapT = THREE.ClampToEdgeWrapping;
+  grassTuftCutout.anisotropy = Math.min(8, maxAnisotropy);
+  grassTuftCutout.needsUpdate = true;
+
+  // Procedural 6-frame animated steam/smoke puff sequence (white base for flexible tinting)
+  const steamFrames: THREE.CanvasTexture[] = [];
+  const totalSteamFrames = 6;
+  for (let f = 0; f < totalSteamFrames; f++) {
+    const sc = document.createElement('canvas');
+    sc.width = 64;
+    sc.height = 64;
+    const sCtx = sc.getContext('2d')!;
+    sCtx.clearRect(0, 0, 64, 64);
+    const t = f / (totalSteamFrames - 1);
+    const fRng = makeRng(4400 + f * 131);
+    const puffs = 5 + f;
+    for (let p = 0; p < puffs; p++) {
+      const spread = 5 + t * 14;
+      const angle = (p / puffs) * Math.PI * 2 + f * 0.62;
+      const dist = (0.35 + fRng() * 0.65) * spread;
+      const px = 32 + Math.cos(angle) * dist * 0.9;
+      const py = 34 + Math.sin(angle) * dist * 0.72 - t * 4;
+      const r = 10 + t * 11 + fRng() * 4.5;
+      const alpha = (0.28 - t * 0.14) * (0.75 + fRng() * 0.3);
+      const grad = sCtx.createRadialGradient(px, py, 1, px, py, r);
+      grad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(244,244,240,${(alpha * 0.55).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      sCtx.fillStyle = grad;
+      sCtx.beginPath();
+      sCtx.arc(px, py, r, 0, Math.PI * 2);
+      sCtx.fill();
+    }
+    const fTex = new THREE.CanvasTexture(sc);
+    fTex.colorSpace = THREE.SRGBColorSpace;
+    fTex.wrapS = THREE.ClampToEdgeWrapping;
+    fTex.wrapT = THREE.ClampToEdgeWrapping;
+    fTex.needsUpdate = true;
+    steamFrames.push(fTex);
+  }
+
   return {
     ...grassSet,
     ...asphaltSet,
@@ -629,6 +762,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     signWarung,
     signPortal,
     signMusala,
+    leafCutout,
+    grassTuftCutout,
+    steamFrames,
     dispose() {
       grassSet.grass.dispose();
       grassSet.grassNormal.dispose();
@@ -653,6 +789,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       signWarung.dispose();
       signPortal.dispose();
       signMusala.dispose();
+      leafCutout.dispose();
+      grassTuftCutout.dispose();
+      for (const sf of steamFrames) sf.dispose();
     },
   };
 }
