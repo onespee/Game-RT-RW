@@ -21,6 +21,7 @@ import {
   CharacterAppearance,
   FacilityDamage,
   FacilityLevels,
+  GraphicsQuality,
   InteractionPrompt,
   LandmarkAnchor,
   MapDataset,
@@ -127,6 +128,7 @@ export interface EngineCallbacks {
     totalDrains: number;
     connectedDrains: number;
   }) => void;
+  onFpsUpdate?: (fps: number) => void;
 }
 
 export interface EngineStateSync {
@@ -156,6 +158,7 @@ export interface EngineStateSync {
   headlampMode?: 'auto' | 'on' | 'off';
   dofEnabled?: boolean;
   charPreview?: boolean;
+  graphicsQuality?: GraphicsQuality;
 }
 
 interface BoxCollider {
@@ -324,6 +327,8 @@ export class KampungEngine {
   }> = [];
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
+  private graphicsQuality: GraphicsQuality = 'sedang';
+  private lodDistance = 145;
   private shadowFrustumHalf = 38;
   private shadowMapRes = 1024;
   private basePixelRatio = 1;
@@ -332,6 +337,9 @@ export class KampungEngine {
   private perfBadAccum = 0;
   private perfGoodAccum = 0;
   private perfCooldown = 2.0;
+  private fpsAccumTime = 0;
+  private fpsAccumFrames = 0;
+  private lodTimer = 0;
   private baseFov = 54;
   private currentFovOffset = 0;
   private playerMoveSpeedCurrent = 0;
@@ -341,15 +349,21 @@ export class KampungEngine {
   private disposed = false;
 
   private sunLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private nightLights: THREE.PointLight[] = [];
   private nightLightScales = new WeakMap<THREE.PointLight, number>();
   private lampBulbMats: THREE.MeshStandardMaterial[] = [];
   private lampBulbScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private windowMats: THREE.MeshStandardMaterial[] = [];
+  private windowMatScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
   private wetRoadBaseRoughness: number[] = [];
+  private wetRoadBaseColors: THREE.Color[] = [];
   private riverWaterMat: THREE.MeshPhysicalMaterial | null = null;
+  private grassTuftInstA: THREE.InstancedMesh | null = null;
+  private grassTuftInstB: THREE.InstancedMesh | null = null;
+  private grassTuftMaxCount = 0;
   private roadWetness = 0;
   private floodMesh: THREE.Mesh | null = null;
   private floodMat: THREE.MeshPhysicalMaterial | null = null;
@@ -482,15 +496,20 @@ export class KampungEngine {
   private playerYaw = Math.PI;
   private walkTime = 0;
   private camYaw = 0;
+  private camYawTarget = 0;
   private camPitch = 0.42;
+  private camPitchTarget = 0.42;
   private camPitchOffset = 0;
   private camDist = 9.8;
   private camDistTarget = 9.8;
   private camMode: 'normal' | 'alley' = 'normal';
   private titleOrbit = 0;
   private charPreviewYaw = 0.2;
+  private charPreviewYawTarget = 0.2;
   private charPreviewPitch = 0.08;
+  private charPreviewPitchTarget = 0.08;
   private charPreviewDist = 3.85;
+  private charPreviewDistTarget = 3.85;
   private charPreviewIdleTimer = 0;
   private prevCharPreview = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -541,6 +560,7 @@ export class KampungEngine {
   // Weather rain streaks
   private rainLines: THREE.LineSegments | null = null;
   private rainPositions: Float32Array | null = null;
+  private rainTotalCount = 0;
 
   // River & fish pond animation state
   private riverTex: THREE.CanvasTexture | null = null;
@@ -575,6 +595,7 @@ export class KampungEngine {
     laneOffset: number;
     x: number;
     z: number;
+    yaw: number;
     hornCooldown: number;
     passSoundCooldown: number;
   }> = [];
@@ -680,13 +701,15 @@ export class KampungEngine {
 
     // Dynamic sky-matched PMREM environment reflections
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    _sunDirTmp.set(28, 34, 22).normalize();
     this.envTarget = buildSkyEnvironmentTexture(
       this.pmrem,
       _zenithMorning,
       _skyMorning,
       _groundDay,
       _sunWarm,
-      1.6
+      1.6,
+      _sunDirTmp
     );
     this.scene.environment = this.envTarget.texture;
     this.scene.environmentIntensity = 0.42;
@@ -728,6 +751,14 @@ export class KampungEngine {
     }
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    // Subtle opposite rim/backlight for crisp architectural & character silhouette depth (zero shadows)
+    this.rimLight = new THREE.DirectionalLight(0xa5d8ff, 0.42);
+    this.rimLight.position.set(-24, 18, -22);
+    this.scene.add(this.rimLight);
+
+    // Apply initial graphics quality preset
+    this.graphicsQuality = initialState.graphicsQuality ?? (this.isMobileDevice ? 'sedang' : 'tinggi');
 
     // GPU post-processing pipeline (subtle bloom + filmic color grading + vignette)
     if (!this.isSoftwareGl) {
@@ -843,6 +874,7 @@ export class KampungEngine {
 
     this.buildWorld();
     this.rebuildPlayer(this.playerRole);
+    this.applyGraphicsQuality(this.graphicsQuality);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -887,7 +919,7 @@ export class KampungEngine {
     this.baseFov = this.computeCameraFov(w, h);
     this.camera.fov = this.baseFov + this.currentFovOffset;
     this.camera.updateProjectionMatrix();
-    const clampedPr = Math.min(this.basePixelRatio * this.pixelRatioScale, 1.5);
+    const clampedPr = this.getTargetPixelRatio();
     this.renderer.setPixelRatio(clampedPr);
     this.renderer.setSize(w, h);
     if (this.composer) {
@@ -901,6 +933,84 @@ export class KampungEngine {
       );
     }
   };
+
+  private getTargetPixelRatio(): number {
+    if (this.isSoftwareGl) return 1;
+    const dpr = window.devicePixelRatio || 1;
+    const cap =
+      this.graphicsQuality === 'rendah'
+        ? 1.0
+        : this.graphicsQuality === 'sedang'
+          ? this.isMobileDevice
+            ? 1.25
+            : 1.5
+          : this.isMobileDevice
+            ? 1.5
+            : 2.0;
+    return Math.max(0.65, Math.min(dpr, cap) * this.pixelRatioScale);
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality) {
+    if (this.graphicsQuality === quality) return;
+    this.graphicsQuality = quality;
+    this.pixelRatioScale = 1.0;
+    this.applyGraphicsQuality(quality);
+  }
+
+  private applyGraphicsQuality(quality: GraphicsQuality) {
+    const useShadows = !this.isSoftwareGl && quality !== 'rendah';
+    this.renderer.shadowMap.enabled = useShadows;
+    this.sunLight.castShadow = useShadows;
+    if (useShadows) {
+      const nextRes =
+        quality === 'tinggi'
+          ? this.isMobileDevice
+            ? 1536
+            : 2048
+          : 1024;
+      const nextHalf =
+        quality === 'tinggi'
+          ? this.isMobileDevice
+            ? 46
+            : 58
+          : 38;
+      if (nextRes !== this.shadowMapRes || nextHalf !== this.shadowFrustumHalf) {
+        this.shadowMapRes = nextRes;
+        this.shadowFrustumHalf = nextHalf;
+        this.sunLight.shadow.mapSize.set(nextRes, nextRes);
+        this.sunLight.shadow.camera.left = -nextHalf;
+        this.sunLight.shadow.camera.right = nextHalf;
+        this.sunLight.shadow.camera.top = nextHalf;
+        this.sunLight.shadow.camera.bottom = -nextHalf;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.lodDistance = quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 220;
+
+    // Scale instanced grass tufts count smoothly with zero rebuild
+    if (this.grassTuftMaxCount > 0) {
+      const ratio = quality === 'rendah' ? 0.3 : quality === 'sedang' ? 0.65 : 1.0;
+      const nextCount = Math.max(0, Math.round(this.grassTuftMaxCount * ratio));
+      if (this.grassTuftInstA) this.grassTuftInstA.count = nextCount;
+      if (this.grassTuftInstB) this.grassTuftInstB.count = nextCount;
+    }
+
+    // Scale rain streak draw count
+    if (this.rainLines && this.rainTotalCount > 0) {
+      const ratio = quality === 'rendah' ? 0.42 : quality === 'sedang' ? 0.72 : 1.0;
+      this.rainLines.geometry.setDrawRange(0, Math.max(20, Math.round(this.rainTotalCount * ratio)) * 2);
+    }
+
+    const pr = this.getTargetPixelRatio();
+    this.renderer.setPixelRatio(pr);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+    }
+    this.handleResize();
+  }
 
   private handleKeyDown = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
@@ -1067,23 +1177,31 @@ export class KampungEngine {
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
     if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewYaw -= deltaYaw * 0.011;
-      this.charPreviewPitch = THREE.MathUtils.clamp(
-        this.charPreviewPitch + deltaPitch * 0.0045,
+      this.charPreviewYawTarget -= deltaYaw * 0.011;
+      this.charPreviewPitchTarget = THREE.MathUtils.clamp(
+        this.charPreviewPitchTarget + deltaPitch * 0.0045,
         -0.18,
         0.52
       );
       this.charPreviewIdleTimer = 4.5;
       return;
     }
-    // Crisp, zero-lag camera rotation for mobile touch & mouse drag
-    this.camYaw -= deltaYaw * 0.0115;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + deltaPitch * 0.0055, 0.2, 1.08);
+    // Smoothly damped camera orbit target for responsive, silky-smooth rotation
+    this.camYawTarget -= deltaYaw * 0.0115;
+    this.camPitchTarget = THREE.MathUtils.clamp(
+      this.camPitchTarget + deltaPitch * 0.0055,
+      0.2,
+      1.08
+    );
   }
 
   public zoomCamera(deltaDist: number) {
     if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 1.85, 6.0);
+      this.charPreviewDistTarget = THREE.MathUtils.clamp(
+        this.charPreviewDistTarget + deltaDist * 0.45,
+        1.85,
+        6.0
+      );
       return;
     }
     const activeFocus = this.transformPreview?.focusDist ?? this.adTransformPreview?.focusDist;
@@ -1100,10 +1218,10 @@ export class KampungEngine {
   public setCameraMode(mode: 'normal' | 'alley') {
     this.camMode = mode;
     if (mode === 'alley') {
-      this.camPitch = 0.96;
+      this.camPitchTarget = 0.96;
       this.camDistTarget = Math.max(this.camDistTarget, 12.8);
     } else {
-      this.camPitch = 0.42;
+      this.camPitchTarget = 0.42;
       this.camDistTarget = 9.8;
     }
   }
@@ -1445,9 +1563,9 @@ export class KampungEngine {
     const footprintSpan = Math.max(width, depth, height * 0.9);
     const focusDist = THREE.MathUtils.clamp(footprintSpan * 1.9 + 8.5, 13.5, 36.0);
     const prevCamDistTarget = this.camDistTarget;
-    const prevCamPitch = this.camPitch;
+    const prevCamPitch = this.camPitchTarget;
     this.camDistTarget = focusDist;
-    this.camPitch = Math.max(this.camPitch, 0.58);
+    this.camPitchTarget = Math.max(this.camPitchTarget, 0.58);
 
     this.transformPreview = {
       buildingId: input.buildingId,
@@ -1549,7 +1667,7 @@ export class KampungEngine {
     this.scene.remove(tp.guideGroup);
     disposeNonSharedResources(tp.guideGroup);
     this.camDistTarget = tp.prevCamDistTarget;
-    this.camPitch = tp.prevCamPitch;
+    this.camPitchTarget = tp.prevCamPitch;
   }
 
   private buildAdGuideGroup(width: number): {
@@ -1624,10 +1742,10 @@ export class KampungEngine {
     this.scene.add(guideGroup);
 
     const prevCamDistTarget = this.camDistTarget;
-    const prevCamPitch = this.camPitch;
+    const prevCamPitch = this.camPitchTarget;
     const focusDist = Math.max(10.5, Math.min(26, safeSlot.width * 1.9 + 6));
     this.camDistTarget = focusDist;
-    this.camPitch = 0.42;
+    this.camPitchTarget = 0.42;
 
     this.adTransformPreview = {
       slot: safeSlot,
@@ -1717,7 +1835,7 @@ export class KampungEngine {
     }
 
     this.camDistTarget = ap.prevCamDistTarget;
-    this.camPitch = ap.prevCamPitch;
+    this.camPitchTarget = ap.prevCamPitch;
   }
 
   public screenPointToGround(clientX: number, clientY: number): { x: number; z: number } | null {
@@ -1935,11 +2053,17 @@ export class KampungEngine {
     this.prevCharPreview = Boolean(next.charPreview);
     if (enteringCharPreview) {
       this.charPreviewYaw = 0.2;
+      this.charPreviewYawTarget = 0.2;
       this.charPreviewPitch = 0.08;
+      this.charPreviewPitchTarget = 0.08;
       this.charPreviewDist = 3.85;
+      this.charPreviewDistTarget = 3.85;
       this.charPreviewIdleTimer = 1.6;
     }
     this.state = { ...next };
+    if (next.graphicsQuality && next.graphicsQuality !== this.graphicsQuality) {
+      this.setGraphicsQuality(next.graphicsQuality);
+    }
     if (this.bokehPass) {
       this.bokehPass.enabled = Boolean(next.dofEnabled);
     }
@@ -1980,6 +2104,7 @@ export class KampungEngine {
     this.playerZ = 4.5;
     this.playerYaw = Math.PI;
     this.camYaw = 0;
+    this.camYawTarget = 0;
     this.ensurePlayerUnstuck(true);
     if (this.playerRig) {
       this.playerRig.root.position.set(this.playerX, 0, this.playerZ);
@@ -2033,6 +2158,10 @@ export class KampungEngine {
     this.windowMats = [];
     this.wetRoadMats = [];
     this.wetRoadBaseRoughness = [];
+    this.wetRoadBaseColors = [];
+    this.grassTuftInstA = null;
+    this.grassTuftInstB = null;
+    this.grassTuftMaxCount = 0;
     this.riverWaterMat = null;
     this.floodMesh = null;
     this.floodMat = null;
@@ -2053,10 +2182,10 @@ export class KampungEngine {
       new THREE.MeshStandardMaterial({
         map: this.textures.grass,
         normalMap: this.textures.grassNormal,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(0.8, 0.8),
         roughnessMap: this.textures.grassRoughness,
         aoMap: this.textures.grassAo,
-        aoMapIntensity: 0.48,
+        aoMapIntensity: 0.55,
         roughness: 1.0,
       })
     );
@@ -2069,6 +2198,7 @@ export class KampungEngine {
     const registerWetRoad = (mat: THREE.MeshPhysicalMaterial, baseRough: number) => {
       this.wetRoadMats.push(mat);
       this.wetRoadBaseRoughness.push(baseRough);
+      this.wetRoadBaseColors.push(mat.color.clone());
       return mat;
     };
     const roadBaseR = jalanLv === 3 ? 0.84 : jalanLv === 2 ? 0.92 : 0.98;
@@ -2077,14 +2207,14 @@ export class KampungEngine {
         color: jalanLv === 3 ? 0x66707c : jalanLv === 2 ? 0x9fa8b4 : 0xffffff,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.65, 0.65),
+        normalScale: new THREE.Vector2(0.7, 0.7),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
-        aoMapIntensity: 0.42,
+        aoMapIntensity: 0.52,
         roughness: roadBaseR,
         clearcoat: 0.04,
         clearcoatRoughness: 0.35,
-        envMapIntensity: 1.0,
+        envMapIntensity: 1.05,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
@@ -2097,14 +2227,14 @@ export class KampungEngine {
         color: jalanLv === 3 ? 0x5c6672 : jalanLv === 2 ? 0x96a0ac : 0xf4f7fa,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.6, 0.6),
+        normalScale: new THREE.Vector2(0.65, 0.65),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
-        aoMapIntensity: 0.4,
+        aoMapIntensity: 0.48,
         roughness: customBaseR,
         clearcoat: 0.04,
         clearcoatRoughness: 0.35,
-        envMapIntensity: 1.0,
+        envMapIntensity: 1.05,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -2113,7 +2243,16 @@ export class KampungEngine {
     );
     const curbMat =
       jalanLv >= 2
-        ? new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.88 })
+        ? new THREE.MeshStandardMaterial({
+            color: 0xd9dde2,
+            map: this.textures.concrete,
+            normalMap: this.textures.concreteNormal,
+            normalScale: new THREE.Vector2(0.45, 0.45),
+            roughnessMap: this.textures.concreteRoughness,
+            aoMap: this.textures.concreteAo,
+            aoMapIntensity: 0.45,
+            roughness: 1.0,
+          })
         : null;
     const stripeMat =
       jalanLv === 3
@@ -2125,38 +2264,57 @@ export class KampungEngine {
     const highwayCenterStripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const gangKecilMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
-        color: 0xc8b39b,
-        map: this.textures.asphalt,
-        normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.7, 0.7),
-        roughnessMap: this.textures.asphaltRoughness,
-        aoMap: this.textures.asphaltAo,
-        aoMapIntensity: 0.45,
-        roughness: 0.98,
+        color: 0xe6d6c3,
+        map: this.textures.soil,
+        normalMap: this.textures.soilNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: this.textures.soilRoughness,
+        aoMap: this.textures.soilAo,
+        aoMapIntensity: 0.52,
+        roughness: 0.96,
         clearcoat: 0.02,
-        clearcoatRoughness: 0.4,
+        clearcoatRoughness: 0.42,
         envMapIntensity: 0.9,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
-      0.98
+      0.96
     );
-    const trotoarMat = new THREE.MeshStandardMaterial({
-      color: 0xdbe2ea,
-      normalMap: this.textures.plasterNormal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-      roughness: 0.82,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+    const trotoarMat = registerWetRoad(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xe2e8f0,
+        map: this.textures.concrete,
+        normalMap: this.textures.concreteNormal,
+        normalScale: new THREE.Vector2(0.62, 0.62),
+        roughnessMap: this.textures.concreteRoughness,
+        aoMap: this.textures.concreteAo,
+        aoMapIntensity: 0.5,
+        roughness: 0.9,
+        clearcoat: 0.03,
+        clearcoatRoughness: 0.38,
+        envMapIntensity: 0.95,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      }),
+      0.9
+    );
+    const trotoarCurbMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4859,
+      map: this.textures.concrete,
+      normalMap: this.textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: this.textures.concreteRoughness,
+      roughness: 0.92,
     });
-    const trotoarCurbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
     const riverBankMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      normalMap: this.textures.plasterNormal,
-      normalScale: new THREE.Vector2(0.6, 0.6),
-      roughness: 0.9,
+      color: 0x707f91,
+      map: this.textures.concrete,
+      normalMap: this.textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: this.textures.concreteRoughness,
+      roughness: 0.92,
     });
     if (!this.riverTex) {
       this.riverTex = createRiverTexture();
@@ -2941,7 +3099,10 @@ export class KampungEngine {
           this.textures,
           this.renderer.capabilities.getMaxAnisotropy()
         );
-        if (mm.lampBulbs[0]) this.windowMats.push(mm.lampBulbs[0]);
+        if (mm.lampBulbs[0]) {
+          this.windowMats.push(mm.lampBulbs[0]);
+          this.windowMatScales.set(mm.lampBulbs[0], 0.85 + ((Math.abs(Math.round(b.cx + b.cz)) % 5) * 0.1));
+        }
         mm.lampBulbs.slice(1).forEach((m) => this.lampBulbMats.push(m));
         const mmLight = new THREE.PointLight(0xfff4d4, 0, 16, 1.6);
         mmLight.position.set(0, 3.2, edgeD / 2 + 1.8);
@@ -3733,7 +3894,7 @@ export class KampungEngine {
         const treeId = `auto_tree_h_${idx}`;
         if (this.overrides[treeId]?.demolished) continue;
         const [tx, tz, ts] = horizonTrees[idx];
-        const tree = buildTree(ts, this.textures);
+        const tree = buildTree(ts, this.textures, idx + 100);
         tree.position.set(tx, 0, tz);
         tree.userData = {
           buildingId: treeId,
@@ -4168,7 +4329,7 @@ export class KampungEngine {
       const treeId = `auto_tree_r_${idx}`;
       if (this.overrides[treeId]?.demolished) continue;
       const [tx, tz, ts] = treeRing[idx];
-      const tree = buildTree(ts, this.textures);
+      const tree = buildTree(ts, this.textures, idx + 1);
       tree.position.set(tx, 0, tz);
       tree.userData = {
         buildingId: treeId,
@@ -4177,6 +4338,83 @@ export class KampungEngine {
       };
       this.worldGroup.add(tree);
       this.buildingObjects.push(tree);
+    }
+
+    // GPU-instanced crossed grass tufts field (2 draw calls total, varied scale & natural color tints)
+    {
+      const tuftMax = 280;
+      const tuftGeo = new THREE.PlaneGeometry(0.82, 0.62);
+      tuftGeo.translate(0, 0.28, 0);
+      const tuftMat = new THREE.MeshStandardMaterial({
+        map: this.textures.grassTuftCutout,
+        alphaTest: 0.42,
+        transparent: false,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+        metalness: 0.0,
+      });
+      const instA = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftMax);
+      const instB = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftMax);
+      instA.receiveShadow = true;
+      instB.receiveShadow = true;
+      const dummy = new THREE.Object3D();
+      const tint = new THREE.Color();
+      const tintPalette = [0xffffff, 0xe8f7c4, 0xd4eda4, 0xf2f7d4, 0xc4e095];
+      let placed = 0;
+      const maxR = Math.min(115, Math.max(46, this.map.radius * 0.85));
+      for (let attempt = 0; attempt < tuftMax * 4 && placed < tuftMax; attempt++) {
+        const s1 = Math.sin(attempt * 12.9898 + 1.23) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(attempt * 78.233 + 4.56) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+        const s3 = Math.sin(attempt * 37.719 + 7.89) * 43758.5453;
+        const r3 = s3 - Math.floor(s3);
+        const ang = r1 * Math.PI * 2;
+        const rad = 12 + Math.sqrt(r2) * (maxR - 12);
+        const gx = Math.cos(ang) * rad;
+        const gz = Math.sin(ang) * rad;
+        // Skip footprints inside roads or buildings
+        if (this.collidersCheckSlide(gx, gz)) continue;
+        const onRoad = this.map.roads.some((rd) => {
+          const hw = (rd.width || 3) * 0.5 + 0.65;
+          for (let i = 0; i < rd.points.length - 1; i++) {
+            const a = rd.points[i];
+            const b = rd.points[i + 1];
+            if (pointToSegmentDistSq(gx, gz, a.x, a.z, b.x, b.z) < hw * hw) return true;
+          }
+          return false;
+        });
+        if (onRoad) continue;
+        const scale = 0.72 + r3 * 0.75;
+        const rotY = r1 * Math.PI * 2;
+        dummy.position.set(gx, 0, gz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(scale, scale * (0.85 + r2 * 0.35), scale);
+        dummy.updateMatrix();
+        instA.setMatrixAt(placed, dummy.matrix);
+        dummy.rotation.set(0, rotY + Math.PI * 0.5, 0);
+        dummy.updateMatrix();
+        instB.setMatrixAt(placed, dummy.matrix);
+        tint.setHex(tintPalette[placed % tintPalette.length]);
+        instA.setColorAt(placed, tint);
+        instB.setColorAt(placed, tint);
+        placed++;
+      }
+      this.grassTuftMaxCount = placed;
+      const ratio =
+        this.graphicsQuality === 'rendah' ? 0.3 : this.graphicsQuality === 'sedang' ? 0.65 : 1.0;
+      const activeTufts = Math.max(0, Math.round(placed * ratio));
+      instA.count = activeTufts;
+      instB.count = activeTufts;
+      instA.instanceMatrix.needsUpdate = true;
+      instB.instanceMatrix.needsUpdate = true;
+      if (instA.instanceColor) instA.instanceColor.needsUpdate = true;
+      if (instB.instanceColor) instB.instanceColor.needsUpdate = true;
+      instA.computeBoundingSphere();
+      instB.computeBoundingSphere();
+      this.grassTuftInstA = instA;
+      this.grassTuftInstB = instB;
+      this.worldGroup.add(instA, instB);
     }
 
     // Spawn 4 julid NPCs + Mba Sri
@@ -4278,6 +4516,10 @@ export class KampungEngine {
     this.rainLines = new THREE.LineSegments(geo, mat);
     this.rainLines.visible = false;
     this.rainLines.frustumCulled = false;
+    this.rainTotalCount = count;
+    const rainRatio =
+      this.graphicsQuality === 'rendah' ? 0.42 : this.graphicsQuality === 'sedang' ? 0.72 : 1.0;
+    geo.setDrawRange(0, Math.max(20, Math.round(count * rainRatio)) * 2);
     this.rainPositions = positions;
     this.scene.add(this.rainLines);
   }
@@ -4529,6 +4771,8 @@ export class KampungEngine {
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
       const built = buildVehicleMesh(kind, color);
+      const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
+      built.group.scale.setScalar(vScale);
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       const t = (i * 0.381966) % 1;
       const laneOffset = isCar
@@ -4537,6 +4781,8 @@ export class KampungEngine {
           ? 1.05 + (i % 2) * 0.25
           : 0.85;
       const speed = isCar ? 6.0 + (i % 3) * 1.3 : 6.8 + (i % 3) * 1.3;
+      const initYaw = Math.atan2(seg.dx * dir, seg.dz * dir);
+      built.group.rotation.y = initYaw;
       this.trafficGroup.add(built.group);
       this.vehicles.push({
         kind,
@@ -4549,6 +4795,7 @@ export class KampungEngine {
         laneOffset,
         x: seg.ax,
         z: seg.az,
+        yaw: initYaw,
         hornCooldown: 0,
         passSoundCooldown: 1 + (i % 4) * 0.4,
       });
@@ -4599,8 +4846,17 @@ export class KampungEngine {
       const pz = seg.az + (seg.bz - seg.az) * v.t + leftZ * v.laneOffset;
       v.x = px;
       v.z = pz;
+      const distFromPlayer = Math.hypot(px - this.playerX, pz - this.playerZ);
+      const inLod = distFromPlayer <= this.lodDistance;
+      v.group.visible = inLod;
+      if (!inLod) continue;
       v.group.position.set(px, 0, pz);
-      v.group.rotation.y = Math.atan2(vxDir, vzDir);
+      const targetYaw = Math.atan2(vxDir, vzDir);
+      let yawDiff = targetYaw - v.yaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      v.yaw += yawDiff * (1 - Math.exp(-9 * dt));
+      v.group.rotation.y = v.yaw;
       v.headlightMat.emissiveIntensity = beamGlow;
 
       if (isPlaying) {
@@ -5367,18 +5623,33 @@ export class KampungEngine {
       _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.5);
       this.sunLight.intensity *= 0.6;
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 76, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 340, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 72, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 320, Math.min(1, dt * 1.5));
       timeBucket = nightFactor > 0.5 ? 'overcast_night' : 'overcast_day';
     } else {
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 105, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 480, Math.min(1, dt * 1.5));
+      const baseNear = THREE.MathUtils.lerp(96 - eveningFactor * 20, 62, nightFactor);
+      const baseFar = THREE.MathUtils.lerp(430 - eveningFactor * 80, 290, nightFactor);
+      fog.near = THREE.MathUtils.lerp(fog.near, baseNear, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, baseFar, Math.min(1, dt * 1.5));
     }
 
     (this.scene.background as THREE.Color).lerp(_skyTmp, Math.min(1, dt * 2.5));
     (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
     this.sunLight.color.copy(_sunTmp);
+    // Soften directional shadow penumbra at dawn/dusk/night for natural daylight feel
+    if (this.sunLight.castShadow) {
+      const targetShadowRadius =
+        this.graphicsQuality === 'tinggi'
+          ? THREE.MathUtils.lerp(2.4 + eveningFactor * 1.3, 4.2, nightFactor)
+          : THREE.MathUtils.lerp(1.9 + eveningFactor * 0.9, 3.0, nightFactor);
+      this.sunLight.shadow.radius = THREE.MathUtils.damp(
+        this.sunLight.shadow.radius,
+        targetShadowRadius,
+        3,
+        dt
+      );
+    }
 
     // Move sun shadow frustum in exact shadow-texel increments to eliminate shadow swimming
     const texelSize = (this.shadowFrustumHalf * 2) / Math.max(1, this.shadowMapRes);
@@ -5387,6 +5658,15 @@ export class KampungEngine {
     this.sunLight.target.position.set(sx, 0, sz);
     this.sunLight.position.set(sx + _sunOffsetTmp.x, _sunOffsetTmp.y, sz + _sunOffsetTmp.z);
     this.sunLight.target.updateMatrixWorld();
+
+    // Rim backlight opposite the sun for subtle 3D silhouette depth
+    this.rimLight.position.set(sx - _sunOffsetTmp.x * 0.75, Math.max(14, _sunOffsetTmp.y * 0.6), sz - _sunOffsetTmp.z * 0.75);
+    this.rimLight.color.lerp(nightFactor > 0.5 ? _hemiSkyNight : isRain ? _hemiSkyRain : _hemiSkyDay, Math.min(1, dt * 2));
+    this.rimLight.intensity = THREE.MathUtils.lerp(
+      isRain ? 0.3 : 0.44 + eveningFactor * 0.14,
+      0.28,
+      nightFactor
+    );
 
     // Dynamic sky/ground hemisphere fill & subtle environment reflections across assets
     _hemiSkyTmp.copy(isRain ? _hemiSkyRain : _hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
@@ -5399,8 +5679,8 @@ export class KampungEngine {
       nightFactor
     );
     const targetEnvIntensity = THREE.MathUtils.lerp(
-      isRain ? 0.32 : 0.42,
-      0.28,
+      isRain ? 0.46 : 0.48,
+      0.34,
       nightFactor
     );
     this.scene.environmentIntensity = THREE.MathUtils.lerp(
@@ -5438,7 +5718,7 @@ export class KampungEngine {
     su.uTime.value = elapsed;
     this.skyDome.mesh.position.set(this.playerX, 0, this.playerZ);
 
-    // Refresh PMREM environment map only when lighting/weather bucket shifts (zero frame stalls)
+    // Refresh PMREM environment map aligned with the actual sun direction when bucket shifts
     if (timeBucket !== this.envBucket) {
       this.envBucket = timeBucket;
       const oldRt = this.envTarget;
@@ -5448,27 +5728,33 @@ export class KampungEngine {
         _skyTmp,
         _groundTmp,
         _sunTmp,
-        this.sunLight.intensity
+        this.sunLight.intensity,
+        _sunDirTmp
       );
       this.scene.environment = this.envTarget.texture;
       oldRt?.dispose();
     }
 
-    // Dynamic wet-road sheen & sky Fresnel reflection during rain (SSR-style wet asphalt)
-    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.82) : 0.0;
+    // Dynamic wet-road darkening + sheen & sky Fresnel reflection during rain
+    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.84) : 0.0;
     if (Math.abs(targetWet - this.roadWetness) > 0.002) {
       this.roadWetness = THREE.MathUtils.lerp(this.roadWetness, targetWet, Math.min(1, dt * 0.9));
+      const darken = THREE.MathUtils.lerp(1.0, 0.74, this.roadWetness);
       for (let i = 0; i < this.wetRoadMats.length; i++) {
         const m = this.wetRoadMats[i];
         const baseR = this.wetRoadBaseRoughness[i];
-        m.roughness = THREE.MathUtils.lerp(baseR, 0.34, this.roadWetness);
-        m.clearcoat = THREE.MathUtils.lerp(0.04, 0.92, this.roadWetness);
-        m.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.08, this.roadWetness);
-        m.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.05, this.roadWetness);
+        const baseCol = this.wetRoadBaseColors[i];
+        if (baseCol) {
+          m.color.setRGB(baseCol.r * darken, baseCol.g * darken, baseCol.b * darken);
+        }
+        m.roughness = THREE.MathUtils.lerp(baseR, 0.26, this.roadWetness);
+        m.clearcoat = THREE.MathUtils.lerp(0.04, 0.96, this.roadWetness);
+        m.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.06, this.roadWetness);
+        m.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.25, this.roadWetness);
       }
     }
     if (this.riverWaterMat) {
-      this.riverWaterMat.envMapIntensity = isRain ? 1.25 : 1.75;
+      this.riverWaterMat.envMapIntensity = isRain ? 1.35 : 1.85;
     }
 
     // Atmospheric particles (sunlit dust / night fireflies / rain mist)
@@ -5538,7 +5824,8 @@ export class KampungEngine {
       bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
     }
     for (const wm of this.windowMats) {
-      wm.emissiveIntensity = 0.05 + lampFactor * 1.15;
+      const wScale = this.windowMatScales.get(wm) ?? 1.0;
+      wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
     }
     // Forehead LED Headlamp (auto at dusk/night/rain, or manually forced ON/OFF)
     const hm = this.state.headlampMode ?? 'auto';
@@ -5567,6 +5854,16 @@ export class KampungEngine {
       const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.getElapsedTime();
 
+      // Lightweight FPS emitter (~2x/sec) for graphics settings / performance readout
+      this.fpsAccumTime += rawDt;
+      this.fpsAccumFrames += 1;
+      if (this.fpsAccumTime >= 0.5) {
+        const fps = Math.max(1, Math.min(144, Math.round(this.fpsAccumFrames / this.fpsAccumTime)));
+        this.fpsAccumTime = 0;
+        this.fpsAccumFrames = 0;
+        this.callbacks.onFpsUpdate?.(fps);
+      }
+
       // Quiet adaptive pixel-ratio governor for smooth FPS on lower-end phones
       if (!this.isSoftwareGl && document.visibilityState === 'visible' && rawDt > 0.002 && rawDt < 0.25) {
         const frameMs = rawDt * 1000;
@@ -5585,20 +5882,20 @@ export class KampungEngine {
             this.perfGoodAccum = Math.max(0, this.perfGoodAccum - rawDt * 0.5);
           }
 
-          const minScale = this.isMobileDevice ? 0.74 : 0.8;
+          const minScale = this.graphicsQuality === 'rendah' ? 0.72 : this.isMobileDevice ? 0.76 : 0.82;
           let nextScale = this.pixelRatioScale;
           if (this.perfBadAccum >= 2.0 && this.pixelRatioScale > minScale) {
-            nextScale = Math.max(minScale, this.pixelRatioScale - 0.13);
+            nextScale = Math.max(minScale, this.pixelRatioScale - 0.12);
             this.perfBadAccum = 0;
             this.perfCooldown = 3.5;
           } else if (this.perfGoodAccum >= 4.5 && this.pixelRatioScale < 1.0) {
-            nextScale = Math.min(1.0, this.pixelRatioScale + 0.12);
+            nextScale = Math.min(1.0, this.pixelRatioScale + 0.1);
             this.perfGoodAccum = 0;
             this.perfCooldown = 4.0;
           }
           if (Math.abs(nextScale - this.pixelRatioScale) > 0.01) {
             this.pixelRatioScale = nextScale;
-            const pr = Math.max(0.65, this.basePixelRatio * this.pixelRatioScale);
+            const pr = this.getTargetPixelRatio();
             this.renderer.setPixelRatio(pr);
             if (this.composer) this.composer.setPixelRatio(pr);
           }
@@ -5858,9 +6155,13 @@ export class KampungEngine {
             }
           }
           const spd = t.kind === 'maling' ? 3.5 : 2.3;
-          t.vx = THREE.MathUtils.lerp(t.vx, Math.sin(t.wanderAngle) * spd, Math.min(1, dt * 5));
-          t.vz = THREE.MathUtils.lerp(t.vz, Math.cos(t.wanderAngle) * spd, Math.min(1, dt * 5));
-          t.rig.root.rotation.y = Math.atan2(t.vx, t.vz);
+          t.vx = THREE.MathUtils.lerp(t.vx, Math.sin(t.wanderAngle) * spd, 1 - Math.exp(-5 * dt));
+          t.vz = THREE.MathUtils.lerp(t.vz, Math.cos(t.wanderAngle) * spd, 1 - Math.exp(-5 * dt));
+          const threatTargetYaw = Math.atan2(t.vx, t.vz);
+          let tYawDiff = threatTargetYaw - t.rig.root.rotation.y;
+          while (tYawDiff > Math.PI) tYawDiff -= Math.PI * 2;
+          while (tYawDiff < -Math.PI) tYawDiff += Math.PI * 2;
+          t.rig.root.rotation.y += tYawDiff * (1 - Math.exp(-10 * dt));
           t.walkTime += dt * (t.kind === 'maling' ? 12 : 8);
           const sw = Math.sin(t.walkTime) * 0.55;
           t.rig.leftLeg.rotation.x = sw;
@@ -5953,7 +6254,7 @@ export class KampungEngine {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         turnDiff = diff;
-        this.playerYaw += diff * Math.min(1, dt * 12);
+        this.playerYaw += diff * (1 - Math.exp(-12 * dt));
       }
 
       // Weighted acceleration / deceleration for grounded movement feel
@@ -6090,13 +6391,20 @@ export class KampungEngine {
       }
     }
 
+    // Smoothly damp camera orbit yaw/pitch/zoom targets for buttery motion
+    this.camYaw = THREE.MathUtils.damp(this.camYaw, this.camYawTarget, 18, dt);
+    this.camPitch = THREE.MathUtils.damp(this.camPitch, this.camPitchTarget, 16, dt);
+
     // Camera choreography
     if (this.state.screen === 'title' && this.state.charPreview) {
       if (this.charPreviewIdleTimer > 0) {
         this.charPreviewIdleTimer -= dt;
       } else {
-        this.charPreviewYaw += dt * 0.1;
+        this.charPreviewYawTarget += dt * 0.1;
       }
+      this.charPreviewYaw = THREE.MathUtils.damp(this.charPreviewYaw, this.charPreviewYawTarget, 14, dt);
+      this.charPreviewPitch = THREE.MathUtils.damp(this.charPreviewPitch, this.charPreviewPitchTarget, 14, dt);
+      this.charPreviewDist = THREE.MathUtils.damp(this.charPreviewDist, this.charPreviewDistTarget, 12, dt);
       const angle = this.playerYaw + this.charPreviewYaw;
       const dist = this.charPreviewDist;
       const horiz = Math.cos(this.charPreviewPitch) * dist;
@@ -6263,7 +6571,8 @@ export class KampungEngine {
       const useComposer =
         this.composer &&
         !this.isSoftwareGl &&
-        (!this.isMobileDevice || Boolean(this.bokehPass?.enabled));
+        this.graphicsQuality !== 'rendah' &&
+        (this.graphicsQuality === 'tinggi' || !this.isMobileDevice || Boolean(this.bokehPass?.enabled));
       if (useComposer && this.composer) {
         this.composer.render();
       } else {
@@ -6467,6 +6776,16 @@ export class KampungEngine {
   }
 
   private updateSteamParticles(dt: number, elapsed: number) {
+    this.lodTimer += dt;
+    if (this.lodTimer >= 0.25) {
+      this.lodTimer = 0;
+      const maxDistSq = Math.pow(this.lodDistance * 0.65, 2);
+      for (const p of this.steamParticles) {
+        const dx = p.ox - this.playerX;
+        const dz = p.oz - this.playerZ;
+        p.sprite.visible = dx * dx + dz * dz <= maxDistSq;
+      }
+    }
     this.advanceSpriteList(this.steamParticles, dt, elapsed);
     this.advanceSpriteList(this.damageSmokeParticles, dt, elapsed);
   }

@@ -267,6 +267,7 @@ export function attachPresetAvatarToRig(
 
       let activeMode: 'idle' | 'walk' | 'run' = 'idle';
       let currentAct: THREE.AnimationAction | null = idleAct ?? walkAct;
+      let currentTimeScale = 1.0;
       if (currentAct) {
         currentAct.reset().play();
       }
@@ -276,18 +277,25 @@ export function attachPresetAvatarToRig(
       rig.updateExternalAnim = (dt: number, moving: boolean, sprinting: boolean) => {
         if (!mixer) return;
         const nextMode: 'idle' | 'walk' | 'run' = moving ? (sprinting ? 'run' : 'walk') : 'idle';
+        const targetTimeScale = nextMode === 'run' && runAct === walkAct ? 1.52 : 1.0;
         if (nextMode !== activeMode) {
           const target =
             nextMode === 'run' ? runAct : nextMode === 'walk' ? walkAct : idleAct;
           if (target && target !== currentAct) {
-            target.reset().setEffectiveTimeScale(nextMode === 'run' && runAct === walkAct ? 1.55 : 1.0);
+            const fadeSec = nextMode === 'run' ? 0.18 : 0.26;
+            target.reset().setEffectiveTimeScale(targetTimeScale);
+            target.setEffectiveWeight(1);
             target.play();
             if (currentAct) {
-              currentAct.crossFadeTo(target, 0.2, false);
+              currentAct.crossFadeTo(target, fadeSec, false);
             }
             currentAct = target;
+            currentTimeScale = targetTimeScale;
           }
           activeMode = nextMode;
+        } else if (currentAct) {
+          currentTimeScale = THREE.MathUtils.damp(currentTimeScale, targetTimeScale, 9, dt);
+          currentAct.setEffectiveTimeScale(currentTimeScale);
         }
         mixer.update(dt);
       };

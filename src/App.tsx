@@ -35,6 +35,7 @@ import {
   ArrowRight,
   Camera,
   Check,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -60,6 +61,8 @@ import {
   FacilityDamage,
   FacilityKey,
   FacilityLevels,
+  GRAPHICS_QUALITY_OPTIONS,
+  GraphicsQuality,
   InteractionPrompt,
   AnnouncementPriority,
   LandmarkAnchor,
@@ -544,6 +547,21 @@ export default function App() {
       return false;
     }
   });
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => {
+    try {
+      const saved = localStorage.getItem('oyi_graphics_quality_v1');
+      if (saved === 'rendah' || saved === 'sedang' || saved === 'tinggi') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    const isSmallOrTouch =
+      typeof window !== 'undefined' &&
+      ((typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+        Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820);
+    return isSmallOrTouch ? 'sedang' : 'tinggi';
+  });
+  const [graphicsMenuOpen, setGraphicsMenuOpen] = useState(false);
+  const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
   const [editingAdSlot, setEditingAdSlot] = useState<AdSlot | null>(null);
@@ -1439,6 +1457,7 @@ export default function App() {
           adSlots,
           headlampMode,
           dofEnabled,
+          graphicsQuality,
           charPreview: screen === 'title' && charPreviewMode,
         },
         {
@@ -1448,6 +1467,7 @@ export default function App() {
           onThreatEvent: (ev) => onThreatEventRef.current(ev),
           onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
           onFloodChange: setFloodStatus,
+          onFpsUpdate: setFpsDisplay,
         }
       );
       createdEngine = engine;
@@ -1555,6 +1575,7 @@ export default function App() {
       adSlots,
       headlampMode,
       dofEnabled,
+      graphicsQuality,
       charPreview: screen === 'title' && charPreviewMode,
     });
   }, [
@@ -1593,6 +1614,7 @@ export default function App() {
     adSlots,
     headlampMode,
     dofEnabled,
+    graphicsQuality,
   ]);
 
   // Fetch active multi-slot ads & videotrons whenever room changes (deferred until setup menu opens)
@@ -5210,6 +5232,93 @@ export default function App() {
                   >
                     <Aperture className="h-3.5 w-3.5" />
                   </button>
+                  <div className="relative pointer-events-auto ml-0.5 flex items-center">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audio.unlock();
+                        audio.playTap();
+                        setGraphicsMenuOpen((prev) => !prev);
+                      }}
+                      className={`flex h-5 items-center gap-1 rounded-full px-1.5 text-[9.5px] font-bold tabular-nums transition ${
+                        graphicsMenuOpen
+                          ? 'bg-[#fcd34d]/25 text-[#fde047]'
+                          : 'text-white/75 hover:bg-white/10'
+                      }`}
+                      aria-label="Pengaturan Grafis & FPS"
+                      title={`Grafis: ${graphicsQuality} · Ketuk untuk ubah (Rendah / Sedang / Tinggi)`}
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      {fpsDisplay !== null && (
+                        <span
+                          className={
+                            fpsDisplay >= 45
+                              ? 'text-[#6ee7b7]'
+                              : fpsDisplay >= 28
+                                ? 'text-[#fcd34d]'
+                                : 'text-rose-300'
+                          }
+                        >
+                          {fpsDisplay} FPS
+                        </span>
+                      )}
+                    </button>
+                    {graphicsMenuOpen && (
+                      <div
+                        className="absolute right-0 top-7 z-50 w-44 rounded-xl border border-white/15 bg-[#12171f] p-1.5 text-[#f4f6f8] shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold text-white/60">
+                          <span>Kualitas Grafis</span>
+                          {fpsDisplay !== null && (
+                            <span className="font-mono tabular-nums text-white/80">
+                              {fpsDisplay} FPS
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-0.5">
+                          {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
+                            const active = graphicsQuality === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  audio.playTap();
+                                  setGraphicsQuality(opt.id);
+                                  engineRef.current?.setGraphicsQuality(opt.id);
+                                  try {
+                                    localStorage.setItem('oyi_graphics_quality_v1', opt.id);
+                                  } catch {
+                                    // ignore storage errors
+                                  }
+                                  setGraphicsMenuOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition ${
+                                  active
+                                    ? 'bg-[#fcd34d] text-[#12161c]'
+                                    : 'text-white/85 hover:bg-white/10'
+                                }`}
+                              >
+                                <div>
+                                  <p className="text-[11px] font-bold leading-tight">{opt.label}</p>
+                                  <p
+                                    className={`text-[9px] leading-tight ${
+                                      active ? 'text-[#12161c]/75' : 'text-white/50'
+                                    }`}
+                                  >
+                                    {opt.hint}
+                                  </p>
+                                </div>
+                                {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={toggleMute}

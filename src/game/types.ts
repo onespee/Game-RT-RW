@@ -150,6 +150,18 @@ export const TROTOAR_STYLE_OPTIONS: Array<{
   { id: 'lengkap', label: 'Lengkap', hint: 'Bunga, lampu & kursi', swatch: '#34d399' },
 ];
 
+export type GraphicsQuality = 'rendah' | 'sedang' | 'tinggi';
+
+export const GRAPHICS_QUALITY_OPTIONS: Array<{
+  id: GraphicsQuality;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'rendah', label: 'Rendah', hint: 'Hemat baterai & paling lancar (HP)' },
+  { id: 'sedang', label: 'Sedang', hint: 'Seimbang visual & FPS' },
+  { id: 'tinggi', label: 'Tinggi', hint: 'Bayangan tajam, bloom & detail penuh' },
+];
+
 export const ROAD_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
   { hex: '#334155', label: 'Aspal Gelap' },
   { hex: '#94a3b8', label: 'Abu Beton' },

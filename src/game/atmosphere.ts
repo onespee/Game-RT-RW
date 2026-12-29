@@ -178,7 +178,8 @@ export function buildSkyEnvironmentTexture(
   horizon: THREE.Color,
   ground: THREE.Color,
   sunColor: THREE.Color,
-  sunIntensity: number
+  sunIntensity: number,
+  sunDir?: THREE.Vector3
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
 
@@ -212,25 +213,30 @@ export function buildSkyEnvironmentTexture(
   });
   envScene.add(new THREE.Mesh(domeGeo, domeMat));
 
-  // Bright sun/moon specular panel for crisp wet-road & glass highlights
-  const sunPanelGeo = new THREE.PlaneGeometry(5, 5);
+  // Bright sun/moon specular panel aligned with the actual sun direction for crisp wet-road & glass highlights
+  const sunPanelGeo = new THREE.PlaneGeometry(5.5, 5.5);
   const sunPanelMat = new THREE.MeshBasicMaterial({
-    color: sunColor.clone().multiplyScalar(Math.max(0.4, sunIntensity)),
+    color: sunColor.clone().multiplyScalar(Math.max(0.45, sunIntensity * 1.15)),
     side: THREE.DoubleSide,
   });
   const sunPanel = new THREE.Mesh(sunPanelGeo, sunPanelMat);
-  sunPanel.position.set(8, 12, 6);
+  if (sunDir && sunDir.lengthSq() > 0.001) {
+    sunPanel.position.copy(sunDir).normalize().multiplyScalar(15);
+    if (sunPanel.position.y < 3.5) sunPanel.position.y = 3.5;
+  } else {
+    sunPanel.position.set(8, 12, 6);
+  }
   sunPanel.lookAt(0, 0, 0);
   envScene.add(sunPanel);
 
   // Subtle opposite cool sky fill panel so shaded metals keep rich sheen
-  const fillPanelGeo = new THREE.PlaneGeometry(8, 6);
+  const fillPanelGeo = new THREE.PlaneGeometry(9, 6);
   const fillPanelMat = new THREE.MeshBasicMaterial({
-    color: horizon.clone().multiplyScalar(0.9),
+    color: horizon.clone().multiplyScalar(0.95),
     side: THREE.DoubleSide,
   });
   const fillPanel = new THREE.Mesh(fillPanelGeo, fillPanelMat);
-  fillPanel.position.set(-10, 5, -8);
+  fillPanel.position.set(-sunPanel.position.x * 0.7, 7, -sunPanel.position.z * 0.7);
   fillPanel.lookAt(0, 0, 0);
   envScene.add(fillPanel);
 

@@ -2846,27 +2846,50 @@ export function buildGapura(label = 'GAPURA', spanWidth = 7.4, level = 1): THREE
   return g;
 }
 
-export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group {
+export function buildTree(
+  scale = 1,
+  textures?: ProceduralTextures,
+  seed = 0
+): THREE.Group {
   const g = new THREE.Group();
+  const h = (n: number) => {
+    const s = Math.sin((seed + 1) * 12.9898 + n * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const trunkH = 2.25 + h(1) * 0.45;
+  const trunkR = 0.2 + h(2) * 0.05;
+  const barkColors = [0x6b4f3a, 0x5c4636, 0x735640, 0x5e4a3a];
   const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.32, 2.4, 7),
-    new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.94 })
+    new THREE.CylinderGeometry(trunkR, trunkR + 0.1 + h(3) * 0.04, trunkH, 7),
+    new THREE.MeshStandardMaterial({
+      color: barkColors[Math.floor(h(4) * barkColors.length)],
+      roughness: 0.94,
+    })
   );
-  trunk.position.y = 1.2;
+  trunk.position.y = trunkH * 0.5;
+  trunk.rotation.z = (h(5) - 0.5) * 0.09;
+  trunk.rotation.x = (h(6) - 0.5) * 0.07;
   trunk.castShadow = true;
   g.add(trunk);
 
-  const foliageColors = [0x3d6e3a, 0x4f8240, 0x5c8f46];
+  const foliagePalettes = [
+    [0x3d6e3a, 0x4f8240, 0x5c8f46],
+    [0x346338, 0x467942, 0x62964c],
+    [0x487435, 0x5b8a3f, 0x74a149],
+    [0x2f5e3e, 0x3f7549, 0x528d56],
+  ];
+  const foliageColors = foliagePalettes[Math.floor(h(7) * foliagePalettes.length)];
+  const topY = trunkH + 0.65;
   [
-    [0, 3.1, 0, 1.35],
-    [-0.7, 2.8, 0.3, 0.9],
-    [0.68, 2.75, -0.35, 0.95],
+    [(h(8) - 0.5) * 0.22, topY, (h(9) - 0.5) * 0.22, 1.25 + h(10) * 0.28],
+    [-0.68 - h(11) * 0.18, topY - 0.3, 0.28 + (h(12) - 0.5) * 0.22, 0.84 + h(13) * 0.22],
+    [0.65 + h(14) * 0.18, topY - 0.35, -0.32 + (h(15) - 0.5) * 0.24, 0.86 + h(16) * 0.24],
   ].forEach(([fx, fy, fz, r], i) => {
     const leaf = new THREE.Mesh(
       new THREE.DodecahedronGeometry(r, 0),
       new THREE.MeshPhysicalMaterial({
         color: foliageColors[i % foliageColors.length],
-        roughness: 0.78,
+        roughness: 0.78 + h(20 + i) * 0.1,
         sheen: 0.55,
         sheenRoughness: 0.62,
         sheenColor: new THREE.Color(0x9be06c),
@@ -2874,6 +2897,7 @@ export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group
       })
     );
     leaf.position.set(fx, fy, fz);
+    leaf.rotation.set(h(30 + i) * 0.8, h(40 + i) * Math.PI, h(50 + i) * 0.4);
     leaf.castShadow = true;
     leaf.receiveShadow = true;
     g.add(leaf);
@@ -2881,14 +2905,14 @@ export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group
 
   // Alpha-cutout foliage cards around the canopy & crisp grass tufts around the trunk base
   if (textures) {
+    const cardTints = [0xffffff, 0xdff2c8, 0xeef9d8, 0xc9e8b8];
     const cardSpecs: Array<[number, number, number, number, number, number, number]> = [
-      // [x, y, z, size, rotX, rotY, rotZ]
-      [0, 3.35, 1.05, 1.85, -0.2, 0.1, 0.1],
-      [0, 3.25, -1.08, 1.9, 0.22, Math.PI - 0.15, -0.08],
-      [1.08, 3.05, 0.12, 1.75, 0.12, Math.PI * 0.5 + 0.18, 0.1],
-      [-1.08, 3.1, -0.08, 1.78, -0.1, -Math.PI * 0.5 - 0.12, -0.08],
-      [0.65, 3.72, 0.55, 1.65, -0.78, 0.65, 0.2],
-      [-0.62, 3.68, -0.58, 1.68, 0.75, -0.55, -0.18],
+      [0, topY + 0.25, 1.05, 1.75 + h(60) * 0.28, -0.2, 0.1 + (h(61) - 0.5) * 0.25, 0.1],
+      [0, topY + 0.15, -1.08, 1.8 + h(62) * 0.28, 0.22, Math.PI - 0.15 + (h(63) - 0.5) * 0.25, -0.08],
+      [1.08, topY - 0.05, 0.12, 1.65 + h(64) * 0.25, 0.12, Math.PI * 0.5 + 0.18, 0.1],
+      [-1.08, topY, -0.08, 1.68 + h(65) * 0.25, -0.1, -Math.PI * 0.5 - 0.12, -0.08],
+      [0.65, topY + 0.62, 0.55, 1.55 + h(66) * 0.25, -0.78, 0.65 + h(67) * 0.4, 0.2],
+      [-0.62, topY + 0.58, -0.58, 1.58 + h(68) * 0.25, 0.75, -0.55 - h(69) * 0.4, -0.18],
     ];
     for (let i = 0; i < cardSpecs.length; i++) {
       const [cx, cy, cz, size, rx, ry, rz] = cardSpecs[i];
@@ -2896,7 +2920,7 @@ export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group
         new THREE.PlaneGeometry(size, size),
         new THREE.MeshStandardMaterial({
           map: textures.leafCutout,
-          color: i % 2 === 0 ? 0xffffff : 0xdff2c8,
+          color: cardTints[(i + Math.floor(h(70) * cardTints.length)) % cardTints.length],
           alphaTest: 0.45,
           transparent: false,
           side: THREE.DoubleSide,
@@ -2912,8 +2936,8 @@ export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group
     }
 
     const tuftPositions: Array<[number, number, number]> = [
-      [0.42, 0.36, 0.32],
-      [-0.45, -0.28, 1.15],
+      [0.42, 0.36, 0.32 + h(71) * 1.2],
+      [-0.45, -0.28, 1.15 + h(72) * 1.2],
     ];
     for (const [tx, tz, rotBase] of tuftPositions) {
       for (let k = 0; k < 2; k++) {
@@ -2936,7 +2960,12 @@ export function buildTree(scale = 1, textures?: ProceduralTextures): THREE.Group
     }
   }
 
-  g.scale.setScalar(scale);
+  g.rotation.y = h(80) * Math.PI * 2;
+  g.scale.set(
+    scale * (0.94 + h(81) * 0.14),
+    scale * (0.9 + h(82) * 0.24),
+    scale * (0.94 + h(83) * 0.14)
+  );
   return g;
 }
 

@@ -24,6 +24,7 @@ function finalizeLinearTexture(
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.NoColorSpace;
+  tex.channel = 0;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
@@ -170,6 +171,16 @@ export interface ProceduralTextures {
   plasterNormal: THREE.CanvasTexture;
   plasterRoughness: THREE.CanvasTexture;
   plasterAo: THREE.CanvasTexture;
+
+  soil: THREE.CanvasTexture;
+  soilNormal: THREE.CanvasTexture;
+  soilRoughness: THREE.CanvasTexture;
+  soilAo: THREE.CanvasTexture;
+
+  concrete: THREE.CanvasTexture;
+  concreteNormal: THREE.CanvasTexture;
+  concreteRoughness: THREE.CanvasTexture;
+  concreteAo: THREE.CanvasTexture;
 
   riverNormal: THREE.CanvasTexture;
 
@@ -551,11 +562,141 @@ function buildRiverNormal(size: number, maxAnisotropy: number): THREE.CanvasText
   return finalizeLinearTexture(heightToNormalCanvas(height, size, 2.2), 1, 2, maxAnisotropy);
 }
 
+function buildSoilPbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const macro = tileFbm(u, v, 3, 4, 613);
+      const clod = tileFbm(u, v, 14, 3, 733);
+      const grit = tileFbm(u, v, 32, 2, 857);
+      const damp = Math.max(0, (tileFbm(u, v, 4, 3, 941) - 0.56) * 2.1);
+
+      let r = 138 + (macro - 0.5) * 32 + (clod - 0.5) * 28 + (grit - 0.5) * 18;
+      let g = 109 + (macro - 0.5) * 24 + (clod - 0.5) * 22 + (grit - 0.5) * 14;
+      let b = 78 + (macro - 0.5) * 18 + (clod - 0.5) * 16 + (grit - 0.5) * 12;
+
+      if (damp > 0) {
+        const dt = Math.min(0.45, damp * 0.45);
+        r *= 1 - dt;
+        g *= 1 - dt * 1.05;
+        b *= 1 - dt * 1.1;
+      }
+
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      px[idx + 3] = 255;
+
+      height[i] = Math.max(0, Math.min(1, clod * 0.5 + grit * 0.35 + macro * 0.15));
+      rough[i] = Math.max(0.55, Math.min(0.98, 0.92 - damp * 0.28 + (grit - 0.5) * 0.12));
+      ao[i] = Math.max(0.52, Math.min(1.0, 0.72 + clod * 0.2 + grit * 0.08));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Small scattered river pebbles for authentic kampung lane texture
+  const rng = makeRng(3109);
+  for (let i = 0; i < 180; i++) {
+    const pxPos = rng() * size;
+    const pyPos = rng() * size;
+    const rad = 1.0 + rng() * 2.4;
+    const shade = 120 + Math.floor(rng() * 58);
+    ctx.fillStyle = `rgba(${shade}, ${shade - 8}, ${shade - 18}, 0.55)`;
+    ctx.beginPath();
+    ctx.ellipse(pxPos, pyPos, rad, rad * (0.65 + rng() * 0.35), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return {
+    soil: finalizeColorTexture(albedoC, 6, 6, maxAnisotropy),
+    soilNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 3.0), 6, 6, maxAnisotropy),
+    soilRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 6, 6, maxAnisotropy),
+    soilAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 6, 6, maxAnisotropy),
+  };
+}
+
+function buildConcretePbr(size: number, maxAnisotropy: number) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const ctx = albedoC.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const ao = new Float32Array(size * size);
+
+  const tiles = 4;
+  const cell = size / tiles;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const localY = (y % cell) / cell;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const localX = (x % cell) / cell;
+      const macro = tileFbm(u, v, 3, 3, 401);
+      const speck = tileFbm(u, v, 24, 3, 521);
+      const grain = tileHash(x, y, size, 643);
+
+      // Subtle expansion-joint seam around concrete paving slabs
+      const edgeX = Math.min(localX, 1 - localX);
+      const edgeY = Math.min(localY, 1 - localY);
+      const seam = edgeX < 0.028 || edgeY < 0.028 ? 1 : 0;
+
+      const tileId = Math.floor(y / cell) * tiles + Math.floor(x / cell);
+      const tileShift = (tileHash(tileId, 7, 32, 191) - 0.5) * 14;
+      let base = 204 + tileShift + (macro - 0.5) * 20 + (speck - 0.5) * 16 + (grain - 0.5) * 14;
+      if (seam) base -= 56;
+
+      const i = y * size + x;
+      const idx = i * 4;
+      px[idx] = Math.max(0, Math.min(255, Math.round(base)));
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(base + 2)));
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(base + 5)));
+      px[idx + 3] = 255;
+
+      height[i] = seam
+        ? 0.14
+        : Math.max(0, Math.min(1, 0.58 + (speck - 0.5) * 0.28 + (grain - 0.5) * 0.18));
+      rough[i] = seam
+        ? 0.96
+        : Math.max(0.62, Math.min(0.95, 0.8 + (speck - 0.5) * 0.18 - macro * 0.08));
+      ao[i] = seam ? 0.45 : Math.max(0.7, Math.min(1.0, 0.86 + speck * 0.14));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  return {
+    concrete: finalizeColorTexture(albedoC, 4, 4, maxAnisotropy),
+    concreteNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 2.8), 4, 4, maxAnisotropy),
+    concreteRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 4, 4, maxAnisotropy),
+    concreteAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 4, 4, maxAnisotropy),
+  };
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
   const grassSet = buildGrassPbr(256, maxAnisotropy);
   const asphaltSet = buildAsphaltPbr(256, maxAnisotropy);
   const roofSet = buildRoofPbr(256, maxAnisotropy);
   const plasterSet = buildPlasterPbr(128, maxAnisotropy);
+  const soilSet = buildSoilPbr(256, maxAnisotropy);
+  const concreteSet = buildConcretePbr(256, maxAnisotropy);
   const riverNormal = buildRiverNormal(256, maxAnisotropy);
 
   // Sarung plaid motif for Bapak
@@ -783,6 +924,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     ...asphaltSet,
     ...roofSet,
     ...plasterSet,
+    ...soilSet,
+    ...concreteSet,
     riverNormal,
     sarung,
     daster,
@@ -810,6 +953,14 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       plasterSet.plasterNormal.dispose();
       plasterSet.plasterRoughness.dispose();
       plasterSet.plasterAo.dispose();
+      soilSet.soil.dispose();
+      soilSet.soilNormal.dispose();
+      soilSet.soilRoughness.dispose();
+      soilSet.soilAo.dispose();
+      concreteSet.concrete.dispose();
+      concreteSet.concreteNormal.dispose();
+      concreteSet.concreteRoughness.dispose();
+      concreteSet.concreteAo.dispose();
       riverNormal.dispose();
       sarung.dispose();
       daster.dispose();
