@@ -3,6 +3,7 @@ import {
   BottomStyleId,
   CharacterAppearance,
   CharacterGender,
+  CharacterPresetId,
   HairStyleId,
   HijabStyleId,
   RoleCostume,
@@ -143,6 +144,20 @@ const VALID_ACCESSORIES = new Set<AccessoryId>([
   'tote_bag',
   'tas_belanja',
 ]);
+const VALID_MODEL_PRESETS = new Set<CharacterPresetId>([
+  'bapak_warga',
+  'ibu_warga',
+  'pemuda_warga',
+  'pemudi_warga',
+  'kakek_asia',
+  'nenek_asia',
+  'bapak_asia',
+  'ibu_asia',
+  'pemuda_asia',
+  'pemudi_asia',
+  'anak_laki_rb',
+  'anak_perempuan_rb',
+]);
 
 export function getDefaultAppearanceForRole(role: RoleId): CharacterAppearance {
   const c = ROLES_BY_ID[role]?.costume ?? ROLES_BY_ID.bapak.costume;
@@ -219,8 +234,14 @@ export function sanitizeAppearance(
     )
   ).slice(0, 6);
 
+  const modelPreset =
+    typeof src.modelPreset === 'string' && VALID_MODEL_PRESETS.has(src.modelPreset as CharacterPresetId)
+      ? (src.modelPreset as CharacterPresetId)
+      : undefined;
+
   return {
     gender,
+    ...(modelPreset ? { modelPreset } : {}),
     skin: clampColor(src.skin, base.skin),
     topStyle,
     shirtColor: clampColor(src.shirtColor, base.shirtColor),
@@ -277,6 +298,7 @@ export function applyAppearanceToCostume(
 export function appearanceSignature(a?: CharacterAppearance): string {
   if (!a) return '';
   return [
+    a.modelPreset ?? '',
     a.gender,
     a.skin,
     a.topStyle,

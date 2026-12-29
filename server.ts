@@ -996,6 +996,14 @@ const ALLOWED_MODEL_PRESETS = new Set([
   'ibu_warga',
   'pemuda_warga',
   'pemudi_warga',
+  'kakek_asia',
+  'nenek_asia',
+  'bapak_asia',
+  'ibu_asia',
+  'pemuda_asia',
+  'pemudi_asia',
+  'anak_laki_rb',
+  'anak_perempuan_rb',
 ]);
 
 function clampHexColor(val: unknown, fallback: number): number {
@@ -3383,10 +3391,15 @@ async function startServer() {
     });
   });
 
+  const server = http.createServer(app);
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server, path: '/__vite_hmr' },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -3398,8 +3411,17 @@ async function startServer() {
     });
   }
 
-  const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('error', (err) => {
+    console.error('[WS] Server error:', err.message);
+  });
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[HTTP] Port ${PORT} sudah dipakai oleh proses lain.`);
+      process.exit(1);
+    }
+    console.error('[HTTP] Server error:', err.message);
+  });
 
   type LiveInvite = {
     inviteId: string;

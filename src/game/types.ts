@@ -447,7 +447,15 @@ export type CharacterPresetId =
   | 'bapak_warga'
   | 'ibu_warga'
   | 'pemuda_warga'
-  | 'pemudi_warga';
+  | 'pemudi_warga'
+  | 'kakek_asia'
+  | 'nenek_asia'
+  | 'bapak_asia'
+  | 'ibu_asia'
+  | 'pemuda_asia'
+  | 'pemudi_asia'
+  | 'anak_laki_rb'
+  | 'anak_perempuan_rb';
 
 export interface CharacterAppearance {
   gender: CharacterGender;

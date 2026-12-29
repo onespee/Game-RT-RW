@@ -51,6 +51,11 @@ import {
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
+import {
+  attachPresetAvatarToRig,
+  AvatarLoadStatus,
+  disposeUnusedPresetAssets,
+} from './charPresets';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
 import {
@@ -129,6 +134,7 @@ export interface EngineCallbacks {
     connectedDrains: number;
   }) => void;
   onFpsUpdate?: (fps: number) => void;
+  onAvatarLoadState?: (state: { status: 'idle' | AvatarLoadStatus; presetId: string | null }) => void;
 }
 
 export interface EngineStateSync {
@@ -1015,10 +1021,8 @@ export class KampungEngine {
           ? this.isMobileDevice
             ? 1.25
             : 1.5
-          : this.isMobileDevice
-            ? 1.5
-            : 2.0;
-    return Math.max(0.65, Math.min(dpr, cap) * this.pixelRatioScale);
+          : 1.5;
+    return Math.min(1.5, Math.max(0.65, Math.min(dpr, cap) * this.pixelRatioScale));
   }
 
   public setGraphicsQuality(quality: GraphicsQuality) {
@@ -6273,6 +6277,25 @@ export class KampungEngine {
     const effectiveCostume = applyAppearanceToCostume(profile.costume, this.playerAppearance);
     const rig = buildCharacterRig(effectiveCostume, this.textures, true);
     this.playerRig = rig;
+    const activePreset = this.playerAppearance?.modelPreset;
+    if (activePreset) {
+      attachPresetAvatarToRig(
+        rig,
+        activePreset,
+        0xffffff,
+        () => !this.disposed && this.playerRig === rig,
+        {
+          isNpc: false,
+          onStatus: (status) => {
+            if (!this.disposed && this.playerRig === rig) {
+              this.callbacks.onAvatarLoadState?.({ status, presetId: activePreset });
+            }
+          },
+        }
+      );
+    } else {
+      this.callbacks.onAvatarLoadState?.({ status: 'idle', presetId: null });
+    }
     // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.56, 28),
@@ -6324,6 +6347,16 @@ export class KampungEngine {
         const profile = ROLES_BY_ID[roleId];
         const peerCostume = applyAppearanceToCostume(profile.costume, p.appearance);
         const rig = buildCharacterRig(peerCostume, this.textures, false);
+        const peerPreset = p.appearance?.modelPreset;
+        if (peerPreset) {
+          attachPresetAvatarToRig(
+            rig,
+            peerPreset,
+            0xffffff,
+            () => !this.disposed && this.peerMeshes.get(p.id)?.rig === rig,
+            { isNpc: true }
+          );
+        }
 
         // Gold halo for Pendiri, sky-blue subtle ring for other citizens
         const halo = new THREE.Mesh(
@@ -8036,11 +8069,14 @@ export class KampungEngine {
     window.removeEventListener('blur', this.handleWindowBlur);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.playerRig?.disposeExternal?.();
     for (const entry of this.peerMeshes.values()) {
+      entry.rig.disposeExternal?.();
       entry.label.material.map?.dispose();
       entry.label.material.dispose();
     }
     this.peerMeshes.clear();
+    disposeUnusedPresetAssets(true);
     this.skyDome.dispose();
     this.atmosphereParticles.dispose();
     this.envTarget?.dispose();

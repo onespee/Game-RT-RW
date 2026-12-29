@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { CharacterGender, CharacterPresetId, RoleId } from './types';
@@ -11,11 +13,147 @@ export interface CharacterPresetSpec {
   shortLabel: string;
   subtitle: string;
   url: string;
+  format?: 'glb' | 'fbx_rocketbox';
+  bodyTexUrl?: string;
+  headTexUrl?: string;
+  animUrls?: {
+    idle: string;
+    walk: string;
+    run: string;
+  };
   gender: CharacterGender;
   targetHeight: number;
+  preserveOriginalScale?: boolean;
   clothMaterials: string[];
   credit: string;
 }
+
+export const ASIA_CHAR_BASE_URL =
+  'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/characters/';
+
+export const ROCKETBOX_BASE_URL =
+  'https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/Assets/';
+
+export const ASIA_CHAR_CREDIT =
+  'Asia 3D Assets oleh PandhuWibowo (CC BY 4.0), berbasis Microsoft Rocketbox (MIT)';
+
+export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
+  {
+    id: 'kakek_asia',
+    label: 'Kakek',
+    shortLabel: 'Kakek',
+    subtitle: 'Pak tani bertopi caping',
+    url: '/models/chars/kakek_asia.glb',
+    gender: 'pria',
+    targetHeight: 1.734,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'nenek_asia',
+    label: 'Nenek',
+    shortLabel: 'Nenek',
+    subtitle: 'Ibu warga desa',
+    url: '/models/chars/nenek_asia.glb',
+    gender: 'wanita',
+    targetHeight: 1.536,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'bapak_asia',
+    label: 'Bapak',
+    shortLabel: 'Bapak',
+    subtitle: 'Bapak warga desa',
+    url: '/models/chars/bapak_asia.glb',
+    gender: 'pria',
+    targetHeight: 1.634,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'ibu_asia',
+    label: 'Ibu',
+    shortLabel: 'Ibu',
+    subtitle: 'Pegawai negeri wanita',
+    url: '/models/chars/ibu_asia.glb',
+    gender: 'wanita',
+    targetHeight: 1.58,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'pemuda_asia',
+    label: 'Pemuda',
+    shortLabel: 'Pemuda',
+    subtitle: 'Driver ojol berjaket',
+    url: '/models/chars/pemuda_asia.glb?v=2',
+    gender: 'pria',
+    targetHeight: 1.698,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'pemudi_asia',
+    label: 'Pemudi',
+    shortLabel: 'Pemudi',
+    subtitle: 'Penjaga warung ramah',
+    url: '/models/chars/pemudi_asia.glb',
+    gender: 'wanita',
+    targetHeight: 1.57,
+    preserveOriginalScale: true,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+];
+
+export const NEW_CHILD_CHAR_OPTIONS: CharacterPresetSpec[] = [
+  {
+    id: 'anak_laki_rb',
+    label: 'Anak Laki-laki',
+    shortLabel: 'Anak Lk',
+    subtitle: 'Bocah ceria (1,3 m)',
+    format: 'fbx_rocketbox',
+    url: '/models/chars/children/Male_Child_01.fbx',
+    bodyTexUrl: '/models/chars/children/cm001_body_color.webp',
+    headTexUrl: '/models/chars/children/cm001_head_color.webp',
+    animUrls: {
+      idle: '/models/chars/children/m_idle.fbx',
+      walk: '/models/chars/children/m_walk.fbx',
+      run: '/models/chars/children/m_run.fbx',
+    },
+    gender: 'pria',
+    targetHeight: 1.3,
+    preserveOriginalScale: false,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+  {
+    id: 'anak_perempuan_rb',
+    label: 'Anak Perempuan',
+    shortLabel: 'Anak Pr',
+    subtitle: 'Gadis kecil ceria (1,3 m)',
+    format: 'fbx_rocketbox',
+    url: '/models/chars/children/Female_Child_01.fbx',
+    bodyTexUrl: '/models/chars/children/cf001_body_color.webp',
+    headTexUrl: '/models/chars/children/cf001_head_color.webp',
+    animUrls: {
+      idle: '/models/chars/children/f_idle.fbx',
+      walk: '/models/chars/children/f_walk.fbx',
+      run: '/models/chars/children/f_run.fbx',
+    },
+    gender: 'wanita',
+    targetHeight: 1.3,
+    preserveOriginalScale: false,
+    clothMaterials: [],
+    credit: ASIA_CHAR_CREDIT,
+  },
+];
 
 export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
   {
@@ -27,7 +165,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     gender: 'pria',
     targetHeight: 1.72,
     clothMaterials: ['body_main', 'cloth_1'],
-    credit: 'Asia 3D Assets by PandhuWibowo (CC BY 4.0)',
+    credit: ASIA_CHAR_CREDIT,
   },
   {
     id: 'ibu_warga',
@@ -38,7 +176,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     gender: 'wanita',
     targetHeight: 1.6,
     clothMaterials: ['body_main', 'cloth_1', 'shoulder_cloth'],
-    credit: 'Asia 3D Assets by PandhuWibowo (CC BY 4.0)',
+    credit: ASIA_CHAR_CREDIT,
   },
   {
     id: 'pemuda_warga',
@@ -49,7 +187,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     gender: 'pria',
     targetHeight: 1.74,
     clothMaterials: ['body_main'],
-    credit: 'Asia 3D Assets by PandhuWibowo (CC BY 4.0)',
+    credit: ASIA_CHAR_CREDIT,
   },
   {
     id: 'pemudi_warga',
@@ -60,8 +198,10 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     gender: 'wanita',
     targetHeight: 1.62,
     clothMaterials: ['body_main'],
-    credit: 'Asia 3D Assets by PandhuWibowo (CC BY 4.0)',
+    credit: ASIA_CHAR_CREDIT,
   },
+  ...NEW_ADULT_CHAR_OPTIONS,
+  ...NEW_CHILD_CHAR_OPTIONS,
 ];
 
 export const CHARACTER_PRESETS_BY_ID: Record<CharacterPresetId, CharacterPresetSpec> =
@@ -108,32 +248,655 @@ export const PRESET_CLOTH_TINT_OPTIONS: Array<{ label: string; hex: number; css:
   { label: 'Abu', hex: 0x94a3b8, css: '#94a3b8' },
 ];
 
+export const PLAYER_MAX_TEX_SIZE = 1024;
+export const NPC_MAX_TEX_SIZE = 512;
+const MAX_CACHED_PRESETS = 3;
+
+const COLOR_TEX_SLOTS = ['map', 'emissiveMap'] as const;
+const DATA_TEX_SLOTS = [
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'specularMap',
+] as const;
+
 interface CachedPresetAsset {
+  key: string;
+  url: string;
+  maxTexSize: number;
   scene: THREE.Group;
   animations: THREE.AnimationClip[];
+  refs: number;
+  lastUsedAt: number;
+  geometries: Set<THREE.BufferGeometry>;
+  materials: Set<THREE.Material>;
+  textures: Set<THREE.Texture>;
 }
+
+const TRANSPARENT_1PX_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+gltfLoader.setCrossOrigin('anonymous');
+
+// Redirect embedded relative texture paths inside Rocketbox FBXs to a harmless 1x1 PNG
+// so the browser does not emit 404 console errors before we attach the TGA textures manually.
+const fbxLoadingManager = new THREE.LoadingManager();
+fbxLoadingManager.setURLModifier((url) => {
+  if (/\.(tga|png|jpe?g|bmp|tiff?|dds|psd)(\?|$)/i.test(url)) {
+    return TRANSPARENT_1PX_PNG;
+  }
+  return url;
+});
+const fbxLoader = new FBXLoader(fbxLoadingManager);
+fbxLoader.setCrossOrigin('anonymous');
+
+const tgaLoader = new TGALoader();
+tgaLoader.setCrossOrigin('anonymous');
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+
+function loadCharacterTexture(url: string): Promise<THREE.Texture> {
+  if (/\.tga(\?|$)/i.test(url)) {
+    return tgaLoader.loadAsync(url);
+  }
+  return texLoader.loadAsync(url);
+}
 
 const assetCache = new Map<string, Promise<CachedPresetAsset | null>>();
+const resolvedAssets = new Map<string, CachedPresetAsset>();
+const geometryRefCounts = new Map<THREE.BufferGeometry, number>();
 
-function loadPresetAsset(url: string): Promise<CachedPresetAsset | null> {
-  const existing = assetCache.get(url);
-  if (existing) return existing;
+function getTextureDimensions(tex: THREE.Texture): { w: number; h: number } | null {
+  const img = tex.image as
+    | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }
+    | null
+    | undefined;
+  if (!img) return null;
+  const w = Number(img.naturalWidth || img.width || 0);
+  const h = Number(img.naturalHeight || img.height || 0);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  return { w, h };
+}
+
+function releaseTextureImageMemory(tex: THREE.Texture): void {
+  const img = tex.image as
+    | (ImageBitmap & { close?: () => void })
+    | HTMLCanvasElement
+    | { data?: ArrayBufferView | null; width?: number; height?: number }
+    | null
+    | undefined;
+  if (img && typeof (img as ImageBitmap).close === 'function') {
+    try {
+      (img as ImageBitmap).close();
+    } catch {
+      // ignore already-closed bitmaps
+    }
+  } else if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+    img.width = 0;
+    img.height = 0;
+  } else if (img && 'data' in img) {
+    img.data = null;
+    img.width = 0;
+    img.height = 0;
+  }
+  tex.dispose();
+}
+
+/**
+ * Downscales a texture via an offscreen <canvas> so its longest side is at most
+ * `maxSize` px. When `disposeOriginal` is true, the original high-res texture
+ * (and underlying ImageBitmap if applicable) is disposed immediately after drawing.
+ */
+export function downscaleTextureViaCanvas(
+  origTex: THREE.Texture,
+  maxSize: number,
+  isColorMap: boolean,
+  disposeOriginal = true
+): THREE.Texture {
+  const targetColorSpace = isColorMap ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  const dims = getTextureDimensions(origTex);
+  const rawImg = origTex.image as { data?: Uint8Array | Uint8ClampedArray; width?: number; height?: number } | null;
+  const isDataTex = Boolean(
+    origTex instanceof THREE.DataTexture &&
+      rawImg &&
+      rawImg.data &&
+      rawImg.width &&
+      rawImg.height &&
+      rawImg.data.byteLength === rawImg.width * rawImg.height * 4
+  );
+
+  if (!dims || (!isDataTex && Math.max(dims.w, dims.h) <= maxSize)) {
+    if (origTex.colorSpace !== targetColorSpace) {
+      origTex.colorSpace = targetColorSpace;
+      origTex.needsUpdate = true;
+    }
+    return origTex;
+  }
+
+  const scale = Math.min(1, maxSize / Math.max(dims.w, dims.h));
+  const targetW = Math.max(1, Math.round(dims.w * scale));
+  const targetH = Math.max(1, Math.round(dims.h * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    origTex.colorSpace = targetColorSpace;
+    return origTex;
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  let tmpCanvas: HTMLCanvasElement | null = null;
+  try {
+    if (isDataTex && rawImg?.data && rawImg.width && rawImg.height) {
+      // Convert raw RGBA DataTexture (e.g. from TGALoader) through a temp canvas so we can
+      // resize cleanly and release the ~12.5 MB uncompressed TGA buffer immediately.
+      tmpCanvas = document.createElement('canvas');
+      tmpCanvas.width = rawImg.width;
+      tmpCanvas.height = rawImg.height;
+      const tmpCtx = tmpCanvas.getContext('2d');
+      if (!tmpCtx) throw new Error('2D context unavailable for DataTexture conversion');
+      const clamped = new Uint8ClampedArray(rawImg.data);
+      const imageData = new ImageData(clamped, rawImg.width, rawImg.height);
+      tmpCtx.putImageData(imageData, 0, 0);
+      ctx.drawImage(tmpCanvas, 0, 0, targetW, targetH);
+    } else {
+      ctx.drawImage(origTex.image as CanvasImageSource, 0, 0, targetW, targetH);
+    }
+  } catch {
+    canvas.width = 0;
+    canvas.height = 0;
+    origTex.colorSpace = targetColorSpace;
+    return origTex;
+  } finally {
+    if (tmpCanvas) {
+      tmpCanvas.width = 0;
+      tmpCanvas.height = 0;
+      tmpCanvas = null;
+    }
+  }
+
+  const resized = new THREE.CanvasTexture(canvas);
+  resized.name = origTex.name;
+  resized.flipY = origTex.flipY;
+  resized.wrapS = origTex.wrapS;
+  resized.wrapT = origTex.wrapT;
+  resized.minFilter = origTex.minFilter;
+  resized.magFilter = origTex.magFilter;
+  resized.anisotropy = Math.min(origTex.anisotropy || 1, 4);
+  resized.repeat.copy(origTex.repeat);
+  resized.offset.copy(origTex.offset);
+  resized.rotation = origTex.rotation;
+  resized.center.copy(origTex.center);
+  resized.channel = origTex.channel;
+  resized.colorSpace = targetColorSpace;
+  resized.generateMipmaps = true;
+  resized.needsUpdate = true;
+
+  if (disposeOriginal) {
+    releaseTextureImageMemory(origTex);
+  }
+  return resized;
+}
+
+/**
+ * Downscales all textures on every material inside `root` via canvas to `maxSize`
+ * and optionally disposes the original textures from memory.
+ */
+export function optimizeObjectTextures(
+  root: THREE.Object3D,
+  maxSize: number,
+  options?: { disposeOriginal?: boolean; cloneMaterialsFirst?: boolean }
+): void {
+  const disposeOriginal = options?.disposeOriginal ?? true;
+  const cloneMaterialsFirst = options?.cloneMaterialsFirst ?? false;
+  const remapped = new Map<THREE.Texture, THREE.Texture>();
+  const originalsToDispose = new Set<THREE.Texture>();
+
+  const processMaterial = (origMat: THREE.Material): THREE.Material => {
+    const mat = cloneMaterialsFirst ? origMat.clone() : origMat;
+    const record = mat as unknown as Record<string, unknown>;
+
+    const applySlot = (slot: string, isColorMap: boolean) => {
+      const candidate = record[slot];
+      if (!(candidate instanceof THREE.Texture)) return;
+      let next = remapped.get(candidate);
+      if (!next) {
+        // Defer disposing originals until every material slot has been remapped
+        next = downscaleTextureViaCanvas(candidate, maxSize, isColorMap, false);
+        remapped.set(candidate, next);
+        if (next !== candidate && disposeOriginal) {
+          originalsToDispose.add(candidate);
+        }
+      }
+      if (next !== candidate) {
+        record[slot] = next;
+        mat.needsUpdate = true;
+      }
+    };
+
+    for (const slot of COLOR_TEX_SLOTS) applySlot(slot, true);
+    for (const slot of DATA_TEX_SLOTS) applySlot(slot, false);
+    return mat;
+  };
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(processMaterial);
+    } else if (obj.material) {
+      obj.material = processMaterial(obj.material);
+    }
+  });
+
+  if (disposeOriginal) {
+    for (const oldTex of originalsToDispose) {
+      releaseTextureImageMemory(oldTex);
+    }
+  }
+}
+
+function collectAssetResources(root: THREE.Object3D): {
+  geometries: Set<THREE.BufferGeometry>;
+  materials: Set<THREE.Material>;
+  textures: Set<THREE.Texture>;
+} {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.geometry instanceof THREE.BufferGeometry) {
+      geometries.add(obj.geometry);
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      materials.add(mat);
+      const record = mat as unknown as Record<string, unknown>;
+      for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
+        const tex = record[slot];
+        if (tex instanceof THREE.Texture) {
+          textures.add(tex);
+        }
+      }
+    }
+  });
+
+  return { geometries, materials, textures };
+}
+
+function registerGeometryRefs(geometries: Set<THREE.BufferGeometry>): void {
+  for (const g of geometries) {
+    geometryRefCounts.set(g, (geometryRefCounts.get(g) ?? 0) + 1);
+  }
+}
+
+function disposeCachedAsset(asset: CachedPresetAsset): void {
+  for (const tex of asset.textures) {
+    releaseTextureImageMemory(tex);
+  }
+  asset.textures.clear();
+
+  for (const mat of asset.materials) {
+    mat.dispose();
+  }
+  asset.materials.clear();
+
+  for (const geo of asset.geometries) {
+    const nextCount = (geometryRefCounts.get(geo) ?? 1) - 1;
+    if (nextCount <= 0) {
+      geometryRefCounts.delete(geo);
+      geo.dispose();
+    } else {
+      geometryRefCounts.set(geo, nextCount);
+    }
+  }
+  asset.geometries.clear();
+
+  assetCache.delete(asset.key);
+  resolvedAssets.delete(asset.key);
+}
+
+/**
+ * Disposes unused (refCount === 0) cached character assets.
+ * When `forceAll` is false, keeps up to `MAX_CACHED_PRESETS` most recently used entries.
+ */
+export function disposeUnusedPresetAssets(forceAll = false): void {
+  const unused = Array.from(resolvedAssets.values())
+    .filter((a) => a.refs <= 0)
+    .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+
+  if (forceAll) {
+    for (const a of unused) {
+      disposeCachedAsset(a);
+    }
+    if (resolvedAssets.size === 0) {
+      assetCache.clear();
+    }
+    return;
+  }
+
+  let total = resolvedAssets.size;
+  for (const a of unused) {
+    if (total <= MAX_CACHED_PRESETS) break;
+    disposeCachedAsset(a);
+    total -= 1;
+  }
+}
+
+function buildCacheKey(url: string, maxTexSize: number): string {
+  return `${url}::${maxTexSize}`;
+}
+
+function buildAssetEntry(
+  key: string,
+  url: string,
+  maxTexSize: number,
+  scene: THREE.Group,
+  animations: THREE.AnimationClip[],
+  derivedFromHigherTier: boolean
+): CachedPresetAsset {
+  optimizeObjectTextures(scene, maxTexSize, {
+    disposeOriginal: !derivedFromHigherTier,
+    cloneMaterialsFirst: derivedFromHigherTier,
+  });
+
+  // Freeze any textures that didn't need resizing if derived so they aren't shared across entries
+  const resources = collectAssetResources(scene);
+  if (derivedFromHigherTier) {
+    const higherTexClone = new Map<THREE.Texture, THREE.Texture>();
+    const higherEntry = resolvedAssets.get(buildCacheKey(url, PLAYER_MAX_TEX_SIZE));
+    if (higherEntry) {
+      scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          const record = mat as unknown as Record<string, unknown>;
+          for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
+            const tex = record[slot];
+            if (tex instanceof THREE.Texture && higherEntry.textures.has(tex)) {
+              let copy = higherTexClone.get(tex);
+              if (!copy) {
+                copy = tex.clone();
+                copy.needsUpdate = true;
+                higherTexClone.set(tex, copy);
+              }
+              record[slot] = copy;
+              mat.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+  }
+
+  const finalRes = derivedFromHigherTier ? collectAssetResources(scene) : resources;
+  registerGeometryRefs(finalRes.geometries);
+
+  const entry: CachedPresetAsset = {
+    key,
+    url,
+    maxTexSize,
+    scene,
+    animations,
+    refs: 0,
+    lastUsedAt: Date.now(),
+    geometries: finalRes.geometries,
+    materials: finalRes.materials,
+    textures: finalRes.textures,
+  };
+  resolvedAssets.set(key, entry);
+  return entry;
+}
+
+function disposeTempObjectResources(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.geometry) {
+      obj.geometry.dispose();
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      const record = mat as unknown as Record<string, unknown>;
+      for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
+        const tex = record[slot];
+        if (tex instanceof THREE.Texture) {
+          releaseTextureImageMemory(tex);
+        }
+      }
+      mat.dispose();
+    }
+  });
+}
+
+function retargetRocketboxClip(
+  sourceClip: THREE.AnimationClip,
+  clipName: 'idle' | 'walk' | 'run',
+  childNodeNames: Set<string>,
+  rootBoneName: string,
+  childBindPos: THREE.Vector3
+): THREE.AnimationClip {
+  const tracks: THREE.KeyframeTrack[] = [];
+
+  for (const track of sourceClip.tracks) {
+    const dotIdx = track.name.lastIndexOf('.');
+    if (dotIdx <= 0) continue;
+
+    const rawNodeName = track.name.slice(0, dotIdx);
+    const prop = track.name.slice(dotIdx + 1);
+
+    // Skip Footsteps helper and scale tracks
+    if (rawNodeName.toLowerCase().includes('footsteps') || prop === 'scale') continue;
+
+    // Remap adult animation skeleton prefix (Bip01) to child skeleton prefix (Bip02)
+    let targetNode = rawNodeName.replace(/^Bip01(?=\.|_| |$)/, rootBoneName);
+    if (!childNodeNames.has(targetNode)) {
+      const altUnderscore = targetNode.replace(/ /g, '_');
+      const altSpace = targetNode.replace(/_/g, ' ');
+      if (childNodeNames.has(altUnderscore)) {
+        targetNode = altUnderscore;
+      } else if (childNodeNames.has(altSpace)) {
+        targetNode = altSpace;
+      } else {
+        continue;
+      }
+    }
+
+    if (prop === 'quaternion') {
+      tracks.push(
+        new THREE.QuaternionKeyframeTrack(
+          `${targetNode}.quaternion`,
+          Float32Array.from(track.times),
+          Float32Array.from(track.values)
+        )
+      );
+    } else if (prop === 'position' && targetNode === rootBoneName) {
+      // Strip horizontal (X/Z) root displacement so walk/run stays in-place and scale Y bobbing to child hip height
+      const values = Float32Array.from(track.values);
+      const count = Math.floor(values.length / 3);
+      if (count <= 0) continue;
+
+      let sumY = 0;
+      for (let i = 0; i < count; i++) {
+        sumY += values[i * 3 + 1];
+      }
+      const animAvgY = sumY / count;
+      const hipRatio =
+        animAvgY > 1 && childBindPos.y > 1
+          ? THREE.MathUtils.clamp(childBindPos.y / animAvgY, 0.4, 1.2)
+          : 1.0;
+
+      for (let i = 0; i < count; i++) {
+        values[i * 3] = childBindPos.x;
+        values[i * 3 + 1] = childBindPos.y + (values[i * 3 + 1] - animAvgY) * hipRatio;
+        values[i * 3 + 2] = childBindPos.z;
+      }
+
+      tracks.push(
+        new THREE.VectorKeyframeTrack(
+          `${targetNode}.position`,
+          Float32Array.from(track.times),
+          values
+        )
+      );
+    }
+    // Non-root .position tracks are dropped to preserve child limb proportions
+  }
+
+  return new THREE.AnimationClip(clipName, sourceClip.duration, tracks);
+}
+
+async function loadRocketboxChildAsset(
+  spec: CharacterPresetSpec
+): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
+  if (!spec.bodyTexUrl || !spec.headTexUrl || !spec.animUrls) {
+    throw new Error(`Spesifikasi FBX Rocketbox tidak lengkap untuk ${spec.id}`);
+  }
+
+  const [modelGroup, bodyTex, headTex, idleGroup, walkGroup, runGroup] = await Promise.all([
+    fbxLoader.loadAsync(spec.url),
+    loadCharacterTexture(spec.bodyTexUrl),
+    loadCharacterTexture(spec.headTexUrl),
+    fbxLoader.loadAsync(spec.animUrls.idle),
+    fbxLoader.loadAsync(spec.animUrls.walk),
+    fbxLoader.loadAsync(spec.animUrls.run),
+  ]);
+
+  bodyTex.colorSpace = THREE.SRGBColorSpace;
+  bodyTex.needsUpdate = true;
+  headTex.colorSpace = THREE.SRGBColorSpace;
+  headTex.needsUpdate = true;
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    name: `${spec.id}_body`,
+    map: bodyTex,
+    roughness: 0.78,
+    metalness: 0.0,
+    side: THREE.FrontSide,
+  });
+  const headMat = new THREE.MeshStandardMaterial({
+    name: `${spec.id}_head`,
+    map: headTex,
+    roughness: 0.78,
+    metalness: 0.0,
+    side: THREE.FrontSide,
+  });
+
+  const childNodeNames = new Set<string>();
+  let rootBone: THREE.Object3D | null = null;
+  const dummyMaterialsToDispose = new Set<THREE.Material>();
+
+  modelGroup.traverse((obj) => {
+    if (obj.name) {
+      childNodeNames.add(obj.name);
+      if (!rootBone && (obj.name === 'Bip02' || obj.name === 'Bip01')) {
+        rootBone = obj;
+      }
+    }
+    if (!(obj instanceof THREE.Mesh)) return;
+    const meshName = (obj.name || '').toLowerCase();
+    const mapMat = (origMat: THREE.Material): THREE.Material => {
+      dummyMaterialsToDispose.add(origMat);
+      const mName = (origMat.name || '').toLowerCase();
+      if (mName.includes('head') || (!mName.includes('body') && meshName.includes('head'))) {
+        return headMat;
+      }
+      return bodyMat;
+    };
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(mapMat);
+    } else if (obj.material) {
+      obj.material = mapMat(obj.material);
+    }
+  });
+
+  for (const mat of dummyMaterialsToDispose) {
+    const record = mat as unknown as Record<string, unknown>;
+    for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
+      const tex = record[slot];
+      if (tex instanceof THREE.Texture && tex !== bodyTex && tex !== headTex) {
+        releaseTextureImageMemory(tex);
+      }
+    }
+    mat.dispose();
+  }
+
+  const rootBoneObj = rootBone as THREE.Object3D | null;
+  const rootBoneName = rootBoneObj?.name || 'Bip02';
+  const childBindPos = rootBoneObj ? rootBoneObj.position.clone() : new THREE.Vector3(0, 72, 0);
+
+  const animations: THREE.AnimationClip[] = [];
+  const animSources: Array<{ name: 'idle' | 'walk' | 'run'; group: THREE.Group }> = [
+    { name: 'idle', group: idleGroup },
+    { name: 'walk', group: walkGroup },
+    { name: 'run', group: runGroup },
+  ];
+
+  for (const src of animSources) {
+    const rawClip = src.group.animations[0];
+    if (rawClip) {
+      animations.push(
+        retargetRocketboxClip(rawClip, src.name, childNodeNames, rootBoneName, childBindPos)
+      );
+    }
+    disposeTempObjectResources(src.group);
+  }
+
+  return { scene: modelGroup, animations };
+}
+
+function loadPresetAsset(
+  spec: CharacterPresetSpec,
+  maxTexSize: number
+): Promise<CachedPresetAsset | null> {
+  const key = buildCacheKey(spec.url, maxTexSize);
+  const existing = assetCache.get(key);
+  if (existing) {
+    const resolved = resolvedAssets.get(key);
+    if (resolved) resolved.lastUsedAt = Date.now();
+    return existing;
+  }
+
+  // If NPC (512px) is requested and Player (1024px) is already cached, derive locally without re-downloading
+  if (maxTexSize < PLAYER_MAX_TEX_SIZE) {
+    const higher = resolvedAssets.get(buildCacheKey(spec.url, PLAYER_MAX_TEX_SIZE));
+    if (higher) {
+      const clonedScene = SkeletonUtils.clone(higher.scene) as THREE.Group;
+      const derived = buildAssetEntry(key, spec.url, maxTexSize, clonedScene, higher.animations, true);
+      const promise = Promise.resolve(derived);
+      assetCache.set(key, promise);
+      return promise;
+    }
+  }
+
   const promise = (async () => {
     try {
+      if (spec.format === 'fbx_rocketbox') {
+        const loaded = await loadRocketboxChildAsset(spec);
+        return buildAssetEntry(key, spec.url, maxTexSize, loaded.scene, loaded.animations, false);
+      }
       await MeshoptDecoder.ready;
-      const gltf = await gltfLoader.loadAsync(url);
-      return {
-        scene: gltf.scene,
-        animations: gltf.animations,
-      };
-    } catch {
+      const gltf = await gltfLoader.loadAsync(spec.url);
+      return buildAssetEntry(key, spec.url, maxTexSize, gltf.scene, gltf.animations, false);
+    } catch (err) {
+      console.error(`[Karakter 3D] Gagal memuat model dari ${spec.url}:`, err);
+      assetCache.delete(key);
       return null;
     }
   })();
-  assetCache.set(url, promise);
+
+  assetCache.set(key, promise);
   return promise;
 }
 
@@ -147,26 +910,43 @@ function pickAction(
   return null;
 }
 
+export type AvatarLoadStatus = 'loading' | 'ready' | 'error';
+
 /**
- * Loads a compressed Asia 3D Assets character GLB asynchronously and attaches it
- * to a CharacterRig anchor. The procedural body is hidden immediately so only the
- * Asia 3D Assets model is rendered, with cloth color tinting and AnimationMixer
- * playback (idle / walk / run).
+ * Loads an Asia 3D Assets character GLB lazily on selection and attaches a
+ * `SkeletonUtils.clone()` instance to a CharacterRig anchor.
+ * Textures are downscaled via canvas (1024px player / 512px NPC) with original
+ * high-res textures disposed immediately from memory.
  */
 export function attachPresetAvatarToRig(
   rig: CharacterRig,
   presetId: CharacterPresetId,
   shirtColor: number,
-  isAlive: () => boolean
+  isAlive: () => boolean,
+  options?: {
+    isNpc?: boolean;
+    onStatus?: (status: AvatarLoadStatus) => void;
+  }
 ): void {
-  const spec = CHARACTER_PRESETS_BY_ID[presetId] ?? CHARACTER_PRESETS_BY_ID.bapak_warga;
+  const spec = CHARACTER_PRESETS_BY_ID[presetId];
+  if (!spec) {
+    console.error(`[Karakter 3D] Preset tidak dikenal: ${presetId}`);
+    rig.bodyPivot.visible = true;
+    options?.onStatus?.('error');
+    return;
+  }
 
-  // Hide the legacy procedural body right away so it never flashes while GLB loads
-  rig.bodyPivot.visible = false;
+  const maxTexSize = options?.isNpc ? NPC_MAX_TEX_SIZE : PLAYER_MAX_TEX_SIZE;
+
+  // Keep procedural body visible while downloading so fallback is seamless
+  rig.bodyPivot.visible = true;
+  options?.onStatus?.('loading');
 
   let disposed = false;
   let mixer: THREE.AnimationMixer | null = null;
+  let clonedRoot: THREE.Group | null = null;
   let wrapper: THREE.Group | null = null;
+  let retainedAsset: CachedPresetAsset | null = null;
   const clonedMaterials: THREE.Material[] = [];
 
   rig.disposeExternal = () => {
@@ -174,29 +954,52 @@ export function attachPresetAvatarToRig(
     rig.updateExternalAnim = undefined;
     if (mixer) {
       mixer.stopAllAction();
+      if (clonedRoot) {
+        mixer.uncacheRoot(clonedRoot);
+      }
       mixer = null;
     }
     if (wrapper) {
       rig.root.remove(wrapper);
       wrapper = null;
     }
+    clonedRoot = null;
     for (const m of clonedMaterials) {
       m.dispose();
     }
     clonedMaterials.length = 0;
+    if (retainedAsset) {
+      retainedAsset.refs = Math.max(0, retainedAsset.refs - 1);
+      retainedAsset.lastUsedAt = Date.now();
+      retainedAsset = null;
+      disposeUnusedPresetAssets(false);
+    }
   };
 
-  loadPresetAsset(spec.url).then((asset) => {
-    if (disposed || !isAlive()) return;
+  loadPresetAsset(spec, maxTexSize).then((asset) => {
+    if (disposed || !isAlive()) {
+      if (asset) {
+        asset.lastUsedAt = Date.now();
+        disposeUnusedPresetAssets(false);
+      }
+      return;
+    }
     if (!asset) {
-      // Fallback only if GLB fails to download (e.g. offline error)
+      // Fallback to legacy procedural avatar on download failure
       rig.bodyPivot.visible = true;
+      options?.onStatus?.('error');
       return;
     }
 
+    retainedAsset = asset;
+    asset.refs += 1;
+    asset.lastUsedAt = Date.now();
+
     const cloned = SkeletonUtils.clone(asset.scene) as THREE.Group;
+    clonedRoot = cloned;
     const clothSet = new Set(spec.clothMaterials.map((s) => s.toLowerCase()));
-    const applyTint = Number.isFinite(shirtColor) && shirtColor >= 0 && shirtColor < 0xffffff;
+    const applyTint =
+      clothSet.size > 0 && Number.isFinite(shirtColor) && shirtColor >= 0 && shirtColor < 0xffffff;
 
     cloned.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -209,9 +1012,12 @@ export function attachPresetAvatarToRig(
         if (!(origMat instanceof THREE.MeshStandardMaterial)) return origMat;
         const m = origMat.clone();
         clonedMaterials.push(m);
+        if (m.map) {
+          m.map.colorSpace = THREE.SRGBColorSpace;
+        }
         const mName = (m.name || '').toLowerCase();
         // Crisp cutouts for hair strands / eyelashes
-        if (mName.includes('strands') || mName.includes('lash') || mName.includes('hair')) {
+        if (mName.includes('strands') || mName.includes('lash')) {
           m.alphaTest = 0.35;
           m.side = THREE.DoubleSide;
           m.transparent = false;
@@ -230,14 +1036,14 @@ export function attachPresetAvatarToRig(
     wrapper.add(cloned);
     wrapper.updateMatrixWorld(true);
 
-    // Measure height in bind pose and ground feet flush to y = 0
+    // Measure bounds and ground feet flush to y = 0
     const box = new THREE.Box3().setFromObject(cloned);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
     box.getCenter(center);
 
-    if (Number.isFinite(size.y) && size.y > 0.1) {
+    if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > 0.1) {
       const s = spec.targetHeight / size.y;
       cloned.scale.multiplyScalar(s);
       cloned.updateMatrixWorld(true);
@@ -300,5 +1106,8 @@ export function attachPresetAvatarToRig(
         mixer.update(dt);
       };
     }
+
+    disposeUnusedPresetAssets(false);
+    options?.onStatus?.('ready');
   });
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
+  Loader2,
   MapPin,
   Megaphone,
   Play,
@@ -48,6 +49,11 @@ import {
   randomizeAppearance,
 } from '../game/appearance';
 import {
+  ASIA_CHAR_CREDIT,
+  NEW_ADULT_CHAR_OPTIONS,
+  NEW_CHILD_CHAR_OPTIONS,
+} from '../game/charPresets';
+import {
   AuthConfig,
   AuthUser,
   ensureGoogleIdentityInitialized,
@@ -90,6 +96,7 @@ interface TitleScreenProps {
   onGoogleCredential: (credential: string) => void;
   onMenuOpenChange?: (open: boolean) => void;
   onPanelModeChange?: (mode: 'main' | 'char') => void;
+  avatarLoadState?: { status: 'idle' | 'loading' | 'ready' | 'error'; presetId: string | null };
 }
 
 function ColorSwatchRow({
@@ -164,11 +171,12 @@ export function TitleScreen({
   onGoogleCredential,
   onMenuOpenChange,
   onPanelModeChange,
+  avatarLoadState,
 }: TitleScreenProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [panelMode, setPanelMode] = useState<'main' | 'char'>('main');
-  const [charTab, setCharTab] = useState<'dasar' | 'baju' | 'rambut' | 'aksesori'>('dasar');
+  const [charTab, setCharTab] = useState<'karakter' | 'dasar' | 'baju' | 'rambut' | 'aksesori'>('karakter');
   const [nameError, setNameError] = useState<string | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -967,58 +975,79 @@ export function TitleScreen({
               });
             };
 
+            const isCustomAvatar = !appearance.modelPreset;
+            const activeCharTab = isCustomAvatar ? charTab : 'karakter';
+            const tabs = isCustomAvatar
+              ? ([
+                  { id: 'karakter', label: 'Karakter' },
+                  { id: 'dasar', label: 'Kulit' },
+                  { id: 'baju', label: 'Baju' },
+                  { id: 'rambut', label: isFemale ? 'Hijab' : 'Rambut' },
+                  { id: 'aksesori', label: 'Aksesori' },
+                ] as const)
+              : ([{ id: 'karakter', label: 'Karakter' }] as const);
+
             return (
               <div className="space-y-2">
-                {/* Gender + Randomize + Reset */}
-                <div className="flex items-center gap-1.5">
-                  <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-[#0e1319] p-1">
-                    {(['pria', 'wanita'] as CharacterGender[]).map((g) => {
-                      const active = appearance.gender === g;
-                      return (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => handleGender(g)}
-                          className={`rounded-lg py-1 text-[11px] font-bold transition-colors ${
-                            active
-                              ? 'bg-[#f2b705] text-[#12161c]'
-                              : 'text-white/65 hover:text-white'
-                          }`}
-                        >
-                          {g === 'pria' ? 'Pria' : 'Wanita'}
-                        </button>
-                      );
-                    })}
+                {/* Gender + Randomize + Reset (hanya untuk Karakter Saya) */}
+                {isCustomAvatar && (
+                  <div className="flex items-center gap-1.5">
+                    <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-[#0e1319] p-1">
+                      {(['pria', 'wanita'] as CharacterGender[]).map((g) => {
+                        const active = appearance.gender === g;
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => handleGender(g)}
+                            className={`rounded-lg py-1 text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'bg-[#f2b705] text-[#12161c]'
+                                : 'text-white/65 hover:text-white'
+                            }`}
+                          >
+                            {g === 'pria' ? 'Pria' : 'Wanita'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAppearanceChange({
+                          ...randomizeAppearance(appearance.gender),
+                          modelPreset: undefined,
+                        })
+                      }
+                      title="Acak tampilan"
+                      className="flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/85 hover:bg-[#2a3647]"
+                    >
+                      <Shuffle className="h-3 w-3" />
+                      <span>Acak</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAppearanceChange({
+                          ...getDefaultAppearanceForRole(selectedRole),
+                          modelPreset: undefined,
+                        })
+                      }
+                      className="flex h-8 items-center rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/75 hover:bg-[#2a3647]"
+                    >
+                      Reset
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onAppearanceChange(randomizeAppearance(appearance.gender))}
-                    title="Acak tampilan"
-                    className="flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/85 hover:bg-[#2a3647]"
-                  >
-                    <Shuffle className="h-3 w-3" />
-                    <span>Acak</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAppearanceChange(getDefaultAppearanceForRole(selectedRole))}
-                    className="flex h-8 items-center rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/75 hover:bg-[#2a3647]"
-                  >
-                    Reset
-                  </button>
-                </div>
+                )}
 
                 {/* Category Tabs */}
-                <div className="grid grid-cols-4 gap-1 rounded-xl bg-[#0e1319] p-1">
-                  {(
-                    [
-                      { id: 'dasar', label: 'Kulit' },
-                      { id: 'baju', label: 'Baju' },
-                      { id: 'rambut', label: isFemale ? 'Hijab' : 'Rambut' },
-                      { id: 'aksesori', label: 'Aksesori' },
-                    ] as const
-                  ).map((tab) => {
-                    const active = charTab === tab.id;
+                <div
+                  className={`grid gap-1 rounded-xl bg-[#0e1319] p-1 ${
+                    isCustomAvatar ? 'grid-cols-5' : 'grid-cols-1'
+                  }`}
+                >
+                  {tabs.map((tab) => {
+                    const active = activeCharTab === tab.id;
                     return (
                       <button
                         key={tab.id}
@@ -1038,7 +1067,88 @@ export function TitleScreen({
 
                 {/* Tab Body */}
                 <div className="space-y-2.5 rounded-xl bg-[#0e1319]/65 p-2.5">
-                  {charTab === 'dasar' && (
+                  {activeCharTab === 'karakter' && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const { modelPreset: _drop, ...rest } = appearance;
+                            void _drop;
+                            onAppearanceChange(rest);
+                          }}
+                          className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            isCustomAvatar
+                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                              : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
+                          }`}
+                        >
+                          <span className="block text-[11px] font-bold leading-tight">
+                            Karakter Saya
+                          </span>
+                          <span
+                            className={`mt-0.5 block text-[9px] leading-tight ${
+                              isCustomAvatar ? 'text-[#12161c]/80' : 'text-white/55'
+                            }`}
+                          >
+                            Kustom kulit &amp; baju
+                          </span>
+                        </button>
+
+                        {[...NEW_ADULT_CHAR_OPTIONS, ...NEW_CHILD_CHAR_OPTIONS].map((preset) => {
+                          const active = appearance.modelPreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() =>
+                                onAppearanceChange({
+                                  ...appearance,
+                                  gender: preset.gender,
+                                  modelPreset: preset.id,
+                                })
+                              }
+                              className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                                active
+                                  ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                  : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
+                              }`}
+                            >
+                              <span className="block text-[11px] font-bold leading-tight">
+                                {preset.label}
+                              </span>
+                              <span
+                                className={`mt-0.5 block truncate text-[9px] leading-tight ${
+                                  active ? 'text-[#12161c]/80' : 'text-white/55'
+                                }`}
+                              >
+                                {preset.subtitle}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {avatarLoadState?.status === 'loading' && (
+                        <div className="flex items-center gap-2 rounded-lg border border-[#f2b705]/35 bg-[#f2b705]/12 px-2.5 py-1.5 text-[10px] font-semibold text-[#fcd34d]">
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                          <span>Memuat model 3D karakter...</span>
+                        </div>
+                      )}
+
+                      {avatarLoadState?.status === 'error' && !isCustomAvatar && (
+                        <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2.5 py-1.5 text-[10px] font-medium text-rose-200">
+                          Gagal memuat model 3D baru. Sementara memakai karakter lama (detail error ada di console).
+                        </p>
+                      )}
+
+                      <p className="text-[9.5px] leading-snug text-white/50">
+                        Kredit: {ASIA_CHAR_CREDIT}
+                      </p>
+                    </div>
+                  )}
+
+                  {isCustomAvatar && activeCharTab === 'dasar' && (
                     <>
                       <ColorSwatchRow
                         label="Warna kulit"
@@ -1075,7 +1185,7 @@ export function TitleScreen({
                     </>
                   )}
 
-                  {charTab === 'baju' && (
+                  {isCustomAvatar && activeCharTab === 'baju' && (
                     <>
                       <div>
                         <span className="text-[10px] font-semibold text-white/65">Model atasan</span>
@@ -1150,7 +1260,7 @@ export function TitleScreen({
                     </>
                   )}
 
-                  {charTab === 'rambut' && (
+                  {isCustomAvatar && activeCharTab === 'rambut' && (
                     <>
                       {isFemale && (
                         <>
@@ -1247,7 +1357,7 @@ export function TitleScreen({
                     </>
                   )}
 
-                  {charTab === 'aksesori' && (
+                  {isCustomAvatar && activeCharTab === 'aksesori' && (
                     <>
                       <div>
                         <span className="text-[10px] font-semibold text-white/65">

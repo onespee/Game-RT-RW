@@ -387,6 +387,10 @@ export default function App() {
   const roleRef = useRef<RoleId>('bapak');
   const appearanceRef = useRef<CharacterAppearance>(loadSavedAppearance('bapak'));
   const [charPreviewMode, setCharPreviewMode] = useState(false);
+  const [avatarLoadState, setAvatarLoadState] = useState<{
+    status: 'idle' | 'loading' | 'ready' | 'error';
+    presetId: string | null;
+  }>({ status: 'idle', presetId: null });
   const [mediaMounted, setMediaMounted] = useState(false);
   const facilityLevelsRef = useRef<FacilityLevels>({ ...DEFAULT_FACILITY_LEVELS });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -1469,6 +1473,7 @@ export default function App() {
           onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
           onFloodChange: setFloodStatus,
           onFpsUpdate: setFpsDisplay,
+          onAvatarLoadState: setAvatarLoadState,
         }
       );
       createdEngine = engine;
@@ -5019,6 +5024,7 @@ export default function App() {
               if (open) setEngineWanted(true);
             }}
             onPanelModeChange={(mode) => setCharPreviewMode(mode === 'char')}
+            avatarLoadState={avatarLoadState}
           />
         )}
 
