@@ -688,6 +688,7 @@ export interface WeatherInfo {
   live: boolean;
   timezone?: string;
   tzLabel?: string;
+  coordKey?: string;
 }
 
 export type PrayerName = 'Subuh' | 'Dzuhur' | 'Ashar' | 'Maghrib' | 'Isya';

@@ -50,29 +50,39 @@ function normalizeCoords(coords?: RegionCoords): RegionCoords {
   return DINOYO_COORDS;
 }
 
-function coordCacheSuffix(coords: RegionCoords): string {
+export function coordCacheSuffix(coords: RegionCoords): string {
   return `${coords.lat.toFixed(2)}_${coords.lon.toFixed(2)}`;
 }
 
 /**
  * Infers an IANA timezone from coordinates (WIB/WITA/WIT across Indonesia,
- * falling back to Asia/Jakarta if unknown).
+ * and approximate Etc/GMT±H offset outside Indonesia until Open-Meteo responds).
  */
 export function inferTimeZoneFromCoords(lat: number, lon: number): string {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'Asia/Jakarta';
-  // Within approximate Indonesian longitude band
+  // Within approximate Indonesian bounding box
   if (lat >= -11.5 && lat <= 6.5 && lon >= 94.5 && lon <= 141.5) {
     if (lon < 114.5) return 'Asia/Jakarta';
     if (lon < 125.0) return 'Asia/Makassar';
     return 'Asia/Jayapura';
   }
-  return 'Asia/Jakarta';
+  // Outside Indonesia: approximate UTC offset from longitude (Etc/GMT signs are inverted)
+  const offset = Math.max(-12, Math.min(14, Math.round(lon / 15)));
+  if (offset === 0) return 'UTC';
+  return offset > 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${Math.abs(offset)}`;
 }
 
 export function getTimeZoneLabel(timeZone?: string, abbreviation?: string): string {
   if (timeZone === 'Asia/Jakarta') return 'WIB';
   if (timeZone === 'Asia/Makassar') return 'WITA';
   if (timeZone === 'Asia/Jayapura') return 'WIT';
+  if (timeZone === 'UTC') return 'UTC';
+  const etcMatch = String(timeZone || '').match(/^Etc\/GMT([+-]\d{1,2})$/);
+  if (etcMatch) {
+    const inverted = Number(etcMatch[1]);
+    const actual = -inverted;
+    return `GMT${actual >= 0 ? `+${actual}` : actual}`;
+  }
   if (abbreviation && abbreviation.trim()) return abbreviation.trim();
   return 'WIB';
 }
@@ -182,7 +192,8 @@ export async function fetchDinoyoPrayerSchedule(
   }
 
   try {
-    const url = `https://api.aladhan.com/v1/timings?latitude=${target.lat}&longitude=${target.lon}&method=20`;
+    const [yyyy, mm, dd] = dateKey.split('-');
+    const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${target.lat}&longitude=${target.lon}&method=20`;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 7000);
     const res = await fetch(url, { signal: controller.signal });
@@ -251,12 +262,19 @@ export const FALLBACK_WEATHER: WeatherInfo = {
 
 export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<WeatherInfo> {
   const target = normalizeCoords(coords);
-  const cacheKey = `${WEATHER_CACHE_KEY}_${coordCacheSuffix(target)}`;
+  const suffix = coordCacheSuffix(target);
+  const cacheKey = `${WEATHER_CACHE_KEY}_${suffix}`;
   try {
     const rawCache = localStorage.getItem(cacheKey);
     if (rawCache) {
       const cached = JSON.parse(rawCache) as WeatherInfo;
-      if (cached && typeof cached.updatedAt === 'number' && Date.now() - cached.updatedAt < 5 * 60 * 1000) {
+      if (
+        cached &&
+        cached.live &&
+        cached.coordKey === suffix &&
+        typeof cached.updatedAt === 'number' &&
+        Date.now() - cached.updatedAt < 5 * 60 * 1000
+      ) {
         return cached;
       }
     }
@@ -312,6 +330,7 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
       live: true,
       timezone,
       tzLabel,
+      coordKey: suffix,
     };
 
     try {
@@ -325,6 +344,7 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
       ...FALLBACK_WEATHER,
       timezone: fallbackTz,
       tzLabel: getTimeZoneLabel(fallbackTz),
+      coordKey: suffix,
       updatedAt: Date.now(),
     };
   }

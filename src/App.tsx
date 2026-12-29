@@ -98,6 +98,7 @@ import {
   FALLBACK_PRAYER_SCHEDULE,
   FALLBACK_WEATHER,
   PRAYER_ORDER,
+  coordCacheSuffix,
   fetchDinoyoPrayerSchedule,
   fetchDinoyoWeather,
   getDinoyoNow,
@@ -276,10 +277,10 @@ function loadSavedCenter(): { lat: number; lon: number } | undefined {
     if (
       typeof parsed.lat === 'number' &&
       typeof parsed.lon === 'number' &&
-      parsed.lat > -8.1 &&
-      parsed.lat < -7.8 &&
-      parsed.lon > 112.45 &&
-      parsed.lon < 112.75
+      Number.isFinite(parsed.lat) &&
+      Number.isFinite(parsed.lon) &&
+      Math.abs(parsed.lat) <= 90 &&
+      Math.abs(parsed.lon) <= 180
     ) {
       return { lat: parsed.lat, lon: parsed.lon };
     }
@@ -440,12 +441,25 @@ export default function App() {
   const [day, setDay] = useState(1);
   const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
   const [weather, setWeather] = useState<WeatherInfo>(FALLBACK_WEATHER);
-  const regionLat = rawMapData.center.lat;
-  const regionLon = rawMapData.center.lon;
+  const selectedRoomCenter = useMemo(
+    () => rooms.find((r) => r.code === roomCode)?.center,
+    [rooms, roomCode]
+  );
+  const regionCenter = selectedRoomCenter ?? rawMapData.center;
+  const regionLat = regionCenter.lat;
+  const regionLon = regionCenter.lon;
   const regionKeyLat = Number(regionLat.toFixed(2));
   const regionKeyLon = Number(regionLon.toFixed(2));
-  const activeTimeZone = weather.timezone || inferTimeZoneFromCoords(regionLat, regionLon);
-  const activeTzLabel = weather.tzLabel || getTimeZoneLabel(activeTimeZone);
+  const activeCoordKey = coordCacheSuffix({ lat: regionKeyLat, lon: regionKeyLon });
+  const weatherMatchesRegion = weather.coordKey === activeCoordKey;
+  const activeTimeZone =
+    weatherMatchesRegion && weather.timezone
+      ? weather.timezone
+      : inferTimeZoneFromCoords(regionLat, regionLon);
+  const activeTzLabel =
+    weatherMatchesRegion && weather.tzLabel
+      ? weather.tzLabel
+      : getTimeZoneLabel(activeTimeZone);
   const activeTimeZoneRef = useRef(activeTimeZone);
   useEffect(() => {
     activeTimeZoneRef.current = activeTimeZone;
@@ -1538,11 +1552,17 @@ export default function App() {
     if (!engineWanted) return;
     let active = true;
     const coords = { lat: regionKeyLat, lon: regionKeyLon };
+    const fallbackTz = inferTimeZoneFromCoords(regionKeyLat, regionKeyLon);
+    // Immediately snap clock to the newly selected region's inferred timezone while live data loads
+    setMinutes(getDinoyoNow(Date.now(), fallbackTz).minutes);
     const loadEnv = async () => {
       const wInfo = await fetchDinoyoWeather(coords);
       if (!active) return;
       setWeather(wInfo);
-      const sched = await fetchDinoyoPrayerSchedule(coords, wInfo.timezone);
+      if (wInfo.timezone) {
+        setMinutes(getDinoyoNow(Date.now(), wInfo.timezone).minutes);
+      }
+      const sched = await fetchDinoyoPrayerSchedule(coords, wInfo.timezone || fallbackTz);
       if (!active) return;
       setPrayerSchedule(sched);
     };
@@ -1570,7 +1590,7 @@ export default function App() {
       setMinutes((prev) => (prev === now.minutes ? prev : now.minutes));
       const matched = getMatchingAdzan(now.minutes, prayerSchedule);
       if (matched) {
-        const key = `${now.dateKey}_${matched}`;
+        const key = `${activeCoordKey}_${now.dateKey}_${matched}`;
         if (!sentAdzanKeysRef.current.has(key)) {
           sentAdzanKeysRef.current.add(key);
           const timeStr = prayerSchedule[matched];
@@ -1598,7 +1618,7 @@ export default function App() {
     syncClock();
     const id = window.setInterval(syncClock, 5000);
     return () => window.clearInterval(id);
-  }, [prayerSchedule, screen, activeTimeZone, activeTzLabel]);
+  }, [prayerSchedule, screen, activeTimeZone, activeTzLabel, activeCoordKey]);
 
   const nextAdzan = useMemo(
     () => getNextAdzan(minutes, prayerSchedule),
@@ -2335,6 +2355,13 @@ export default function App() {
       setRoomCode(clean);
       saveRoomCode(clean);
       const selectedMeta = rooms.find((r) => r.code === clean);
+      if (selectedMeta?.center) {
+        try {
+          localStorage.setItem(CENTER_STORAGE_KEY, JSON.stringify(selectedMeta.center));
+        } catch {
+          // ignore
+        }
+      }
       const initialBoundary = selectedMeta?.boundary;
       roomBoundaryRef.current = initialBoundary;
       setRoomBoundary(initialBoundary);
@@ -2421,6 +2448,11 @@ export default function App() {
       saveLocalCustomBuildings(initialBuildings, newRoom.code);
       setFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
       const freshBase = createEmptyMapDataset(newRoom.center);
+      try {
+        localStorage.setItem(CENTER_STORAGE_KEY, JSON.stringify(newRoom.center));
+      } catch {
+        // ignore
+      }
       rawMapDataRef.current = freshBase;
       setRawMapData(freshBase);
       const pushWorldToEngine = (
@@ -3339,6 +3371,9 @@ export default function App() {
         const nextBase = await loadRealRoadsBase({ lat, lon }, true);
         rawMapDataRef.current = nextBase;
         setRawMapData(nextBase);
+        setRooms((prev) =>
+          prev.map((r) => (r.code === code ? { ...r, center: { lat, lon } } : r))
+        );
         syncCustomWorld(nextBase, customRoads, customBuildings, overrides);
         engineRef.current?.resetPlayerPosition();
         showToast({
