@@ -167,6 +167,7 @@ export interface BuildingProposal {
   proposedKind: BuildingKind;
   reason?: string;
   submittedBy: string;
+  submittedById?: string;
   status: ProposalStatus;
   adminNote?: string;
   createdAt: number;

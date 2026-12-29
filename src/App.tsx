@@ -2656,9 +2656,10 @@ export default function App() {
     audio.playTap();
     setFullMapOpen(false);
     setReviewOpen(true);
+    const activeTok = adminTokenRef.current ?? adminToken;
     const [latestProposals, latestStatus] = await Promise.all([
-      fetchBuildingProposals(),
-      fetchAdminStatus(adminToken),
+      fetchBuildingProposals(activeTok),
+      fetchAdminStatus(activeTok),
     ]);
     setProposals(latestProposals);
     setAdminStatus(latestStatus);
@@ -2910,7 +2911,7 @@ export default function App() {
     }): Promise<string | null> => {
       setSubmittingProposal(true);
       try {
-        const res = await submitBuildingProposal(input);
+        const res = await submitBuildingProposal(input, adminTokenRef.current ?? adminToken);
         if (!res.ok) return res.error;
         audio.playCoin();
         setProposals(res.proposals);
@@ -2925,7 +2926,7 @@ export default function App() {
         setSubmittingProposal(false);
       }
     },
-    [showToast]
+    [adminToken, showToast]
   );
 
   const handleRequestDemolish = useCallback(
@@ -2938,17 +2939,20 @@ export default function App() {
     }): Promise<string | null> => {
       setSubmittingProposal(true);
       try {
-        const res = await submitBuildingProposal({
-          buildingId: input.buildingId,
-          actionType: 'demolish',
-          roomCode: sanitizeRoomCode(roomCodeRef.current),
-          currentLabel: input.currentLabel,
-          currentKind: input.currentKind,
-          proposedLabel: input.currentLabel || 'Bangunan',
-          proposedKind: input.currentKind,
-          reason: input.reason,
-          submittedBy: input.submittedBy,
-        });
+        const res = await submitBuildingProposal(
+          {
+            buildingId: input.buildingId,
+            actionType: 'demolish',
+            roomCode: sanitizeRoomCode(roomCodeRef.current),
+            currentLabel: input.currentLabel,
+            currentKind: input.currentKind,
+            proposedLabel: input.currentLabel || 'Bangunan',
+            proposedKind: input.currentKind,
+            reason: input.reason,
+            submittedBy: input.submittedBy,
+          },
+          adminTokenRef.current ?? adminToken
+        );
         if (!res.ok) return res.error;
         audio.playCoin();
         setProposals(res.proposals);
@@ -2962,7 +2966,7 @@ export default function App() {
         setSubmittingProposal(false);
       }
     },
-    [showToast]
+    [adminToken, showToast]
   );
 
   const handleDirectDemolishTarget = useCallback(
@@ -3013,7 +3017,10 @@ export default function App() {
       const res = await claimAdminPassword(password);
       if (!res.ok) return res.error;
       setAdminToken(res.token);
+      adminTokenRef.current = res.token;
       setAdminStatus({ configured: true, source: 'claimed', authenticated: true });
+      const allProposals = await fetchBuildingProposals(res.token);
+      setProposals(allProposals);
       audio.playCoin();
       showToast({
         title: 'Pak Wali aktif',
@@ -3030,8 +3037,13 @@ export default function App() {
       const res = await loginAdmin(password);
       if (!res.ok) return res.error;
       setAdminToken(res.token);
-      const st = await fetchAdminStatus(res.token);
+      adminTokenRef.current = res.token;
+      const [st, allProposals] = await Promise.all([
+        fetchAdminStatus(res.token),
+        fetchBuildingProposals(res.token),
+      ]);
       setAdminStatus(st);
+      setProposals(allProposals);
       audio.playTap();
       showToast({
         title: 'Berhasil masuk Pak Wali',
@@ -3046,8 +3058,13 @@ export default function App() {
   const handleLogoutAdmin = useCallback(async () => {
     await logoutAdmin(adminToken);
     setAdminToken(null);
-    const st = await fetchAdminStatus(null);
+    adminTokenRef.current = null;
+    const [st, ownProposals] = await Promise.all([
+      fetchAdminStatus(null),
+      fetchBuildingProposals(null),
+    ]);
     setAdminStatus(st);
+    setProposals(ownProposals);
     audio.playTap();
     showToast({
       title: 'Keluar dari Pak Wali',

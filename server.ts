@@ -92,6 +92,7 @@ type StoredProposal = {
   proposedKind: string;
   reason?: string;
   submittedBy: string;
+  submittedById?: string;
   status: 'pending' | 'approved' | 'rejected';
   adminNote?: string;
   createdAt: number;
@@ -2889,18 +2890,34 @@ async function startServer() {
     res.json({ ok: true, room: code, facilityLevels: nextLevels });
   });
 
-  // Public: List all building proposals (pending first)
-  app.get('/api/osm/proposals', (_req, res) => {
-    const proposals = sortProposals(readProposals()).slice(0, 100);
+  // Admin sees all building proposals; regular citizens see only their own
+  app.get('/api/osm/proposals', (req, res) => {
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    const all = sortProposals(readProposals());
+    let visible: StoredProposal[];
+    if (isAdmin) {
+      visible = all.slice(0, 100);
+    } else {
+      const actorId =
+        sanitizeActorIdServer(req.headers['x-client-id']) ||
+        sanitizeActorIdServer(req.query.actorId);
+      visible = actorId
+        ? all.filter((p) => p.submittedById && p.submittedById === actorId).slice(0, 100)
+        : [];
+    }
     res.json({
-      proposals,
-      pendingCount: proposals.filter((p) => p.status === 'pending').length,
+      proposals: visible,
+      pendingCount: visible.filter((p) => p.status === 'pending').length,
     });
   });
 
   // Public: ANY citizen can submit a building change or demolish proposal for Admin approval
   app.post('/api/osm/proposals', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    const actorId =
+      sanitizeActorIdServer(req.headers['x-client-id']) ||
+      sanitizeActorIdServer(body.submittedById);
     const buildingId = String(body.buildingId ?? '').trim().slice(0, 64);
     const actionType = body.actionType === 'demolish' ? 'demolish' : 'modify';
     const roomCode = sanitizeRoomCode(body.roomCode ?? body.room);
@@ -2950,17 +2967,23 @@ async function startServer() {
       proposedKind,
       reason: reason || undefined,
       submittedBy,
+      ...(actorId ? { submittedById: actorId } : {}),
       status: 'pending',
       createdAt: Date.now(),
     };
 
     const next = sortProposals([newProposal, ...proposals]);
     writeProposals(next);
+    const visible = isAdmin
+      ? next.slice(0, 100)
+      : actorId
+        ? next.filter((p) => p.submittedById && p.submittedById === actorId).slice(0, 100)
+        : [newProposal];
     res.status(201).json({
       ok: true,
       proposal: newProposal,
-      proposals: next.slice(0, 100),
-      pendingCount: next.filter((p) => p.status === 'pending').length,
+      proposals: visible,
+      pendingCount: visible.filter((p) => p.status === 'pending').length,
     });
   });
 

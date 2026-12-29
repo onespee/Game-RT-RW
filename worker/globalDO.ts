@@ -29,6 +29,7 @@ import {
   sanitizeBillboardImageUrl,
   sanitizeFiniteNumber,
   sanitizeGooglePictureUrl,
+  sanitizeActorId,
   sanitizeRoomCode,
   sanitizeRoomCodeStrict,
   sanitizeRoomDisplayName,
@@ -1043,12 +1044,24 @@ export class GlobalStateDO extends DurableObject {
       return jsonResponse({ ok: true, overrides: current });
     }
 
-    // Proposals
+    // Proposals: Admin sees all; regular citizens see only their own proposals
     if (path === '/proposals' && request.method === 'GET') {
-      const proposals = sortProposals(this.readProposals()).slice(0, 100);
+      const isAdmin = this.isTokenValid(extractBearerToken(request));
+      const all = sortProposals(this.readProposals());
+      let visible: StoredProposal[];
+      if (isAdmin) {
+        visible = all.slice(0, 100);
+      } else {
+        const actorId =
+          sanitizeActorId(request.headers.get('X-Client-Id')) ||
+          sanitizeActorId(url.searchParams.get('actorId'));
+        visible = actorId
+          ? all.filter((p) => p.submittedById && p.submittedById === actorId).slice(0, 100)
+          : [];
+      }
       return jsonResponse({
-        proposals,
-        pendingCount: proposals.filter((p) => p.status === 'pending').length,
+        proposals: visible,
+        pendingCount: visible.filter((p) => p.status === 'pending').length,
       });
     }
 
@@ -1056,6 +1069,10 @@ export class GlobalStateDO extends DurableObject {
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return parsed.response;
       const body = parsed.data;
+      const isAdmin = this.isTokenValid(extractBearerToken(request));
+      const actorId =
+        sanitizeActorId(request.headers.get('X-Client-Id')) ||
+        sanitizeActorId(body.submittedById);
       const buildingId = String(body.buildingId ?? '').trim().slice(0, 64);
       const actionType = body.actionType === 'demolish' ? 'demolish' : 'modify';
       const roomCode = sanitizeRoomCode(body.roomCode ?? body.room);
@@ -1102,17 +1119,23 @@ export class GlobalStateDO extends DurableObject {
         proposedKind,
         reason: reason || undefined,
         submittedBy,
+        ...(actorId ? { submittedById: actorId } : {}),
         status: 'pending',
         createdAt: Date.now(),
       };
       const next = sortProposals([newProposal, ...proposals]);
       this.writeProposals(next);
+      const visible = isAdmin
+        ? next.slice(0, 100)
+        : actorId
+          ? next.filter((p) => p.submittedById && p.submittedById === actorId).slice(0, 100)
+          : [newProposal];
       return jsonResponse(
         {
           ok: true,
           proposal: newProposal,
-          proposals: next.slice(0, 100),
-          pendingCount: next.filter((p) => p.status === 'pending').length,
+          proposals: visible,
+          pendingCount: visible.filter((p) => p.status === 'pending').length,
         },
         201
       );

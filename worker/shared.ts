@@ -106,6 +106,7 @@ export type StoredProposal = {
   proposedKind: string;
   reason?: string;
   submittedBy: string;
+  submittedById?: string;
   status: 'pending' | 'approved' | 'rejected';
   adminNote?: string;
   createdAt: number;

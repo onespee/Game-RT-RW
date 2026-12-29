@@ -237,7 +237,7 @@ export function AdminReviewModal({
             }`}
           >
             <ClipboardCheck className="h-3.5 w-3.5" />
-            <span>Usul ({pendingCount})</span>
+            <span>{adminStatus.authenticated ? `Usul (${pendingCount})` : `Usul Saya (${pendingCount})`}</span>
           </button>
           <button
             type="button"
@@ -695,10 +695,13 @@ export function AdminReviewModal({
 
             {proposals.length === 0 ? (
               <div className="rounded-2xl border border-white/10 bg-[#1c2430] px-4 py-8 text-center">
-                <p className="text-sm font-semibold text-white/85">Belum ada usulan</p>
+                <p className="text-sm font-semibold text-white/85">
+                  {adminStatus.authenticated ? 'Belum ada usulan' : 'Belum ada usulan Anda'}
+                </p>
                 <p className="mt-1 text-xs text-white/55">
-                  Warga dapat mengetuk bangunan di Peta Kampung atau mode Usul di layar 3D untuk
-                  mengirim usulan perubahan.
+                  {adminStatus.authenticated
+                    ? 'Warga dapat mengetuk bangunan di Peta Kampung atau mode Usul di layar 3D untuk mengirim usulan perubahan.'
+                    : 'Hanya usulan pribadi Anda yang tampil di sini. Ketuk bangunan di Peta Kampung atau mode Usul/Hancurkan di layar 3D untuk mengajukan.'}
                 </p>
               </div>
             ) : (

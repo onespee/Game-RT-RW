@@ -494,9 +494,13 @@ export function saveLocalOverridesCache(overrides: Record<string, BuildingOverri
   }
 }
 
-export async function fetchBuildingProposals(): Promise<BuildingProposal[]> {
+export async function fetchBuildingProposals(
+  adminToken?: string | null
+): Promise<BuildingProposal[]> {
   try {
-    const res = await fetch('/api/osm/proposals');
+    const res = await fetch('/api/osm/proposals', {
+      headers: buildActorHeaders(undefined, adminToken ?? undefined),
+    });
     if (!res.ok) return [];
     const json = (await res.json()) as { proposals?: BuildingProposal[] };
     return Array.isArray(json.proposals) ? json.proposals : [];
@@ -505,21 +509,24 @@ export async function fetchBuildingProposals(): Promise<BuildingProposal[]> {
   }
 }
 
-export async function submitBuildingProposal(input: {
-  buildingId: string;
-  actionType?: 'modify' | 'demolish';
-  roomCode?: string;
-  currentLabel?: string;
-  currentKind?: BuildingKind;
-  proposedLabel: string;
-  proposedKind: BuildingKind;
-  reason?: string;
-  submittedBy: string;
-}): Promise<{ ok: true; proposal: BuildingProposal; proposals: BuildingProposal[] } | { ok: false; error: string }> {
+export async function submitBuildingProposal(
+  input: {
+    buildingId: string;
+    actionType?: 'modify' | 'demolish';
+    roomCode?: string;
+    currentLabel?: string;
+    currentKind?: BuildingKind;
+    proposedLabel: string;
+    proposedKind: BuildingKind;
+    reason?: string;
+    submittedBy: string;
+  },
+  adminToken?: string | null
+): Promise<{ ok: true; proposal: BuildingProposal; proposals: BuildingProposal[] } | { ok: false; error: string }> {
   try {
     const res = await fetch('/api/osm/proposals', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken ?? undefined),
       body: JSON.stringify(input),
     });
     const json = (await res.json()) as {
