@@ -157,7 +157,7 @@ export function createDinoyoFallbackMap(): MapDataset {
       id: 'jl_mt_haryono',
       name: 'Jl. MT. Haryono (Dinoyo)',
       kind: 'secondary',
-      width: 7.5,
+      width: 11.5,
       points: [
         { x: -46, z: 25 },
         { x: 0, z: 25 },
@@ -168,7 +168,7 @@ export function createDinoyoFallbackMap(): MapDataset {
       id: 'gang_anggrek',
       name: 'Gang RT 01 / RW 05',
       kind: 'residential',
-      width: 5.2,
+      width: 4.8,
       points: [
         { x: -38, z: -15 },
         { x: 0, z: -15 },
@@ -180,7 +180,7 @@ export function createDinoyoFallbackMap(): MapDataset {
       id: 'gang_utama',
       name: 'Gang Dinoyo Tengah',
       kind: 'residential',
-      width: 5.4,
+      width: 5.0,
       points: [
         { x: -32, z: 2 },
         { x: 26, z: 2 },
@@ -190,7 +190,7 @@ export function createDinoyoFallbackMap(): MapDataset {
       id: 'gang_barat',
       name: 'Jl. MT. Haryono Gg. 18',
       kind: 'service',
-      width: 4.5,
+      width: 3.8,
       points: [
         { x: -24, z: -26 },
         { x: -24, z: 25 },
@@ -200,7 +200,7 @@ export function createDinoyoFallbackMap(): MapDataset {
       id: 'gang_tengah_ns',
       name: 'Jl. MT. Haryono Gg. Masjid',
       kind: 'service',
-      width: 4.2,
+      width: 3.6,
       points: [
         { x: 0, z: -26 },
         { x: 0, z: 25 },
@@ -354,7 +354,7 @@ export function mergeCustomRoadsIntoMap(
       id: cr.id,
       name: cr.name,
       kind: cr.kind ?? 'gang_sedang',
-      width: Math.min(14, Math.max(cr.kind === 'saluran_air' ? 0.8 : 1.5, cr.width || 5.2)),
+      width: Math.min(20, Math.max(cr.kind === 'saluran_air' ? 0.8 : 1.5, cr.width || 5.0)),
       ...(cr.style ? { style: cr.style } : {}),
       ...(cr.color ? { color: cr.color } : {}),
       points: pts,
@@ -1816,13 +1816,15 @@ async function fetchOverpassFullDirect(
         const pts = rawPts.filter((p) => Math.abs(p.x) <= 280 && Math.abs(p.z) <= 280);
         if (pts.length < 2) continue;
         const width =
-          hw === 'primary' || hw === 'secondary'
-            ? 8.0
-            : hw === 'tertiary' || hw === 'residential'
-              ? 5.2
-              : hw === 'service' || hw === 'living_street'
-                ? 3.8
-                : 2.8;
+          hw === 'primary' || hw === 'secondary' || hw === 'trunk'
+            ? 11.0
+            : hw === 'tertiary'
+              ? 8.0
+              : hw === 'residential'
+                ? 4.8
+                : hw === 'service' || hw === 'living_street'
+                  ? 3.6
+                  : 2.6;
         roads.push({
           id: `osm_r_${el.id}`,
           name: tags.name ?? (hw === 'footway' || hw === 'path' ? 'Gang Dinoyo' : 'Jalan Dinoyo'),

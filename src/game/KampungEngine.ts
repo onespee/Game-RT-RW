@@ -407,6 +407,7 @@ export class KampungEngine {
   private extParentDummy = new THREE.Object3D();
   private extChildDummy = new THREE.Object3D();
   private extMatTmp = new THREE.Matrix4();
+  private roadArrowTex: THREE.CanvasTexture | null = null;
   private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
   private wetRoadBaseRoughness: number[] = [];
   private wetRoadBaseColors: THREE.Color[] = [];
@@ -637,6 +638,7 @@ export class KampungEngine {
     dz: number;
     len: number;
     allowCars: boolean;
+    roadWidth: number;
   }> = [];
   private vehicles: Array<{
     kind: 'mobil' | 'motor';
@@ -1936,11 +1938,38 @@ export class KampungEngine {
     const footprintScale = raw.source === 'osm_live' ? 0.78 : 1;
     this.worldScale = scale;
 
-    const roads = raw.roads.map((r) => ({
-      ...r,
-      width: Math.min(11.5, Math.max(5.6, r.width * (isScaled ? 1.3 : 1.08))),
-      points: r.points.map((p) => ({ x: p.x * scale, z: p.z * scale })),
-    }));
+    const roads = raw.roads.map((r) => {
+      const k = r.kind;
+      let width: number;
+      if (k === 'trunk' || k === 'primary' || k === 'secondary' || k === 'jalan_raya') {
+        width = Math.min(18.0, Math.max(13.0, r.width * (isScaled ? 1.5 : 1.25)));
+      } else if (k === 'tertiary') {
+        width = Math.min(13.5, Math.max(9.6, r.width * (isScaled ? 1.35 : 1.2)));
+      } else if (k === 'trotoar') {
+        width = Math.min(4.8, Math.max(2.0, r.width * (isScaled ? 1.2 : 1.05)));
+      } else if (k === 'saluran_air') {
+        width = Math.min(4.5, Math.max(1.2, r.width * (isScaled ? 1.15 : 1.0)));
+      } else if (k === 'sungai') {
+        width = Math.min(18.0, Math.max(4.0, r.width * (isScaled ? 1.3 : 1.1)));
+      } else if (
+        k === 'gang_kecil' ||
+        k === 'service' ||
+        k === 'living_street' ||
+        k === 'footway' ||
+        k === 'path' ||
+        k === 'pedestrian' ||
+        k === 'alley'
+      ) {
+        width = Math.min(4.6, Math.max(3.2, r.width * (isScaled ? 1.12 : 1.0)));
+      } else {
+        width = Math.min(6.8, Math.max(4.8, r.width * (isScaled ? 1.15 : 1.0)));
+      }
+      return {
+        ...r,
+        width,
+        points: r.points.map((p) => ({ x: p.x * scale, z: p.z * scale })),
+      };
+    });
 
     const buildings = raw.buildings.map((b) => {
       const cx = b.cx * scale;
@@ -2547,6 +2576,46 @@ export class KampungEngine {
     }
   }
 
+  private getRoadArrowTexture(): THREE.CanvasTexture {
+    if (this.roadArrowTex) return this.roadArrowTex;
+    const w = 128;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, w, h);
+      // Draw straight directional arrow pointing DOWN (+Z after PlaneGeometry rotateX(-PI/2))
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.36, 18);
+      ctx.lineTo(w * 0.64, 18);
+      ctx.lineTo(w * 0.64, 146);
+      ctx.lineTo(w * 0.92, 146);
+      ctx.lineTo(w * 0.5, 238);
+      ctx.lineTo(w * 0.08, 146);
+      ctx.lineTo(w * 0.36, 146);
+      ctx.closePath();
+      ctx.fill();
+      // Subtle weathered asphalt stipple for natural painted thermoplastic look
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,0.09)';
+      for (let i = 0; i < 90; i++) {
+        const px = ((i * 37) % w);
+        const py = ((i * 53) % h);
+        ctx.fillRect(px, py, 3, 2);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    tex.userData.__sharedCache = true;
+    this.roadArrowTex = tex;
+    return tex;
+  }
+
   private updateExteriorLights(dt: number) {
     if (!this.extBulbMat || !this.extSignMat || !this.extGroundGlowMat || !this.extWallGlowMat) {
       return;
@@ -2772,7 +2841,85 @@ export class KampungEngine {
     const placedRoadLabels: Array<{ name: string; x: number; z: number }> = [];
     const genericRoadNames = new Set(['Jalan Dinoyo', 'Gang Dinoyo', '']);
 
-    const highwayCenterStripeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    // Retroreflective thermoplastic road marking materials (batched into InstancedMeshes for high FPS)
+    const whiteMarkingMat = new THREE.MeshStandardMaterial({
+      color: 0xeef2f6,
+      roughness: 0.6,
+      metalness: 0.04,
+      emissive: 0x333c48,
+      emissiveIntensity: 0.2,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const yellowMarkingMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.56,
+      metalness: 0.05,
+      emissive: 0x5c4300,
+      emissiveIntensity: 0.24,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const arrowMarkingMat = new THREE.MeshStandardMaterial({
+      map: this.getRoadArrowTexture(),
+      color: 0xf1f5f9,
+      transparent: true,
+      alphaTest: 0.15,
+      roughness: 0.62,
+      metalness: 0.02,
+      emissive: 0x333c48,
+      emissiveIntensity: 0.18,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const kanstinWhiteMat = new THREE.MeshStandardMaterial({
+      color: 0xeef2f6,
+      roughness: 0.84,
+      metalness: 0.03,
+    });
+    const kanstinDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242c,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const roadStudMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      roughness: 0.25,
+      metalness: 0.35,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.65,
+    });
+    this.lampBulbMats.push(roadStudMat);
+    this.lampBulbScales.set(roadStudMat, 0.42);
+    const whiteMarkingMats: number[] = [];
+    const yellowMarkingMats: number[] = [];
+    const arrowMarkingMats: number[] = [];
+    const kanstinWhiteMats: number[] = [];
+    const kanstinDarkMats: number[] = [];
+    const roadStudMats: number[] = [];
+    const markDummy = new THREE.Object3D();
+    const markMatTmp = new THREE.Matrix4();
+    const pushMark = (
+      arr: number[],
+      x: number,
+      y: number,
+      z: number,
+      rotY: number,
+      sx: number,
+      sy: number,
+      sz: number
+    ) => {
+      markDummy.position.set(x, y, z);
+      markDummy.rotation.set(0, rotY, 0);
+      markDummy.scale.set(sx, sy, sz);
+      markDummy.updateMatrix();
+      const e = markDummy.matrix.elements;
+      for (let k = 0; k < 16; k++) arr.push(e[k]);
+    };
     const gangKecilMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
         color: 0xe6d6c3,
@@ -2854,22 +3001,22 @@ export class KampungEngine {
     });
     const highwayMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
-        color: 0x3b424c,
+        color: 0x2f3640,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.65, 0.65),
+        normalScale: new THREE.Vector2(0.68, 0.68),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
-        aoMapIntensity: 0.45,
-        roughness: 0.82,
-        clearcoat: 0.06,
-        clearcoatRoughness: 0.3,
-        envMapIntensity: 1.15,
+        aoMapIntensity: 0.48,
+        roughness: 0.8,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.28,
+        envMapIntensity: 1.18,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
-      0.82
+      0.8
     );
 
     const activeVehicleRoads = this.map.roads
@@ -2896,6 +3043,72 @@ export class KampungEngine {
     const activeBuildingCenters = this.map.buildings
       .filter((b) => !this.overrides[b.id]?.demolished)
       .map((b) => ({ x: b.cx, z: b.cz }));
+
+    // Pre-detect main road intersections so zebra crossings & stop lines snap cleanly to junctions
+    const intersections: Array<{ x: number; z: number; radius: number }> = [];
+    const registerJunction = (x: number, z: number, radius: number) => {
+      for (let k = 0; k < intersections.length; k++) {
+        const j = intersections[k];
+        if (Math.hypot(j.x - x, j.z - z) < 5.8) {
+          j.radius = Math.max(j.radius, radius);
+          return;
+        }
+      }
+      intersections.push({ x, z, radius });
+    };
+    const pointToSegDistLocal = (
+      px: number,
+      pz: number,
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number
+    ) => {
+      const dx = bx - ax;
+      const dz = bz - az;
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 1e-4) return Math.hypot(px - ax, pz - az);
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+      return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+    };
+    for (let i = 0; i < activeVehicleRoads.length; i++) {
+      const ra = activeVehicleRoads[i];
+      if (!ra.isMain || ra.points.length < 2) continue;
+      for (let pi = 0; pi < ra.points.length; pi++) {
+        const pt = ra.points[pi];
+        for (let j = 0; j < activeVehicleRoads.length; j++) {
+          if (i === j) continue;
+          const rb = activeVehicleRoads[j];
+          const thresh = (ra.width + rb.width) * 0.52 + 0.9;
+          for (let s = 0; s < rb.points.length - 1; s++) {
+            const p0 = rb.points[s];
+            const p1 = rb.points[s + 1];
+            if (pointToSegDistLocal(pt.x, pt.z, p0.x, p0.z, p1.x, p1.z) <= thresh) {
+              registerJunction(pt.x, pt.z, Math.max(ra.width, rb.width) * 0.55 + 1.2);
+              break;
+            }
+          }
+        }
+      }
+      // Also check where non-main road endpoints meet this main road (T-junctions)
+      for (let j = 0; j < activeVehicleRoads.length; j++) {
+        if (i === j) continue;
+        const rb = activeVehicleRoads[j];
+        if (rb.isMain || rb.points.length < 2) continue;
+        const ends = [rb.points[0], rb.points[rb.points.length - 1]];
+        const thresh = (ra.width + rb.width) * 0.52 + 0.9;
+        for (const ep of ends) {
+          for (let s = 0; s < ra.points.length - 1; s++) {
+            const p0 = ra.points[s];
+            const p1 = ra.points[s + 1];
+            if (pointToSegDistLocal(ep.x, ep.z, p0.x, p0.z, p1.x, p1.z) <= thresh) {
+              registerJunction(ep.x, ep.z, ra.width * 0.55 + 1.1);
+              break;
+            }
+          }
+        }
+      }
+    }
 
     const detectKampungSide = (
       selfId: string,
@@ -2983,8 +3196,23 @@ export class KampungEngine {
       const isTrotoar = r.kind === 'trotoar';
       const isSungai = r.kind === 'sungai';
       const isSaluran = r.kind === 'saluran_air';
-      const isJalanRaya = r.kind === 'jalan_raya';
       const isGangKecil = r.kind === 'gang_kecil';
+      const isSpecialRoad = isTrotoar || isSungai || isSaluran || isGangKecil;
+      const isJalanRaya =
+        !isSpecialRoad &&
+        (r.kind === 'jalan_raya' ||
+          r.kind === 'primary' ||
+          r.kind === 'trunk' ||
+          r.kind === 'secondary' ||
+          r.kind === 'tertiary' ||
+          (r.width || 0) >= 6.0);
+      const isArterial =
+        isJalanRaya &&
+        (r.kind === 'jalan_raya' ||
+          r.kind === 'primary' ||
+          r.kind === 'trunk' ||
+          r.kind === 'secondary' ||
+          (r.width || 0) >= 7.5);
       const roadLabel =
         r.name?.trim() ||
         (isSungai
@@ -3232,44 +3460,295 @@ export class KampungEngine {
           }
         }
 
-        // Lv 2+ curbs on vehicle roads (not sungai/saluran/trotoar/gang_kecil)
+        // Curbs: iconic black-and-white painted `kanstin` on main roads, plain concrete on upgraded alleys
         if (!isSungai && !isSaluran && !isTrotoar && !isGangKecil && (curbMat || isJalanRaya) && len >= 3.2) {
           const nx = dz / len;
           const nz = -dx / len;
           const curbOffset = r.width / 2 + 0.14;
-          const activeCurb = curbMat ?? trotoarCurbMat;
-          [-1, 1].forEach((side) => {
-            const curb = new THREE.Mesh(
-              new THREE.BoxGeometry(0.28, 0.15, len),
-              activeCurb
-            );
-            curb.position.set(mx + nx * curbOffset * side, segY + 0.055, mz + nz * curbOffset * side);
-            curb.rotation.y = angle;
-            curb.receiveShadow = true;
-            roadGroup.add(curb);
-          });
+          if (isJalanRaya) {
+            const blockLen = 1.15;
+            const nBlocks = Math.max(2, Math.floor(len / blockLen));
+            const actualLen = len / nBlocks;
+            const ux = dx / len;
+            const uz = dz / len;
+            for (const side of [-1, 1] as const) {
+              for (let bi = 0; bi < nBlocks; bi++) {
+                const dMid = (bi + 0.5) * actualLen;
+                const cx = a.x + ux * dMid + nx * curbOffset * side;
+                const cz = a.z + uz * dMid + nz * curbOffset * side;
+                const isWhiteBlock = isArterial ? bi % 2 === 0 : bi % 3 === 0;
+                pushMark(
+                  isWhiteBlock ? kanstinWhiteMats : kanstinDarkMats,
+                  cx,
+                  segY + 0.055,
+                  cz,
+                  angle,
+                  0.28,
+                  0.15,
+                  actualLen + 0.02
+                );
+              }
+            }
+          } else {
+            const activeCurb = curbMat ?? trotoarCurbMat;
+            [-1, 1].forEach((side) => {
+              const curb = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 0.15, len),
+                activeCurb
+              );
+              curb.position.set(mx + nx * curbOffset * side, segY + 0.055, mz + nz * curbOffset * side);
+              curb.rotation.y = angle;
+              curb.receiveShadow = true;
+              roadGroup.add(curb);
+            });
+          }
         }
 
-        // Dashed center stripes: ALWAYS on Jalan Raya (yellow) and on Lv 3 roads (white)
-        const activeStripe = isJalanRaya
-          ? highwayCenterStripeMat
-          : !isSungai && !isSaluran && !isTrotoar && !isGangKecil
-            ? stripeMat
-            : null;
-        if (activeStripe && len >= 4.0) {
+        // Authentic Indonesian road markings (`marka jalan`), all batched into InstancedMeshes
+        const topY = segY + segHeight * 0.5 + 0.008;
+        if (isJalanRaya && len >= 3.5) {
+          const ux = dx / len;
+          const uz = dz / len;
+          const nx = uz;
+          const nz = -ux;
+          const halfW = r.width * 0.5;
+          const edgeOffset = Math.max(0.8, halfW - 0.34);
+
+          // Check whether segment start (a) or end (b) touches a detected intersection
+          let startTrim = 0;
+          let endTrim = 0;
+          for (let ji = 0; ji < intersections.length; ji++) {
+            const jn = intersections[ji];
+            if (Math.hypot(a.x - jn.x, a.z - jn.z) < jn.radius + 1.8) {
+              startTrim = Math.max(startTrim, Math.min(len * 0.35, jn.radius * 0.85));
+            }
+            if (Math.hypot(b.x - jn.x, b.z - jn.z) < jn.radius + 1.8) {
+              endTrim = Math.max(endTrim, Math.min(len * 0.35, jn.radius * 0.85));
+            }
+          }
+          const usableLen = len - startTrim - endTrim;
+
+          // 1. Marka tepi (solid white outer edge lines on both sides)
+          if (usableLen >= 2.0) {
+            const edgeMid = startTrim + usableLen * 0.5;
+            const emx = a.x + ux * edgeMid;
+            const emz = a.z + uz * edgeMid;
+            for (const side of [-1, 1] as const) {
+              pushMark(
+                whiteMarkingMats,
+                emx + nx * edgeOffset * side,
+                topY,
+                emz + nz * edgeOffset * side,
+                angle,
+                0.15,
+                1,
+                usableLen
+              );
+            }
+          }
+
+          // 2. Zebra crossing + garis henti (stop line on left-hand approach lane, Indonesia LHT)
+          const zebraLen = 2.25;
+          const zebraWidth = Math.max(2.6, r.width - 1.15);
+          const barCount = Math.max(4, Math.floor(zebraWidth / 0.82));
+          const barPitch = zebraWidth / barCount;
+          if (startTrim > 0 && len >= 9.0) {
+            const zDist = Math.min(len * 0.25, startTrim + 1.15);
+            const zx = a.x + ux * zDist;
+            const zz = a.z + uz * zDist;
+            for (let bi = 0; bi < barCount; bi++) {
+              const off = -zebraWidth * 0.5 + (bi + 0.5) * barPitch;
+              pushMark(
+                whiteMarkingMats,
+                zx + nx * off,
+                topY + 0.002,
+                zz + nz * off,
+                angle,
+                barPitch * 0.5,
+                1,
+                zebraLen
+              );
+            }
+            // Stop line for b -> a traffic approaching start junction (left lane = -normal)
+            const stopDist = zDist + zebraLen * 0.5 + 1.15;
+            if (stopDist < len - 1.0) {
+              const laneW = Math.max(1.4, halfW - 0.55);
+              pushMark(
+                whiteMarkingMats,
+                a.x + ux * stopDist - nx * (laneW * 0.5 + 0.12),
+                topY + 0.002,
+                a.z + uz * stopDist - nz * (laneW * 0.5 + 0.12),
+                angle,
+                laneW,
+                1,
+                0.38
+              );
+            }
+          }
+          if (endTrim > 0 && len >= 9.0) {
+            const zDist = Math.max(len * 0.75, len - endTrim - 1.15);
+            const zx = a.x + ux * zDist;
+            const zz = a.z + uz * zDist;
+            for (let bi = 0; bi < barCount; bi++) {
+              const off = -zebraWidth * 0.5 + (bi + 0.5) * barPitch;
+              pushMark(
+                whiteMarkingMats,
+                zx + nx * off,
+                topY + 0.002,
+                zz + nz * off,
+                angle,
+                barPitch * 0.5,
+                1,
+                zebraLen
+              );
+            }
+            // Stop line for a -> b traffic approaching end junction (left lane = +normal)
+            const stopDist = zDist - zebraLen * 0.5 - 1.15;
+            if (stopDist > 1.0) {
+              const laneW = Math.max(1.4, halfW - 0.55);
+              pushMark(
+                whiteMarkingMats,
+                a.x + ux * stopDist + nx * (laneW * 0.5 + 0.12),
+                topY + 0.002,
+                a.z + uz * stopDist + nz * (laneW * 0.5 + 0.12),
+                angle,
+                laneW,
+                1,
+                0.38
+              );
+            }
+          }
+
+          // 3. Marka tengah: double solid yellow near junctions, dashed yellow on arterial straights, white on tertiary
+          const cStart = startTrim + (startTrim > 0 && len >= 9.0 ? zebraLen + 2.4 : 0.4);
+          const cEnd = len - endTrim - (endTrim > 0 && len >= 9.0 ? zebraLen + 2.4 : 0.4);
+          const cSpan = cEnd - cStart;
+          if (cSpan >= 1.8) {
+            const solidMargin = Math.min(cSpan * 0.25, 4.2);
+            const centerArr = isArterial ? yellowMarkingMats : whiteMarkingMats;
+            if (isArterial && cSpan > 5.0) {
+              // Double solid yellow near start/end intersection approaches
+              if (startTrim > 0) {
+                const sm = cStart + solidMargin * 0.5;
+                for (const off of [-0.14, 0.14] as const) {
+                  pushMark(centerArr, a.x + ux * sm + nx * off, topY + 0.001, a.z + uz * sm + nz * off, angle, 0.12, 1, solidMargin);
+                }
+              }
+              if (endTrim > 0) {
+                const em = cEnd - solidMargin * 0.5;
+                for (const off of [-0.14, 0.14] as const) {
+                  pushMark(centerArr, a.x + ux * em + nx * off, topY + 0.001, a.z + uz * em + nz * off, angle, 0.12, 1, solidMargin);
+                }
+              }
+            }
+            const dashFrom = isArterial && startTrim > 0 && cSpan > 5.0 ? cStart + solidMargin + 1.0 : cStart;
+            const dashTo = isArterial && endTrim > 0 && cSpan > 5.0 ? cEnd - solidMargin - 1.0 : cEnd;
+            const dashStep = 4.6;
+            const dashLen = 2.25;
+            for (let d = dashFrom + 0.9; d < dashTo - 0.6; d += dashStep) {
+              const dl = Math.min(dashLen, dashTo - d);
+              if (dl < 0.7) break;
+              const dMid = d + dl * 0.5;
+              pushMark(
+                centerArr,
+                a.x + ux * dMid,
+                topY + 0.001,
+                a.z + uz * dMid,
+                angle,
+                isArterial ? 0.16 : 0.14,
+                1,
+                dl
+              );
+              // Amber cat's-eye reflector (`mata kucing`) in the gap between yellow dashes
+              if (isArterial && d + dashStep - 0.4 < dashTo) {
+                const sd = d + dl + (dashStep - dashLen) * 0.5;
+                if (sd < dashTo) {
+                  pushMark(
+                    roadStudMats,
+                    a.x + ux * sd,
+                    topY + 0.008,
+                    a.z + uz * sd,
+                    angle,
+                    0.12,
+                    0.024,
+                    0.12
+                  );
+                }
+              }
+            }
+
+            // 4. Marka pembagi lajur (dashed white lane divider lines on wide roads >= 9.0m)
+            if (r.width >= 9.0) {
+              const laneDivOffset = r.width * 0.25;
+              for (let d = dashFrom + 1.2; d < dashTo - 0.8; d += 5.0) {
+                const dl = Math.min(2.0, dashTo - d);
+                if (dl < 0.7) break;
+                const dMid = d + dl * 0.5;
+                for (const side of [-1, 1] as const) {
+                  pushMark(
+                    whiteMarkingMats,
+                    a.x + ux * dMid + nx * laneDivOffset * side,
+                    topY,
+                    a.z + uz * dMid + nz * laneDivOffset * side,
+                    angle,
+                    0.12,
+                    1,
+                    dl
+                  );
+                }
+              }
+            }
+
+            // 5. Panah arah lajur (directional lane arrows in Indonesia LHT lanes)
+            if (cSpan >= 16) {
+              const arrowLaneOffset = r.width >= 9.0 ? r.width * 0.125 : Math.max(1.25, halfW * 0.48);
+              const arrowSpacing = 24;
+              for (let ad = cStart + 8; ad < cEnd - 6; ad += arrowSpacing) {
+                const axPos = a.x + ux * ad;
+                const azPos = a.z + uz * ad;
+                // Left-hand lane traveling a -> b (+normal, arrow points along +angle)
+                pushMark(
+                  arrowMarkingMats,
+                  axPos + nx * arrowLaneOffset,
+                  topY + 0.002,
+                  azPos + nz * arrowLaneOffset,
+                  angle,
+                  1.1,
+                  1,
+                  2.9
+                );
+                // Left-hand lane traveling b -> a (-normal, arrow points along angle + PI)
+                pushMark(
+                  arrowMarkingMats,
+                  axPos - nx * arrowLaneOffset,
+                  topY + 0.002,
+                  azPos - nz * arrowLaneOffset,
+                  angle + Math.PI,
+                  1.1,
+                  1,
+                  2.9
+                );
+              }
+            }
+          }
+        } else if (stripeMat && !isSungai && !isSaluran && !isTrotoar && !isGangKecil && len >= 4.0) {
+          // Lv 3 regular kampung asphalt roads also use the batched white InstancedMesh
           const ux = dx / len;
           const uz = dz / len;
           const step = 4.2;
           for (let d = 1.6; d < len - 1.2; d += step) {
-            const sx = a.x + ux * d;
-            const sz = a.z + uz * d;
-            const dash = new THREE.Mesh(
-              new THREE.BoxGeometry(0.18, 0.02, Math.min(1.9, len - d)),
-              activeStripe
+            const dl = Math.min(1.9, len - d);
+            const dMid = d + dl * 0.5;
+            pushMark(
+              whiteMarkingMats,
+              a.x + ux * dMid,
+              topY,
+              a.z + uz * dMid,
+              angle,
+              0.14,
+              1,
+              dl
             );
-            dash.position.set(sx, segY + 0.052, sz);
-            dash.rotation.y = angle;
-            roadGroup.add(dash);
           }
         }
 
@@ -3296,6 +3775,41 @@ export class KampungEngine {
       this.worldGroup.add(roadGroup);
       this.buildingObjects.push(roadGroup);
     }
+
+    // Emit GPU-instanced road markings & kanstin curbs (only ~6 draw calls for the entire town!)
+    const flatMarkGeo = new THREE.PlaneGeometry(1, 1);
+    flatMarkGeo.rotateX(-Math.PI / 2);
+    const curbBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const emitMarkBatch = (
+      data: number[],
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      renderOrder = 1
+    ) => {
+      const count = data.length / 16;
+      if (count <= 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, count);
+      for (let i = 0; i < count; i++) {
+        markMatTmp.fromArray(data, i * 16);
+        inst.setMatrixAt(i, markMatTmp);
+      }
+      inst.count = count;
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
+      inst.renderOrder = renderOrder;
+      this.worldGroup.add(inst);
+    };
+    emitMarkBatch(whiteMarkingMats, flatMarkGeo, whiteMarkingMat, 1);
+    emitMarkBatch(yellowMarkingMats, flatMarkGeo, yellowMarkingMat, 1);
+    emitMarkBatch(arrowMarkingMats, flatMarkGeo, arrowMarkingMat, 2);
+    emitMarkBatch(kanstinWhiteMats, curbBoxGeo, kanstinWhiteMat, 0);
+    emitMarkBatch(kanstinDarkMats, curbBoxGeo, kanstinDarkMat, 0);
+    emitMarkBatch(roadStudMats, curbBoxGeo, roadStudMat, 2);
 
     // Evaluate drainage-to-river connectivity & create dynamic floodwater plane
     this.drainageInfo = this.evaluateDrainageConnectivity();
@@ -5343,6 +5857,7 @@ export class KampungEngine {
       dz: number;
       len: number;
       allowCars: boolean;
+      roadWidth: number;
       score: number;
     }> = [];
 
@@ -5380,6 +5895,7 @@ export class KampungEngine {
             dz: dz / len,
             len,
             allowCars,
+            roadWidth: r.width || 6.0,
             score: len * weight,
           });
         }
@@ -5398,6 +5914,7 @@ export class KampungEngine {
         dz: s.dz,
         len: s.len,
         allowCars: s.allowCars,
+        roadWidth: s.roadWidth,
       });
     }
 
@@ -5429,11 +5946,16 @@ export class KampungEngine {
       built.group.scale.setScalar(vScale);
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       const t = (i * 0.381966) % 1;
+      const rw = seg.roadWidth;
       const laneOffset = isCar
-        ? 1.55 + (i % 3 === 0 ? 0.12 : 0)
+        ? rw >= 11.0
+          ? i % 4 < 2
+            ? rw * 0.14
+            : rw * 0.34
+          : Math.max(1.65, rw * 0.24)
         : seg.allowCars
-          ? 1.05 + (i % 2) * 0.25
-          : 0.85;
+          ? Math.max(1.35, rw * (rw >= 11.0 ? 0.38 : 0.28))
+          : Math.min(1.35, rw * 0.24);
       const speed = isCar ? 6.0 + (i % 3) * 1.3 : 6.8 + (i % 3) * 1.3;
       const initYaw = Math.atan2(seg.dx * dir, seg.dz * dir);
       built.group.rotation.y = initYaw;
@@ -7526,6 +8048,7 @@ export class KampungEngine {
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.textures.dispose();
+    this.roadArrowTex?.dispose();
     this.extGlowTex?.dispose();
     this.extBracketMat?.dispose();
     this.extPostMat?.dispose();
