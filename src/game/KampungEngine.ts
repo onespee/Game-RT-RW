@@ -36,7 +36,6 @@ import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
-import { attachPresetAvatarToRig, getDefaultPresetForRole } from './charPresets';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
 import {
@@ -1736,6 +1735,9 @@ export class KampungEngine {
         targetLabel: roadLabel,
         targetKind: 'house' as BuildingKind,
       };
+      const safeRoadKey = r.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+      let trotoarPotCount = 0;
+      let trotoarLampCount = 0;
       const isCustom =
         r.kind === 'custom_gang' ||
         isJalanRaya ||
@@ -1894,6 +1896,9 @@ export class KampungEngine {
             const outerOffset = r.width / 2 + 0.28;
             if (tStyle === 'bunga' || tStyle === 'lengkap') {
               for (let d = 2.0; d < len - 1.2; d += 5.5) {
+                const potIdx = trotoarPotCount++;
+                const potId = `tpot_${safeRoadKey}_${potIdx}`;
+                if (this.overrides[potId]?.demolished) continue;
                 const planter = buildSidewalkFlowerBox();
                 planter.position.set(
                   a.x + ux * d + nx * outerOffset * kampungSide,
@@ -1901,20 +1906,36 @@ export class KampungEngine {
                   a.z + uz * d + nz * outerOffset * kampungSide
                 );
                 planter.rotation.y = angle;
+                planter.userData = {
+                  buildingId: potId,
+                  targetLabel: `Pot Taman #${potIdx + 1}`,
+                  targetKind: 'tanaman_hias' as BuildingKind,
+                };
                 roadGroup.add(planter);
+                this.buildingObjects.push(planter);
               }
             }
             if (tStyle === 'lampu_bangku' || tStyle === 'lengkap') {
               for (let d = 3.2; d < len - 1.5; d += 8.2) {
-                // Lampu bollard di sisi jalan raya untuk menerangi tepi jalan
-                const bollard = buildSidewalkBollard();
-                bollard.group.position.set(
-                  a.x + ux * d + nx * (r.width / 2 - 0.18) * roadSide,
-                  0.18,
-                  a.z + uz * d + nz * (r.width / 2 - 0.18) * roadSide
-                );
-                this.lampBulbMats.push(bollard.bulbMat);
-                roadGroup.add(bollard.group);
+                const lampIdx = trotoarLampCount++;
+                const bollardId = `tlamp_${safeRoadKey}_${lampIdx}`;
+                if (!this.overrides[bollardId]?.demolished) {
+                  // Lampu bollard di sisi jalan raya untuk menerangi tepi jalan
+                  const bollard = buildSidewalkBollard();
+                  bollard.group.position.set(
+                    a.x + ux * d + nx * (r.width / 2 - 0.18) * roadSide,
+                    0.18,
+                    a.z + uz * d + nz * (r.width / 2 - 0.18) * roadSide
+                  );
+                  bollard.group.userData = {
+                    buildingId: bollardId,
+                    targetLabel: `Lampu Trotoar #${lampIdx + 1}`,
+                    targetKind: 'pju' as BuildingKind,
+                  };
+                  this.lampBulbMats.push(bollard.bulbMat);
+                  roadGroup.add(bollard.group);
+                  this.buildingObjects.push(bollard.group);
+                }
                 if (len >= 6.0 && d + 3.2 < len) {
                   // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
                   const bench = buildSidewalkBench();
@@ -4037,13 +4058,6 @@ export class KampungEngine {
     rig.root.position.set(this.playerX, 0, this.playerZ);
     rig.root.rotation.y = this.playerYaw;
     this.worldGroup.add(rig.root);
-    const playerPreset = this.playerAppearance?.modelPreset ?? getDefaultPresetForRole(role);
-    attachPresetAvatarToRig(
-      rig,
-      playerPreset,
-      this.playerAppearance?.shirtColor ?? 0xffffff,
-      () => this.playerRig === rig
-    );
     this.applyTaskVisuals();
   }
 
@@ -4123,13 +4137,6 @@ export class KampungEngine {
           walkTime: existing?.walkTime ?? 0,
           label,
         });
-        const peerPreset = p.appearance?.modelPreset ?? getDefaultPresetForRole(roleId);
-        attachPresetAvatarToRig(
-          rig,
-          peerPreset,
-          p.appearance?.shirtColor ?? 0xffffff,
-          () => this.peerMeshes.get(p.id)?.rig === rig
-        );
       } else {
         existing.targetX = wx;
         existing.targetZ = wz;

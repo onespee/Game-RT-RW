@@ -3,7 +3,6 @@ import {
   BottomStyleId,
   CharacterAppearance,
   CharacterGender,
-  CharacterPresetId,
   HairStyleId,
   HijabStyleId,
   RoleCostume,
@@ -11,7 +10,6 @@ import {
   TopStyleId,
 } from './types';
 import { ROLES_BY_ID } from './roles';
-import { getDefaultPresetForRole } from './charPresets';
 
 const APPEARANCE_STORAGE_KEY = 'warga_dinoyo_appearance_v1';
 
@@ -171,10 +169,9 @@ export function getDefaultAppearanceForRole(role: RoleId): CharacterAppearance {
 
   return {
     gender: isFemale ? 'wanita' : 'pria',
-    modelPreset: getDefaultPresetForRole(role),
     skin: c.skin,
     topStyle,
-    shirtColor: 0xffffff,
+    shirtColor: c.shirt,
     bottomStyle,
     bottomColor: c.lower,
     hairStyle: isFemale ? 'bob' : role === 'pemuda' ? 'belah' : 'pendek',
@@ -222,21 +219,8 @@ export function sanitizeAppearance(
     )
   ).slice(0, 6);
 
-  const validPresets = new Set<CharacterPresetId>([
-    'bapak_warga',
-    'ibu_warga',
-    'pemuda_warga',
-    'pemudi_warga',
-  ]);
-  const modelPreset: CharacterPresetId = validPresets.has(src.modelPreset as CharacterPresetId)
-    ? (src.modelPreset as CharacterPresetId)
-    : gender === 'wanita'
-      ? 'ibu_warga'
-      : getDefaultPresetForRole(fallbackRole);
-
   return {
     gender,
-    modelPreset,
     skin: clampColor(src.skin, base.skin),
     topStyle,
     shirtColor: clampColor(src.shirtColor, base.shirtColor),
@@ -293,7 +277,6 @@ export function applyAppearanceToCostume(
 export function appearanceSignature(a?: CharacterAppearance): string {
   if (!a) return '';
   return [
-    a.modelPreset ?? 'bapak_warga',
     a.gender,
     a.skin,
     a.topStyle,
@@ -333,15 +316,11 @@ export function randomizeAppearance(gender: CharacterGender): CharacterAppearanc
     accessories.push(gender === 'wanita' ? pick(['tote_bag', 'tas_belanja', 'ransel']) : 'ransel');
   }
 
-  const presetCandidates: CharacterPresetId[] =
-    gender === 'wanita' ? ['ibu_warga', 'pemudi_warga'] : ['bapak_warga', 'pemuda_warga'];
-
   return {
     gender,
-    modelPreset: pick(presetCandidates),
     skin: pick(SKIN_TONE_OPTIONS).hex,
     topStyle,
-    shirtColor: 0xffffff,
+    shirtColor: pick(SHIRT_COLOR_OPTIONS).hex,
     bottomStyle: gender === 'wanita' ? pick(femaleBottoms) : pick(maleBottoms),
     bottomColor: pick(BOTTOM_COLOR_OPTIONS).hex,
     hairStyle: gender === 'wanita' ? pick(femaleHairs) : pick(maleHairs),
