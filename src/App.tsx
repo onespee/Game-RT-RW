@@ -587,17 +587,47 @@ export default function App() {
   const totalStatsRef = useRef({ missions: 0, julid: 0 });
   const sentWaKeysRef = useRef<Set<string>>(new Set());
   const prevFacilitiesRef = useRef(worldFacilities);
+  const floodWarnedRef = useRef(false);
 
   const phase = getPhaseFromMinutes(minutes);
   const gotCleanPct = Math.round((gotCleaned.filter(Boolean).length / 3) * 100);
+  const cloggedGotCount = useMemo(() => gotCleaned.filter((c) => !c).length, [gotCleaned]);
   const unreadWa = useMemo(() => messages.filter((m) => m.unread).length, [messages]);
   const activeMission = useMemo(() => getActiveMissionHint(missions, phase), [missions, phase]);
 
   const showToast = useCallback((notice: Omit<ToastNotice, 'id'>) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ ...notice, id: `${Date.now()}_${Math.random()}` });
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5200);
   }, []);
+
+  const showFloodInfoToast = useCallback(() => {
+    const missingDrain = !floodStatus.hasRiver || floodStatus.connectedDrains === 0;
+    let body =
+      'Kecepatan jalan melambat karena banjir / banyak genangan air. Perlu pembenahan saluran got air agar terhubung ke sungai lewat Peta, atau bersihkan sampah yang menyumbat got.';
+    if (cloggedGotCount > 0 && missingDrain) {
+      body = `Kecepatan jalan melambat karena banjir / genangan air. Benahi saluran got air menuju sungai di Peta dan bersihkan ${cloggedGotCount} titik sampah yang menyumbat saluran air.`;
+    } else if (cloggedGotCount > 0) {
+      body = `Kecepatan jalan melambat karena banjir / genangan air. Bersihkan ${cloggedGotCount} titik sampah yang menyumbat saluran got air atau benahi saluran air di Peta.`;
+    }
+    showToast({
+      title: 'Jalan melambat karena banjir / genangan',
+      body,
+      tone: 'warn',
+    });
+  }, [cloggedGotCount, floodStatus.connectedDrains, floodStatus.hasRiver, showToast]);
+
+  useEffect(() => {
+    const activeFlood = screen === 'playing' && floodStatus.raining && floodStatus.flooded;
+    if (activeFlood) {
+      if (!floodWarnedRef.current) {
+        floodWarnedRef.current = true;
+        showFloodInfoToast();
+      }
+    } else {
+      floodWarnedRef.current = false;
+    }
+  }, [screen, floodStatus.raining, floodStatus.flooded, showFloodInfoToast]);
 
   const applyDelta = useCallback((delta?: MetricDelta) => {
     if (!delta) return;
@@ -4421,20 +4451,27 @@ export default function App() {
                     {weather.label} {weather.tempC}°
                   </span>
                   {floodStatus.raining && (
-                    <span
-                      className={`ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap ${
-                        floodStatus.flooded
-                          ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50'
-                          : 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
-                      }`}
-                      title={
-                        floodStatus.flooded
-                          ? 'Buat Saluran Air mengarah ke Sungai di Peta agar bebas banjir saat hujan.'
-                          : 'Saluran air terhubung ke sungai — wilayah aman dari banjir.'
-                      }
-                    >
-                      {floodStatus.flooded ? 'Banjir · Butuh Got' : 'Bebas Banjir'}
-                    </span>
+                    floodStatus.flooded ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playTap();
+                          showFloodInfoToast();
+                        }}
+                        className="pointer-events-auto ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap bg-amber-500/25 text-amber-200 border border-amber-400/50 active:scale-95"
+                        title="Jalan melambat karena banjir/genangan. Ketuk untuk info pembenahan saluran got & sampah."
+                      >
+                        Banjir · Lambat
+                      </button>
+                    ) : (
+                      <span
+                        className="ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
+                        title="Saluran air terhubung ke sungai — wilayah aman dari banjir."
+                      >
+                        Bebas Banjir
+                      </span>
+                    )
                   )}
                   {adminStatus.authenticated && adminToken && (
                     <button
@@ -4703,7 +4740,7 @@ export default function App() {
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-bold leading-tight truncate">{toast.title}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-white/80 line-clamp-2">
+                  <p className="mt-0.5 text-[11px] leading-snug text-white/80 line-clamp-3">
                     {toast.body}
                   </p>
                 </div>
@@ -4976,6 +5013,23 @@ export default function App() {
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
             {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div className="pointer-events-none absolute inset-x-4 bottom-[148px] landscape-short:bottom-3 desktop-fine:bottom-5 z-10 flex flex-col items-center gap-1 text-center">
+                {floodStatus.raining && floodStatus.flooded && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      audio.unlock();
+                      audio.playTap();
+                      showFloodInfoToast();
+                    }}
+                    className="pointer-events-auto max-w-[340px] sm:max-w-[460px] rounded-xl border border-amber-400/60 bg-[#2a1f0b]/92 px-3 py-1.5 text-[10.5px] font-semibold leading-snug text-amber-100 shadow-lg active:scale-95 transition-transform"
+                  >
+                    Jalan melambat karena banjir/genangan ·{' '}
+                    {cloggedGotCount > 0
+                      ? `Benahi got atau bersihkan ${cloggedGotCount} sampah penyumbat`
+                      : 'Benahi saluran got air ke sungai di Peta'}
+                  </button>
+                )}
                 {customRoads.length === 0 && customBuildings.length === 0 ? (
                   <button
                     type="button"
