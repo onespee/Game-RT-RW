@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
-  Cloud,
-  LogOut,
   MapPin,
   Megaphone,
   Play,
@@ -31,7 +29,7 @@ import {
   SavedProgress,
   formatRupiah,
 } from '../game/types';
-import { BUILD_START_OPTIONS, PLAYABLE_ROLES } from '../game/roles';
+import { BUILD_START_OPTIONS, PLAYABLE_ROLES, ROLES_BY_ID } from '../game/roles';
 import {
   ACCESSORY_OPTIONS,
   BOTTOM_COLOR_OPTIONS,
@@ -89,7 +87,6 @@ interface TitleScreenProps {
   authError: string | null;
   onRetryAuthConfig?: () => void;
   onGoogleCredential: (credential: string) => void;
-  onLogoutGoogle: () => void;
   onMenuOpenChange?: (open: boolean) => void;
   onPanelModeChange?: (mode: 'main' | 'char') => void;
 }
@@ -166,7 +163,6 @@ export function TitleScreen({
   authError,
   onRetryAuthConfig,
   onGoogleCredential,
-  onLogoutGoogle,
   onMenuOpenChange,
   onPanelModeChange,
 }: TitleScreenProps) {
@@ -256,6 +252,21 @@ export function TitleScreen({
   }, [menuOpen, panelMode, authUser, authConfigLoading, authConfig.configured, authConfig.clientId, gisRetryTick]);
 
   const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
+  const hasCharacter = Boolean(saved && (saved.playerName?.trim() || saved.role));
+  const charDisplayName =
+    saved?.playerName?.trim() ||
+    playerName.trim() ||
+    ROLES_BY_ID[saved?.role ?? selectedRole]?.label ||
+    'Warga';
+  const charRole = saved?.role ?? selectedRole;
+  const previewApp = saved?.appearance ?? appearance;
+  const charSkinCss = `#${(previewApp.skin & 0xffffff).toString(16).padStart(6, '0')}`;
+  const charShirtCss = `#${(previewApp.shirtColor & 0xffffff).toString(16).padStart(6, '0')}`;
+  const charHeadCss = `#${(
+    (previewApp.hijabStyle !== 'none' ? previewApp.hijabColor : previewApp.hairColor) & 0xffffff
+  )
+    .toString(16)
+    .padStart(6, '0')}`;
 
   const activeRole = PLAYABLE_ROLES.find((r) => r.id === selectedRole) ?? PLAYABLE_ROLES[0];
   const activeBuild =
@@ -568,39 +579,75 @@ export function TitleScreen({
             {/* Optional Google (Gmail) Account Bar */}
             <div className="mb-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
               {authUser ? (
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                hasCharacter ? (
+                  <button
+                    type="button"
+                    onClick={() => setPanelMode('char')}
+                    title="Lihat / ubah model karakter"
+                    className="flex w-full min-w-0 items-center gap-2.5 text-left transition-opacity hover:opacity-90"
+                  >
+                    <div
+                      className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#f2b705]/60 bg-[#1b2430]"
+                      aria-hidden="true"
+                    >
+                      <svg viewBox="0 0 32 32" className="h-8 w-8">
+                        <rect width="32" height="32" fill="#1b2430" />
+                        <path
+                          d="M6 32 C6 23 26 23 26 32 Z"
+                          fill={charShirtCss}
+                        />
+                        {previewApp.hijabStyle !== 'none' ? (
+                          <circle cx="16" cy="14" r="9" fill={charHeadCss} />
+                        ) : (
+                          <path
+                            d="M8.5 13 C8.5 7 23.5 7 23.5 13 L23.5 14 L8.5 14 Z"
+                            fill={charHeadCss}
+                          />
+                        )}
+                        <circle cx="16" cy="14.5" r="6" fill={charSkinCss} />
+                        {previewApp.hijabStyle === 'none' && (
+                          <path
+                            d="M10 12.5 C10 8.5 22 8.5 22 12.5 C20 10.5 12 10.5 10 12.5 Z"
+                            fill={charHeadCss}
+                          />
+                        )}
+                        <circle cx="13.8" cy="14.4" r="0.9" fill="#1b1b1f" />
+                        <circle cx="18.2" cy="14.4" r="0.9" fill="#1b1b1f" />
+                        <path
+                          d="M14 17 Q16 18.4 18 17"
+                          fill="none"
+                          stroke="#5b3424"
+                          strokeWidth="1.1"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">{charDisplayName}</p>
+                      <p className="truncate text-[10px] font-medium text-[#fcd34d]">
+                        {ROLES_BY_ID[charRole]?.label ?? 'Warga'}
+                      </p>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="flex min-w-0 items-center gap-2">
                     {safeAvatarUrl ? (
                       <img
                         src={safeAvatarUrl}
-                        alt={authUser.name}
+                        alt={authUser.email}
                         referrerPolicy="no-referrer"
                         className="h-7 w-7 shrink-0 rounded-full border border-white/20 object-cover"
                       />
                     ) : (
                       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f2b705]/25 text-xs font-bold text-[#fcd34d]">
-                        {(authUser.name || authUser.email).slice(0, 1).toUpperCase()}
+                        {authUser.email.slice(0, 1).toUpperCase()}
                       </div>
                     )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[11px] font-semibold text-white">
-                        {authUser.email}
-                      </p>
-                      <p className="flex min-w-0 items-center gap-1 text-[9px] text-[#6ee7b7]">
-                        <Cloud className="h-2.5 w-2.5 shrink-0" />
-                        <span className="truncate">Tersimpan di cloud</span>
-                      </p>
-                    </div>
+                    <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white">
+                      {authUser.email}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onLogoutGoogle}
-                    className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/80 hover:bg-[#2a3647]"
-                  >
-                    <LogOut className="h-3 w-3 shrink-0" />
-                    <span>Keluar</span>
-                  </button>
-                </div>
+                )
               ) : authConfigLoading ? (
                 <div className="flex min-w-0 items-center justify-between gap-2 text-[10px] text-white/60">
                   <span className="min-w-0 truncate">Memeriksa login Google...</span>

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ClipboardList,
+  LogOut,
   MessageSquare,
   Radio,
   Send,
@@ -49,6 +50,7 @@ interface PhoneDrawerProps {
   onStartBuildTarget: (target: BuildStartChoice) => void;
   onReply: (messageId: string, option: PhoneReplyOption) => void;
   onSendChat: (text: string) => void;
+  onLogoutGoogle?: () => void;
   onClose: () => void;
 }
 
@@ -85,6 +87,7 @@ export function PhoneDrawer({
   onStartBuildTarget,
   onReply,
   onSendChat,
+  onLogoutGoogle,
   onClose,
 }: PhoneDrawerProps) {
   const [tab, setTab] = useState<'chat_rt' | 'pribadi' | 'grup_rt' | 'tugas'>('chat_rt');
@@ -121,14 +124,27 @@ export function PhoneDrawer({
               {roomDisplayName || roomCode} · {onlineCount} warga {mpConnected ? 'terhubung' : '(offline)'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white hover:bg-white/10"
-            aria-label="Tutup HP"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onLogoutGoogle && (
+              <button
+                type="button"
+                onClick={onLogoutGoogle}
+                className="flex h-9 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 active:scale-95"
+                aria-label="Keluar dari akun Google"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                <span>Keluar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white hover:bg-white/10"
+              aria-label="Tutup HP"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Tab Bar */}

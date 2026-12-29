@@ -24,6 +24,7 @@ import {
   FlashlightOff,
   Aperture,
   Keyboard,
+  LogOut,
   Tag,
 } from 'lucide-react';
 import {
@@ -4139,7 +4140,6 @@ export default function App() {
             authError={authError}
             onRetryAuthConfig={handleRetryAuthConfig}
             onGoogleCredential={handleGoogleCredential}
-            onLogoutGoogle={handleLogoutGoogle}
             onMenuOpenChange={(open) => {
               if (open) setEngineWanted(true);
             }}
@@ -4325,6 +4325,22 @@ export default function App() {
                   >
                     {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                   </button>
+                  {authUser && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        audio.playTap();
+                        handleLogoutGoogle();
+                      }}
+                      className="pointer-events-auto ml-0.5 flex h-5 items-center gap-0.5 rounded-full border border-rose-400/35 bg-rose-500/20 px-1.5 text-[9px] font-bold text-rose-200 hover:bg-rose-500/30 active:scale-95"
+                      aria-label="Keluar dari akun Google"
+                      title={`Keluar (${authUser.email})`}
+                    >
+                      <LogOut className="h-2.5 w-2.5 shrink-0" />
+                      <span className="hidden sm:inline">Keluar</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2.5 py-1 text-[10px] font-mono tabular-nums">
@@ -4687,6 +4703,19 @@ export default function App() {
                       <p>P · HP Warga · M · Peta OpenStreetMap</p>
                       <p>Seret / Scroll · Putar & Zoom kamera</p>
                     </div>
+                    {authUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playTap();
+                          handleLogoutGoogle();
+                        }}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 active:scale-95"
+                      >
+                        <LogOut className="h-3.5 w-3.5 shrink-0" />
+                        <span>Keluar Akun</span>
+                      </button>
+                    )}
                   </div>
                 )}
                 <button
@@ -5276,6 +5305,7 @@ export default function App() {
                   onStartBuildTarget={handleOpenBuildTargetFromPhone}
                   onReply={handleReplyWa}
                   onSendChat={handleSendChat}
+                  onLogoutGoogle={authUser ? handleLogoutGoogle : undefined}
                   onClose={() => setPhoneOpen(false)}
                 />
               </Suspense>
