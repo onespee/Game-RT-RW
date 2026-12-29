@@ -251,24 +251,24 @@ const _cloudShadowTmp = new THREE.Color();
 
 const _sunWarm = new THREE.Color('#fff4e0');
 const _sunEvening = new THREE.Color('#ffad66');
-const _sunNight = new THREE.Color('#7d9fd4');
+const _sunNight = new THREE.Color('#a4c4f5');
 const _sunTmp = new THREE.Color();
 
 const _gradeTintDay = new THREE.Color('#fffdf8');
 const _gradeTintEvening = new THREE.Color('#ffe8cf');
 const _gradeTintRain = new THREE.Color('#e2ebf5');
-const _gradeTintNight = new THREE.Color('#dce8ff');
+const _gradeTintNight = new THREE.Color('#e4eeff');
 const _gradeTintTmp = new THREE.Color();
 const _gradeShadowDay = new THREE.Color('#132234');
-const _gradeShadowNight = new THREE.Color('#0b2238');
+const _gradeShadowNight = new THREE.Color('#142c47');
 const _gradeShadowTmp = new THREE.Color();
 
 const _hemiSkyDay = new THREE.Color('#87ceeb');
 const _hemiSkyRain = new THREE.Color('#8ba3ba');
-const _hemiSkyNight = new THREE.Color('#364d75');
+const _hemiSkyNight = new THREE.Color('#5a7db2');
 const _hemiGroundDay = new THREE.Color('#d2b48c');
 const _hemiGroundRain = new THREE.Color('#5c6066');
-const _hemiGroundNight = new THREE.Color('#232734');
+const _hemiGroundNight = new THREE.Color('#3b4358');
 const _hemiSkyTmp = new THREE.Color();
 const _hemiGroundTmp = new THREE.Color();
 
@@ -348,15 +348,37 @@ export class KampungEngine {
   private frameId = 0;
   private disposed = false;
 
+  private ambientLight: THREE.AmbientLight;
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private playerFillLight: THREE.PointLight;
   private nightLights: THREE.PointLight[] = [];
   private nightLightScales = new WeakMap<THREE.PointLight, number>();
   private lampBulbMats: THREE.MeshStandardMaterial[] = [];
   private lampBulbScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private windowMatScales = new WeakMap<THREE.MeshStandardMaterial, number>();
+  // Pooled exterior porch/gate/sign lights (17:30–05:30 schedule, minimal draw calls & GPU lights)
+  private extGlowTex: THREE.CanvasTexture | null = null;
+  private extBracketMat: THREE.MeshStandardMaterial | null = null;
+  private extPostMat: THREE.MeshStandardMaterial | null = null;
+  private extBulbMat: THREE.MeshStandardMaterial | null = null;
+  private extSignMat: THREE.MeshStandardMaterial | null = null;
+  private extGroundGlowMat: THREE.MeshBasicMaterial | null = null;
+  private extWallGlowMat: THREE.MeshBasicMaterial | null = null;
+  private extBracketGeo: THREE.BoxGeometry | null = null;
+  private extCapGeo: THREE.CylinderGeometry | null = null;
+  private extBulbGeo: THREE.SphereGeometry | null = null;
+  private extPostGeo: THREE.BoxGeometry | null = null;
+  private extGateCapGeo: THREE.BoxGeometry | null = null;
+  private extSignBarGeo: THREE.BoxGeometry | null = null;
+  private extGroundGlowGeo: THREE.PlaneGeometry | null = null;
+  private extWallGlowGeo: THREE.PlaneGeometry | null = null;
+  private extLightAnchors: Array<{ x: number; y: number; z: number; power: number }> = [];
+  private extLightPool: THREE.PointLight[] = [];
+  private extPoolTimer = 0;
+  private extLastFactor = -1;
   private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
   private wetRoadBaseRoughness: number[] = [];
   private wetRoadBaseColors: THREE.Color[] = [];
@@ -727,6 +749,9 @@ export class KampungEngine {
     );
 
     // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
+    this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
+    this.scene.add(this.ambientLight);
+
     this.hemiLight = new THREE.HemisphereLight(0x87ceeb, 0xd2b48c, 0.85);
     this.scene.add(this.hemiLight);
 
@@ -756,6 +781,13 @@ export class KampungEngine {
     this.rimLight = new THREE.DirectionalLight(0xa5d8ff, 0.42);
     this.rimLight.position.set(-24, 18, -22);
     this.scene.add(this.rimLight);
+
+    // Soft cool-white fill hovering around player so character & path stay clear at night
+    this.playerFillLight = new THREE.PointLight(0xdcebff, 0, 12.5, 1.55);
+    this.playerFillLight.position.set(this.playerX, 2.7, this.playerZ);
+    this.scene.add(this.playerFillLight);
+
+    this.initExteriorLightResources();
 
     // Apply initial graphics quality preset
     this.graphicsQuality = initialState.graphicsQuality ?? (this.isMobileDevice ? 'sedang' : 'tinggi');
@@ -2129,6 +2161,303 @@ export class KampungEngine {
     }
   }
 
+  private initExteriorLightResources() {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        0,
+        size / 2,
+        size / 2,
+        size / 2
+      );
+      grad.addColorStop(0.0, 'rgba(255, 224, 138, 1.0)');
+      grad.addColorStop(0.28, 'rgba(255, 194, 88, 0.62)');
+      grad.addColorStop(0.62, 'rgba(255, 156, 48, 0.18)');
+      grad.addColorStop(1.0, 'rgba(255, 140, 30, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.extGlowTex = tex;
+
+    const markShared = <T extends THREE.BufferGeometry | THREE.Material>(obj: T): T => {
+      obj.userData.__sharedCache = true;
+      return obj;
+    };
+
+    this.extBracketMat = markShared(
+      new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.55, metalness: 0.45 })
+    );
+    this.extPostMat = markShared(
+      new THREE.MeshStandardMaterial({ color: 0x454a54, roughness: 0.72, metalness: 0.15 })
+    );
+    this.extBulbMat = markShared(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff3c4,
+        emissive: 0xffc645,
+        emissiveIntensity: 0.06,
+        roughness: 0.25,
+      })
+    );
+    this.extSignMat = markShared(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff1c7,
+        emissive: 0xffbd3d,
+        emissiveIntensity: 0.06,
+        roughness: 0.32,
+      })
+    );
+    this.extGroundGlowMat = markShared(
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xffcf70,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    this.extWallGlowMat = markShared(
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xffc864,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+
+    this.extBracketGeo = markShared(new THREE.BoxGeometry(0.14, 0.12, 0.28));
+    this.extCapGeo = markShared(new THREE.CylinderGeometry(0.11, 0.22, 0.13, 8));
+    this.extBulbGeo = markShared(new THREE.SphereGeometry(0.11, 8, 6));
+    this.extPostGeo = markShared(new THREE.BoxGeometry(0.16, 1.32, 0.16));
+    this.extGateCapGeo = markShared(new THREE.BoxGeometry(0.24, 0.06, 0.24));
+    this.extSignBarGeo = markShared(new THREE.BoxGeometry(1.0, 0.18, 0.2));
+    const groundGeo = new THREE.PlaneGeometry(1, 1);
+    groundGeo.rotateX(-Math.PI / 2);
+    this.extGroundGlowGeo = markShared(groundGeo);
+    this.extWallGlowGeo = markShared(new THREE.PlaneGeometry(1, 1));
+
+    // Fixed reusable PointLight pool assigned dynamically to nearest buildings (zero shadows)
+    this.extLightPool = [];
+    for (let i = 0; i < 6; i++) {
+      const pt = new THREE.PointLight(0xffcb66, 0, 15.5, 1.55);
+      pt.position.set(0, -100, 0);
+      this.scene.add(pt);
+      this.extLightPool.push(pt);
+    }
+  }
+
+  private attachExteriorBuildingLights(
+    cx: number,
+    baseY: number,
+    cz: number,
+    rotY: number,
+    width: number,
+    depth: number,
+    height: number,
+    kind: BuildingKind
+  ) {
+    if (
+      !this.extBracketMat ||
+      !this.extPostMat ||
+      !this.extBulbMat ||
+      !this.extSignMat ||
+      !this.extGroundGlowMat ||
+      !this.extWallGlowMat ||
+      !this.extBracketGeo ||
+      !this.extCapGeo ||
+      !this.extBulbGeo ||
+      !this.extPostGeo ||
+      !this.extGateCapGeo ||
+      !this.extSignBarGeo ||
+      !this.extGroundGlowGeo ||
+      !this.extWallGlowGeo
+    ) {
+      return;
+    }
+
+    const w = THREE.MathUtils.clamp(width, 3.2, 24);
+    const d = THREE.MathUtils.clamp(depth, 3.2, 22);
+    const h = THREE.MathUtils.clamp(height, 2.8, 12);
+    const isCommercial =
+      kind === 'warung' ||
+      kind === 'warung_madura' ||
+      kind === 'ruko' ||
+      kind === 'minimarket' ||
+      kind === 'poskamling' ||
+      isCommercialKind(kind);
+
+    const g = new THREE.Group();
+    g.position.set(cx, baseY, cz);
+    g.rotation.y = rotY;
+    const frontZ = d * 0.5 + 0.08;
+    const porchY = Math.min(2.55, h * 0.72);
+
+    // 1. Lampu teras (warm porch wall sconce + wall wash + ground halo)
+    const bracket = new THREE.Mesh(this.extBracketGeo, this.extBracketMat);
+    bracket.position.set(0, porchY + 0.14, frontZ + 0.1);
+    const cap = new THREE.Mesh(this.extCapGeo, this.extBracketMat);
+    cap.position.set(0, porchY + 0.06, frontZ + 0.22);
+    const bulb = new THREE.Mesh(this.extBulbGeo, this.extBulbMat);
+    bulb.position.set(0, porchY - 0.03, frontZ + 0.22);
+    g.add(bracket, cap, bulb);
+
+    const porchWallWash = new THREE.Mesh(this.extWallGlowGeo, this.extWallGlowMat);
+    porchWallWash.scale.set(Math.min(4.6, w * 0.85), Math.min(2.8, porchY + 0.5), 1);
+    porchWallWash.position.set(0, porchY * 0.52, frontZ + 0.12);
+    porchWallWash.renderOrder = 3;
+    g.add(porchWallWash);
+
+    const porchGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
+    const porchSpread = isCommercial ? Math.min(6.4, w + 1.8) : Math.min(4.8, w * 0.95 + 1.2);
+    porchGround.scale.set(porchSpread, 1, porchSpread * 0.85);
+    porchGround.position.set(0, 0.06 - baseY, frontZ + 1.05);
+    porchGround.renderOrder = 2;
+    g.add(porchGround);
+
+    if (isCommercial) {
+      // 2. Lampu papan nama warung / toko (warm fascia sign bar + wide storefront glow)
+      const signW = THREE.MathUtils.clamp(w * 0.78, 2.2, 11.5);
+      const signY = Math.min(3.35, Math.max(2.65, h * 0.78));
+      const signBar = new THREE.Mesh(this.extSignBarGeo, this.extSignMat);
+      signBar.scale.set(signW, 1, 1);
+      signBar.position.set(0, signY, frontZ + 0.24);
+      g.add(signBar);
+
+      const signGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
+      signGround.scale.set(signW + 2.4, 1, 4.4);
+      signGround.position.set(0, 0.065 - baseY, frontZ + 1.5);
+      signGround.renderOrder = 2;
+      g.add(signGround);
+    } else {
+      // 3. Lampu pagar (two warm gate-post lamps flanking the front yard)
+      const gateOffsetX = Math.min(3.1, Math.max(1.35, w * 0.38));
+      const gateZ = frontZ + 1.35;
+      for (const side of [-1, 1] as const) {
+        const px = side * gateOffsetX;
+        const post = new THREE.Mesh(this.extPostGeo, this.extPostMat);
+        post.position.set(px, 0.66, gateZ);
+        const gBulb = new THREE.Mesh(this.extBulbGeo, this.extBulbMat);
+        gBulb.scale.setScalar(1.08);
+        gBulb.position.set(px, 1.4, gateZ);
+        const gCap = new THREE.Mesh(this.extGateCapGeo, this.extBracketMat);
+        gCap.position.set(px, 1.54, gateZ);
+        g.add(post, gBulb, gCap);
+
+        const gGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
+        gGround.scale.set(2.8, 1, 2.8);
+        gGround.position.set(px, 0.062 - baseY, gateZ);
+        gGround.renderOrder = 2;
+        g.add(gGround);
+      }
+    }
+
+    this.worldGroup.add(g);
+
+    // Register world-space anchor for the pooled PointLights
+    const sinR = Math.sin(rotY);
+    const cosR = Math.cos(rotY);
+    const localZ = frontZ + 1.1;
+    this.extLightAnchors.push({
+      x: cx + sinR * localZ,
+      y: baseY + porchY + 0.15,
+      z: cz + cosR * localZ,
+      power: isCommercial ? 1.25 : 0.95,
+    });
+  }
+
+  private updateExteriorLights(dt: number) {
+    if (!this.extBulbMat || !this.extSignMat || !this.extGroundGlowMat || !this.extWallGlowMat) {
+      return;
+    }
+    const h = (((this.state.minutes % 1440) + 1440) % 1440) / 60;
+    let factor = 0;
+    if (h >= 17.5 || h < 5.5) {
+      factor = 1.0;
+    } else if (h >= 17.25 && h < 17.5) {
+      factor = (h - 17.25) / 0.25;
+    } else if (h >= 5.5 && h < 5.75) {
+      factor = 1.0 - (h - 5.5) / 0.25;
+    }
+
+    if (Math.abs(factor - this.extLastFactor) > 0.005) {
+      this.extLastFactor = factor;
+      this.extBulbMat.emissiveIntensity = 0.06 + factor * 2.15;
+      this.extSignMat.emissiveIntensity = 0.06 + factor * 1.45;
+      this.extGroundGlowMat.opacity = factor * 0.24;
+      this.extWallGlowMat.opacity = factor * 0.16;
+    }
+
+    if (this.extLightPool.length === 0) return;
+    if (factor <= 0.01 || this.extLightAnchors.length === 0) {
+      for (const pt of this.extLightPool) {
+        pt.intensity = 0;
+      }
+      return;
+    }
+
+    this.extPoolTimer -= dt;
+    if (this.extPoolTimer > 0) {
+      return;
+    }
+    this.extPoolTimer = 0.25;
+
+    const poolLimit =
+      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 4 : 6;
+    const anchors = this.extLightAnchors;
+    const picked: number[] = [];
+    const pickedDist: number[] = [];
+
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const dx = a.x - this.playerX;
+      const dz = a.z - this.playerZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 55 * 55) continue;
+      let insertAt = -1;
+      for (let j = 0; j < picked.length; j++) {
+        if (d2 < pickedDist[j]) {
+          insertAt = j;
+          break;
+        }
+      }
+      if (insertAt !== -1) {
+        picked.splice(insertAt, 0, i);
+        pickedDist.splice(insertAt, 0, d2);
+        if (picked.length > poolLimit) {
+          picked.pop();
+          pickedDist.pop();
+        }
+      } else if (picked.length < poolLimit) {
+        picked.push(i);
+        pickedDist.push(d2);
+      }
+    }
+
+    for (let i = 0; i < this.extLightPool.length; i++) {
+      const pt = this.extLightPool[i];
+      if (i < picked.length) {
+        const a = anchors[picked[i]];
+        pt.position.set(a.x, a.y, a.z);
+        pt.intensity = factor * 10.5 * a.power;
+      } else {
+        pt.intensity = 0;
+      }
+    }
+  }
+
   private buildWorld() {
     this.endTransformPreview(false);
     const prevUnlocked =
@@ -2156,6 +2485,8 @@ export class KampungEngine {
     this.nightLights = [];
     this.lampBulbMats = [];
     this.windowMats = [];
+    this.extLightAnchors = [];
+    this.extPoolTimer = 0;
     this.wetRoadMats = [];
     this.wetRoadBaseRoughness = [];
     this.wetRoadBaseColors = [];
@@ -3555,6 +3886,31 @@ export class KampungEngine {
         this.buildingObjects.push(obj);
       }
 
+      // Attach warm exterior porch / gate / sign-board lights to every real building (17:30–05:30)
+      if (
+        canElevateOverRiver &&
+        effectiveKind !== 'aset_3d' &&
+        !isWalkableZone &&
+        Number.isFinite(b.cx) &&
+        Number.isFinite(b.cz)
+      ) {
+        const extW =
+          poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+        const poly2 = b.polygon[2];
+        const extD =
+          poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+        this.attachExteriorBuildingLights(
+          b.cx,
+          riverElevateY,
+          b.cz,
+          buildingRotY,
+          extW,
+          extD,
+          b.height || 4.0,
+          effectiveKind
+        );
+      }
+
       // Register unique opaque materials so walls fade see-through when blocking the camera in narrow alleys
       if (!isWalkableZone && !obj.userData.__isInstancedCatalogHost) {
         const seenMats = new Set<THREE.Material>();
@@ -3922,6 +4278,16 @@ export class KampungEngine {
       };
       this.worldGroup.add(rumahPemain);
       this.buildingObjects.push(rumahPemain);
+      this.attachExteriorBuildingLights(
+        A.rumah_pemain.x,
+        0,
+        A.rumah_pemain.z,
+        0,
+        5.8,
+        4.4,
+        3.8,
+        'rumah_pemain'
+      );
       this.colliders.push({
         kind: 'box',
         minX: A.rumah_pemain.x - 2.8,
@@ -3980,6 +4346,16 @@ export class KampungEngine {
       };
       this.worldGroup.add(warung.group);
       this.buildingObjects.push(warung.group);
+      this.attachExteriorBuildingLights(
+        A.warung_sri.x,
+        0,
+        A.warung_sri.z,
+        A.warung_sri.rotY,
+        4.2,
+        3.6,
+        3.2,
+        'warung'
+      );
       if (wCustomLabel) {
         const sp = buildBuildingLabelSprite(wCustomLabel, '#fb923c');
         sp.position.set(A.warung_sri.x, 5.2, A.warung_sri.z);
@@ -4027,6 +4403,7 @@ export class KampungEngine {
       };
       this.worldGroup.add(wm.group);
       this.buildingObjects.push(wm.group);
+      this.attachExteriorBuildingLights(wmX, 0, wmZ, wmRotY, 5.8, 4.4, 3.6, 'warung_madura');
       wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
       const wmLight = new THREE.PointLight(0xfff4d6, 0, 16, 1.5);
       wmLight.position.set(wmX, 2.5, wmZ + 3.2);
@@ -4071,6 +4448,16 @@ export class KampungEngine {
       };
       this.worldGroup.add(musala);
       this.buildingObjects.push(musala);
+      this.attachExteriorBuildingLights(
+        A.musala.x,
+        0,
+        A.musala.z,
+        A.musala.rotY,
+        5.8,
+        5.8,
+        4.6,
+        'musala'
+      );
       if (mCustomLabel) {
         const sp = buildBuildingLabelSprite(mCustomLabel, '#34d399');
         sp.position.set(A.musala.x, this.facilityLevels.musala >= 3 ? 11.2 : 8.2, A.musala.z);
@@ -5594,7 +5981,7 @@ export class KampungEngine {
       _cloudTmp.copy(_cloudNight);
       _cloudShadowTmp.copy(_cloudShadowNight);
       _sunTmp.copy(_sunNight);
-      this.sunLight.intensity = 0.56;
+      this.sunLight.intensity = 1.15;
       _sunOffsetTmp.set(-22, 26, -18);
       nightFactor = 1;
       timeBucket = 'night';
@@ -5659,28 +6046,41 @@ export class KampungEngine {
     this.sunLight.position.set(sx + _sunOffsetTmp.x, _sunOffsetTmp.y, sz + _sunOffsetTmp.z);
     this.sunLight.target.updateMatrixWorld();
 
-    // Rim backlight opposite the sun for subtle 3D silhouette depth
+    // Rim backlight opposite the sun/moon for crisp 3D silhouette depth
     this.rimLight.position.set(sx - _sunOffsetTmp.x * 0.75, Math.max(14, _sunOffsetTmp.y * 0.6), sz - _sunOffsetTmp.z * 0.75);
     this.rimLight.color.lerp(nightFactor > 0.5 ? _hemiSkyNight : isRain ? _hemiSkyRain : _hemiSkyDay, Math.min(1, dt * 2));
     this.rimLight.intensity = THREE.MathUtils.lerp(
       isRain ? 0.3 : 0.44 + eveningFactor * 0.14,
-      0.28,
+      0.52,
       nightFactor
     );
 
-    // Dynamic sky/ground hemisphere fill & subtle environment reflections across assets
+    // Dynamic ambient + sky/ground hemisphere fill so night stays unmistakably blue-night yet clearly readable
+    this.ambientLight.intensity = THREE.MathUtils.lerp(
+      isRain ? 0.14 : 0.08,
+      isRain ? 0.40 : 0.48,
+      nightFactor
+    );
     _hemiSkyTmp.copy(isRain ? _hemiSkyRain : _hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
     _hemiGroundTmp.copy(isRain ? _hemiGroundRain : _hemiGroundDay).lerp(_hemiGroundNight, nightFactor);
     this.hemiLight.color.lerp(_hemiSkyTmp, Math.min(1, dt * 2.2));
     this.hemiLight.groundColor.lerp(_hemiGroundTmp, Math.min(1, dt * 2.2));
     this.hemiLight.intensity = THREE.MathUtils.lerp(
       isRain ? 0.65 : isOvercast ? 0.74 : 0.88,
-      isRain ? 0.36 : 0.45,
+      isRain ? 0.78 : 0.96,
       nightFactor
+    );
+    // Soft fill light following player character at night/rain for crystal readability
+    this.playerFillLight.position.set(this.playerX, 2.7, this.playerZ);
+    const targetPlayerFill = isRain ? Math.max(3.6, nightFactor * 4.8) : nightFactor * 4.5;
+    this.playerFillLight.intensity = THREE.MathUtils.lerp(
+      this.playerFillLight.intensity,
+      targetPlayerFill,
+      Math.min(1, dt * 3.0)
     );
     const targetEnvIntensity = THREE.MathUtils.lerp(
       isRain ? 0.46 : 0.48,
-      0.34,
+      0.52,
       nightFactor
     );
     this.scene.environmentIntensity = THREE.MathUtils.lerp(
@@ -5689,8 +6089,8 @@ export class KampungEngine {
       Math.min(1, dt * 1.6)
     );
     const targetExposure = isRain
-      ? 1.08
-      : 1.04 + eveningFactor * 0.03 + nightFactor * 0.06;
+      ? 1.10
+      : 1.04 + eveningFactor * 0.03 + nightFactor * 0.12;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
       targetExposure,
@@ -5827,16 +6227,16 @@ export class KampungEngine {
       const wScale = this.windowMatScales.get(wm) ?? 1.0;
       wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
     }
-    // Forehead LED Headlamp (auto at dusk/night/rain, or manually forced ON/OFF)
+    // Update exterior porch / gate / sign-board lights strictly on 17:30–05:30 schedule
+    this.updateExteriorLights(dt);
+    // Forehead LED Headlamp (auto at dusk/night/rain, or manually forced ON/OFF; cone removed)
     const hm = this.state.headlampMode ?? 'auto';
     const isPlaying = this.state.screen === 'playing';
     const isDarkOrRain = nightFactor > 0.3 || isRain;
     const headlampLit = isPlaying && (hm === 'on' || (hm === 'auto' && isDarkOrRain));
     const headlampStrength = headlampLit ? (isDarkOrRain ? 1.0 : 0.42) : 0;
     if (this.playerRig?.headlampCone) {
-      this.playerRig.headlampCone.visible = headlampLit;
-      const cm = this.playerRig.headlampCone.material as THREE.MeshBasicMaterial;
-      cm.opacity = isDarkOrRain ? 0.09 + nightFactor * 0.07 : 0.065;
+      this.playerRig.headlampCone.visible = false;
     }
     if (this.playerRig?.headlampSpot) {
       this.playerRig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
@@ -6822,6 +7222,21 @@ export class KampungEngine {
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.textures.dispose();
+    this.extGlowTex?.dispose();
+    this.extBracketMat?.dispose();
+    this.extPostMat?.dispose();
+    this.extBulbMat?.dispose();
+    this.extSignMat?.dispose();
+    this.extGroundGlowMat?.dispose();
+    this.extWallGlowMat?.dispose();
+    this.extBracketGeo?.dispose();
+    this.extCapGeo?.dispose();
+    this.extBulbGeo?.dispose();
+    this.extPostGeo?.dispose();
+    this.extGateCapGeo?.dispose();
+    this.extSignBarGeo?.dispose();
+    this.extGroundGlowGeo?.dispose();
+    this.extWallGlowGeo?.dispose();
     this.pmrem.dispose();
     disposeNonSharedResources(this.scene);
     this.renderer.dispose();

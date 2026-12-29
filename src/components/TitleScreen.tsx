@@ -410,10 +410,10 @@ export function TitleScreen({
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-lg font-bold leading-tight text-[#ffb300] sm:text-xl [text-wrap:balance]">
+              <h1 className="font-display text-base font-bold leading-tight text-[#ffb300] sm:text-xl line-clamp-1">
                 Ngalam Suantai Sayang
               </h1>
-              <p className="mt-0.5 text-[11px] font-medium text-[#fcd34d]">
+              <p className="mt-0.5 truncate text-[10.5px] sm:text-[11px] font-medium text-[#fcd34d]">
                 Wayahe mbangun kampunge umak dewe!
               </p>
             </div>
@@ -486,15 +486,15 @@ export function TitleScreen({
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
-        className={`pointer-events-auto thin-scroll w-full min-w-0 max-w-full overflow-y-auto rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
+        className={`pointer-events-auto w-full min-w-0 max-w-full rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
           panelMode === 'char'
-            ? 'mt-auto max-h-[56dvh] bg-[#151b23]/86 p-2.5 backdrop-blur-md landscape-short:my-auto landscape-short:w-[300px] landscape-short:max-h-[calc(100dvh-76px)] landscape-short:self-end md:my-auto md:max-w-[360px] md:self-end lg:my-auto lg:w-[360px] lg:max-h-[calc(100dvh-108px)] lg:self-end lg:p-3.5'
-            : 'mt-auto max-h-[calc(100dvh-96px)] bg-[#151b23]/94 p-3.5 landscape-short:my-auto landscape-short:max-h-[calc(100dvh-74px)] landscape-short:max-w-3xl landscape-short:self-center landscape-short:p-2.5 md:my-auto md:max-w-2xl md:self-center md:p-5 lg:my-auto lg:max-w-4xl lg:self-center lg:p-6'
+            ? 'thin-scroll mt-auto max-h-[56dvh] overflow-y-auto bg-[#151b23]/86 p-2.5 backdrop-blur-md landscape-short:my-auto landscape-short:w-[300px] landscape-short:max-h-[calc(100dvh-76px)] landscape-short:self-end md:my-auto md:max-w-[360px] md:self-end lg:my-auto lg:w-[360px] lg:max-h-[calc(100dvh-108px)] lg:self-end lg:p-3.5'
+            : 'mt-auto flex max-h-[calc(100dvh-86px)] flex-col overflow-hidden bg-[#151b23]/94 p-3 landscape-short:my-auto landscape-short:max-h-[calc(100dvh-68px)] landscape-short:max-w-3xl landscape-short:self-center landscape-short:p-2.5 md:my-auto md:max-w-2xl md:self-center md:p-5 lg:my-auto lg:max-w-4xl lg:self-center lg:p-6'
         }`}
       >
         {/* Top Mode Tabs (hidden in Character preview to save vertical space) */}
         {panelMode === 'main' && (
-          <div className="mb-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0e1319] p-1">
+          <div className="mb-2.5 shrink-0 grid grid-cols-2 gap-1.5 rounded-xl bg-[#0e1319] p-1">
             <button
               type="button"
               onClick={() => setPanelMode('main')}
@@ -515,7 +515,8 @@ export function TitleScreen({
         )}
 
         {panelMode === 'main' ? (
-          <div className="md:grid md:grid-cols-2 md:gap-5 landscape-short:grid landscape-short:grid-cols-2 landscape-short:gap-3">
+          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto pr-0.5 md:grid md:grid-cols-2 md:gap-5 landscape-short:grid landscape-short:grid-cols-2 landscape-short:gap-3">
           <div className="min-w-0">
             {/* Optional Google (Gmail) Account Bar */}
             <div className="mb-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
@@ -878,44 +879,45 @@ export function TitleScreen({
               })}
             </div>
             </div>
+          </div>
+          </div>
 
-            {/* Action Buttons & credit footer inside right column on wide screens */}
-            <div className="mt-2.5 md:mt-4">
-              <div className="flex gap-2">
+          {/* Pinned Bottom Action Bar (always visible on Identitas screen, unmounted once in-game) */}
+          <div className="mt-2.5 shrink-0 border-t border-white/10 pt-2.5">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => requireNameThen(onStartNew)}
+                className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] shadow-lg transition-transform active:scale-[0.98]"
+              >
+                <span className="truncate">
+                  {startBuildChoice === 'explore'
+                    ? 'Mulai Main'
+                    : `Masuk & Bangun ${activeBuild.label}`}
+                </span>
+              </button>
+              {saved && selectedRoomObj && (
                 <button
                   type="button"
-                  onClick={() => requireNameThen(onStartNew)}
-                  className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98]"
+                  onClick={() => requireNameThen(onContinue)}
+                  className="flex h-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
                 >
-                  <span className="truncate">
-                    {startBuildChoice === 'explore'
-                      ? 'Mulai Main'
-                      : `Masuk & Bangun ${activeBuild.label}`}
-                  </span>
+                  Hari {saved.day}
                 </button>
-                {saved && selectedRoomObj && (
-                  <button
-                    type="button"
-                    onClick={() => requireNameThen(onContinue)}
-                    className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
-                  >
-                    Hari {saved.day}
-                  </button>
-                )}
-              </div>
-              <p className="mt-2 text-center text-[10px] text-white/45">
-                Aset 3D:{' '}
-                <a
-                  href="https://github.com/PandhuWibowo/asia-3d-assets"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline hover:text-white/75"
-                >
-                  Asia 3D Assets by PandhuWibowo
-                </a>{' '}
-                (CC BY 4.0)
-              </p>
+              )}
             </div>
+            <p className="mt-1.5 text-center text-[10px] text-white/45">
+              Aset 3D:{' '}
+              <a
+                href="https://github.com/PandhuWibowo/asia-3d-assets"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-white/75"
+              >
+                Asia 3D Assets by PandhuWibowo
+              </a>{' '}
+              (CC BY 4.0)
+            </p>
           </div>
           </div>
         ) : (

@@ -147,130 +147,129 @@ export function TouchControls({
       {/* Desktop spacer so right cluster stays pinned to bottom-right */}
       <div className="hidden desktop-fine:block" aria-hidden="true" />
 
-      {/* Right Thumb / Desktop Quick Action Cluster */}
+      {/* Right Thumb Arc (mobile/touch) / Desktop Horizontal Quick Action Bar */}
       <div
-        className="pointer-events-auto flex flex-col items-end gap-2 landscape-short:gap-1.5 desktop-fine:flex-row desktop-fine:items-end desktop-fine:gap-2"
+        className="pointer-events-auto relative h-[198px] w-[144px] landscape-short:origin-bottom-right landscape-short:scale-[0.84] desktop-fine:flex desktop-fine:h-auto desktop-fine:w-auto desktop-fine:items-end desktop-fine:gap-2 desktop-fine:scale-100"
         onPointerDown={(e) => e.stopPropagation()}
       >
+        {/* HP Warga (arc tip above right thumb) */}
         <button
           type="button"
           onClick={onOpenPhone}
-          className={`relative flex h-11 w-11 landscape-short:h-9 landscape-short:w-9 desktop-fine:h-12 desktop-fine:w-auto desktop-fine:gap-1.5 desktop-fine:px-3.5 items-center justify-center rounded-full desktop-fine:rounded-xl border text-white shadow-md active:scale-95 transition-transform ${
+          className={`absolute right-0 bottom-[150px] desktop-fine:static desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3.5 desktop-fine:rounded-xl flex h-[48px] w-[48px] flex-col items-center justify-center rounded-full border text-[9px] desktop-fine:text-xs font-bold shadow-md transition-transform active:scale-90 touch-none ${
             phoneAlertPulse
-              ? 'border-[#25a366] bg-[#1f4d36]'
-              : 'border-white/20 bg-[#161b22]/88 hover:bg-[#1e2733]'
+              ? 'border-[#25a366] bg-[#163626] text-[#86efac]'
+              : 'border-white/20 bg-[#161b22]/90 text-white/90 hover:bg-[#1e2733]'
           }`}
           aria-label="Buka Handphone"
           title="Handphone Warga (P)"
         >
-          <Smartphone className="h-4 w-4" />
-          <span className="hidden desktop-fine:inline text-xs font-bold">HP</span>
+          <Smartphone className="h-4 w-4 text-[#4ade80]" />
+          <span className="leading-none mt-0.5 desktop-fine:mt-0">HP</span>
           <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
             P
           </span>
           {unreadWa > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#25a366] px-1 text-[11px] font-bold text-white tabular-nums">
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#25a366] px-1 text-[9.5px] font-bold text-white tabular-nums">
               {unreadWa}
             </span>
           )}
         </button>
 
-        {/* Combat buttons row */}
-        <div className="flex items-center gap-2 landscape-short:gap-1.5">
-          <button
-            type="button"
-            onPointerDown={triggerSlide}
-            disabled={slideCd}
-            className={`flex h-[48px] min-w-[58px] landscape-short:h-10 landscape-short:min-w-[50px] desktop-fine:h-12 desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] desktop-fine:text-xs font-bold transition-transform active:scale-90 touch-none ${
-              slideCd
-                ? 'border-white/10 bg-[#161b22]/60 text-white/40'
-                : 'border-[#38bdf8]/60 bg-[#0c2d42]/90 text-[#e0f2fe] shadow-md hover:bg-[#103b57]'
-            }`}
-            aria-label="Sleeding"
-            title="Sleeding (K / G)"
-          >
-            <Zap className="h-3.5 w-3.5" />
-            <span>Sleeding</span>
-            <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
-              K
-            </span>
-          </button>
+        {/* Sleding (arc 100°) */}
+        <button
+          type="button"
+          onPointerDown={triggerSlide}
+          disabled={slideCd}
+          className={`absolute right-[23px] bottom-[93px] desktop-fine:static desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl flex h-[48px] w-[48px] select-none flex-col items-center justify-center rounded-full border text-[9px] desktop-fine:text-xs font-bold shadow-md transition-transform active:scale-90 touch-none ${
+            slideCd
+              ? 'border-white/10 bg-[#161b22]/60 text-white/40'
+              : 'border-white/20 bg-[#161b22]/90 text-white/90 hover:bg-[#1e2733]'
+          }`}
+          aria-label="Sleding"
+          title="Sleding (K / G)"
+        >
+          <Zap className="h-4 w-4 text-[#38bdf8]" />
+          <span className="leading-none mt-0.5 desktop-fine:mt-0">Sleding</span>
+          <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
+            K
+          </span>
+        </button>
 
-          <button
-            type="button"
-            onPointerDown={triggerPunch}
-            disabled={punchCd}
-            className={`flex h-[50px] min-w-[54px] landscape-short:h-10 landscape-short:min-w-[48px] desktop-fine:h-12 desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] desktop-fine:text-xs font-bold transition-transform active:scale-90 touch-none ${
-              punchCd
-                ? 'border-white/10 bg-[#161b22]/60 text-white/40'
-                : 'border-[#ef4444]/65 bg-[#451212]/90 text-[#fee2e2] shadow-md hover:bg-[#5c1919]'
-            }`}
-            aria-label="Pukul"
-            title="Pukul (J / F)"
-          >
-            <Swords className="h-3.5 w-3.5" />
-            <span>Pukul</span>
-            <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
-              J
-            </span>
-          </button>
-        </div>
+        {/* Pukul (arc 140°) */}
+        <button
+          type="button"
+          onPointerDown={triggerPunch}
+          disabled={punchCd}
+          className={`absolute right-[74px] bottom-[63px] desktop-fine:static desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl flex h-[48px] w-[48px] select-none flex-col items-center justify-center rounded-full border text-[9px] desktop-fine:text-xs font-bold shadow-md transition-transform active:scale-90 touch-none ${
+            punchCd
+              ? 'border-white/10 bg-[#161b22]/60 text-white/40'
+              : 'border-white/20 bg-[#161b22]/90 text-white/90 hover:bg-[#1e2733]'
+          }`}
+          aria-label="Pukul"
+          title="Pukul (J / F)"
+        >
+          <Swords className="h-4 w-4 text-[#f87171]" />
+          <span className="leading-none mt-0.5 desktop-fine:mt-0">Pukul</span>
+          <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
+            J
+          </span>
+        </button>
 
-        {/* Sprint & Context Action row */}
-        <div className="flex items-end gap-2 landscape-short:gap-1.5">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              setSprinting(true);
-              onSprint(true);
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              setSprinting(false);
-              onSprint(false);
-            }}
-            onPointerCancel={() => {
-              setSprinting(false);
-              onSprint(false);
-            }}
-            onPointerLeave={() => {
-              setSprinting(false);
-              onSprint(false);
-            }}
-            className={`flex h-[50px] w-[50px] landscape-short:h-10 landscape-short:w-10 desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border text-[10px] desktop-fine:text-xs font-semibold transition-transform active:scale-95 touch-none ${
-              sprinting
-                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                : 'border-white/20 bg-[#161b22]/88 text-[#e5e9f0] hover:bg-[#1e2733]'
-            }`}
-            aria-label="Lari"
-            title="Lari cepat (Shift)"
-          >
-            <Footprints className="h-4 w-4" />
-            <span>Lari</span>
-          </button>
+        {/* Lari (arc 180°) */}
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            setSprinting(true);
+            onSprint(true);
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            setSprinting(false);
+            onSprint(false);
+          }}
+          onPointerCancel={() => {
+            setSprinting(false);
+            onSprint(false);
+          }}
+          onPointerLeave={() => {
+            setSprinting(false);
+            onSprint(false);
+          }}
+          className={`absolute right-[94px] bottom-[8px] desktop-fine:static desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl flex h-[48px] w-[48px] select-none flex-col items-center justify-center rounded-full border text-[9px] desktop-fine:text-xs font-bold shadow-md transition-transform active:scale-90 touch-none ${
+            sprinting
+              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+              : 'border-white/20 bg-[#161b22]/90 text-white/90 hover:bg-[#1e2733]'
+          }`}
+          aria-label="Lari"
+          title="Lari cepat (Shift)"
+        >
+          <Footprints className={`h-4 w-4 ${sprinting ? 'text-[#12161c]' : 'text-[#fcd34d]'}`} />
+          <span className="leading-none mt-0.5 desktop-fine:mt-0">Lari</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={onAction}
-            disabled={!activePrompt}
-            className={`flex h-[62px] min-w-[66px] landscape-short:h-12 landscape-short:min-w-[60px] desktop-fine:h-12 desktop-fine:min-w-[100px] desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-4 desktop-fine:rounded-xl flex-col items-center justify-center rounded-full border px-3 text-center transition-transform active:scale-95 ${
-              activePrompt
-                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg'
-                : 'border-white/15 bg-[#161b22]/75 text-white/40'
-            }`}
-            aria-label={activePrompt ? activePrompt.actionText : 'Aksi'}
-            title="Aksi kontekstual (E / Spasi)"
-          >
-            <Hand className="h-4 w-4" />
-            <span className="mt-0.5 desktop-fine:mt-0 whitespace-nowrap text-[11px] desktop-fine:text-xs font-bold leading-tight">
-              {activePrompt ? activePrompt.actionText : 'Aksi'}
-            </span>
-            <span className="hidden desktop-fine:inline rounded bg-black/15 px-1 py-0.5 font-mono text-[9px]">
-              E
-            </span>
-          </button>
-        </div>
+        {/* Primary Aksi anchor (bottom-right center of arc) */}
+        <button
+          type="button"
+          onClick={onAction}
+          disabled={!activePrompt}
+          className={`absolute right-0 bottom-0 desktop-fine:static desktop-fine:h-12 desktop-fine:min-w-[104px] desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-4 desktop-fine:rounded-xl flex h-[64px] w-[64px] flex-col items-center justify-center rounded-full border px-1.5 text-center shadow-lg transition-transform active:scale-95 ${
+            activePrompt
+              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+              : 'border-white/15 bg-[#161b22]/80 text-white/40'
+          }`}
+          aria-label={activePrompt ? activePrompt.actionText : 'Aksi'}
+          title="Aksi kontekstual (E / Spasi)"
+        >
+          <Hand className="h-5 w-5 desktop-fine:h-4 desktop-fine:w-4 shrink-0" />
+          <span className="mt-0.5 desktop-fine:mt-0 max-w-full truncate text-[10px] desktop-fine:text-xs font-bold leading-tight">
+            {activePrompt ? activePrompt.actionText : 'Aksi'}
+          </span>
+          <span className="hidden desktop-fine:inline rounded bg-black/15 px-1 py-0.5 font-mono text-[9px]">
+            E
+          </span>
+        </button>
       </div>
     </div>
   );

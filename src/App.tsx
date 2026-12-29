@@ -2057,8 +2057,8 @@ export default function App() {
         showToast({
           title: isMaling ? 'Waspada Maling!' : 'Preman Berulah!',
           body: isMaling
-            ? 'Kejar pakai Pukul/Sleeding! Jika lolos: uang, Kas RT, atau barang warga bisa raib.'
-            : 'Amankan pakai Pukul/Sleeding! Jika dibiarkan: Julid naik & Warung Mba Sri tutup sementara.',
+            ? 'Kejar pakai Pukul/Sleding! Jika lolos: uang, Kas RT, atau barang warga bisa raib.'
+            : 'Amankan pakai Pukul/Sleding! Jika dibiarkan: Julid naik & Warung Mba Sri tutup sementara.',
           tone: 'warn',
         });
         setMessages((prev) => [
@@ -2069,8 +2069,8 @@ export default function App() {
             channel: 'grup_rt',
             timeText: timeStr,
             text: isMaling
-              ? `Darurat! Ada maling berkeliaran di ${activeRoomDisplayNameRef.current || 'kampung'}. Segera kejar pakai Pukul atau Sleeding agar uang, Kas RT, & barang warga tidak digasak!`
-              : 'Info ronda! Ada preman berulah di kampung. Cepat amankan pakai Pukul atau Sleeding supaya warga tenang & Warung Mba Sri tetap buka!',
+              ? `Darurat! Ada maling berkeliaran di ${activeRoomDisplayNameRef.current || 'kampung'}. Segera kejar pakai Pukul atau Sleding agar uang, Kas RT, & barang warga tidak digasak!`
+              : 'Info ronda! Ada preman berulah di kampung. Cepat amankan pakai Pukul atau Sleding supaya warga tenang & Warung Mba Sri tetap buka!',
             unread: true,
           },
           ...prev,
@@ -5071,68 +5071,15 @@ export default function App() {
               />
 
               <div className="flex flex-1 flex-col items-end gap-1 min-w-0">
-                {(activeRoomDisplayName || (!authUser && !adminStatus.authenticated)) && (
-                  <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-[#f2b705]/30 bg-[#151b23]/86 px-2 py-0.5 text-[10px] font-semibold text-[#fcd34d]">
-                    {activeRoomDisplayName && (
-                      <>
-                        <MapPin className="h-2.5 w-2.5 shrink-0" />
-                        <span className="truncate max-w-[140px] sm:max-w-[200px]">
-                          {activeRoomDisplayName}
-                        </span>
-                      </>
-                    )}
-                    {roomFounder.id && roomFounder.id === clientIdRef.current && (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#f2b705]/60 bg-[#f2b705]/25 px-1.5 py-[0.5px] text-[8.5px] font-bold text-[#fef08a]">
-                        <Award className="h-2.5 w-2.5" />
-                        Pendiri
-                      </span>
-                    )}
-                    {!authUser && !adminStatus.authenticated && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audio.playTap();
-                          setScreen('title');
-                        }}
-                        className="pointer-events-auto inline-flex shrink-0 items-center rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-[0.5px] text-[8.5px] font-bold text-amber-100 hover:bg-amber-500/30"
-                        title="Mode Tamu — ketuk untuk kembali ke layar awal dan masuk dengan akun Google"
-                      >
-                        Mode Tamu
-                      </button>
-                    )}
-                  </div>
-                )}
-                <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10.5px] sm:text-[11px]">
-                  <span className="font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
+                {/* Row 1: Current time, full untruncated weather, Menu trigger */}
+                <div className="flex max-w-full flex-nowrap items-center justify-end gap-x-1.5 rounded-2xl border border-white/15 bg-[#151b23]/90 px-2.5 py-1 text-[10.5px] sm:text-[11px]">
+                  <span className="shrink-0 font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
                     {formatClock(minutes)} {activeTzLabel}
                   </span>
-                  <span className="text-white/35" aria-hidden="true">·</span>
-                  <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[82px] sm:max-w-[92px]">
+                  <span className="shrink-0 text-white/35" aria-hidden="true">·</span>
+                  <span className="shrink-0 font-medium text-sky-200 whitespace-nowrap">
                     {weather.label} {weather.tempC}°
                   </span>
-                  {floodStatus.raining && floodStatus.hasRiver && (
-                    floodStatus.flooded ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audio.unlock();
-                          audio.playTap();
-                          showFloodInfoToast();
-                        }}
-                        className="pointer-events-auto ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap bg-amber-500/25 text-amber-200 border border-amber-400/50 active:scale-95"
-                        title="Jalan melambat karena banjir/genangan. Ketuk untuk info pembenahan saluran got & sampah."
-                      >
-                        Banjir · Lambat
-                      </button>
-                    ) : (
-                      <span
-                        className="ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
-                        title="Saluran air terhubung ke sungai — wilayah aman dari banjir."
-                      >
-                        Bebas Banjir
-                      </span>
-                    )
-                  )}
                   <div
                     className="relative pointer-events-auto ml-0.5 flex items-center"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -5204,6 +5151,45 @@ export default function App() {
                                 {fpsDisplay} FPS
                               </span>
                             )}
+                          </div>
+
+                          {/* Info RT / Wilayah (moved from gameplay bottom to avoid overlapping phone button) */}
+                          <div className="mt-2 rounded-xl border border-[#f2b705]/25 bg-[#19202b] px-2.5 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex min-w-0 items-center gap-1 text-[10.5px] font-bold text-[#fcd34d]">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  {getRoomDisplayName(
+                                    roomCode,
+                                    rooms.find((r) => r.code === roomCode)?.displayName
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {roomFounder.id && roomFounder.id === clientIdRef.current && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full border border-[#f2b705]/50 bg-[#f2b705]/20 px-1.5 py-[0.5px] text-[8.5px] font-bold text-[#fef08a]">
+                                    <Award className="h-2.5 w-2.5" />
+                                    Pendiri
+                                  </span>
+                                )}
+                                {!authUser && !adminStatus.authenticated && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      audio.playTap();
+                                      setHudMenuOpen(false);
+                                      setScreen('title');
+                                    }}
+                                    className="rounded-full border border-amber-400/45 bg-amber-500/20 px-1.5 py-[0.5px] text-[8.5px] font-bold text-amber-100 hover:bg-amber-500/30"
+                                  >
+                                    Mode Tamu
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="mt-0.5 font-mono text-[9.5px] text-white/65 tabular-nums">
+                              {peers.length + 1} warga · {customRoads.length} gang · {customBuildings.length} bangunan
+                            </p>
                           </div>
 
                           {/* Bangun & Warga */}
@@ -5550,76 +5536,108 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2 py-1 sm:px-2.5 text-[9.5px] sm:text-[10px] font-mono tabular-nums">
+                {/* Row 2: Explicitly labeled next Adzan, Guyub, Dompet, slim stamina bar (+ alert badges when active) */}
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 rounded-2xl border border-white/12 bg-[#151b23]/88 px-2.5 py-1 text-[9.5px] sm:text-[10px] font-mono tabular-nums">
                   <span className="text-[#fde68a] whitespace-nowrap">
-                    {nextAdzan.name} {nextAdzan.timeStr}
+                    Adzan {nextAdzan.name} {nextAdzan.timeStr}
                   </span>
                   <span className="text-white/30" aria-hidden="true">·</span>
                   <span className="text-[#6ee7b7] whitespace-nowrap">G {guyub}</span>
                   <span className="text-white/30" aria-hidden="true">·</span>
                   <span className="text-white whitespace-nowrap">{formatRupiah(dompet)}</span>
-                </div>
-
-                {/* Stamina slim bar + tappable security/damage status */}
-                <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
-                  {hasSecurityAlert && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        audio.unlock();
-                        audio.playTap();
-                        setShowSecurityInfo(true);
-                      }}
-                      className={`pointer-events-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold border shadow active:scale-95 ${
-                        isRawan
-                          ? 'bg-red-600/95 text-white border-red-300/70'
-                          : 'bg-amber-900/90 text-amber-100 border-amber-400/55'
-                      }`}
-                    >
-                      <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                      <span>
-                        {isRawan
-                          ? `RAWAN x${threatNeglectStreak}`
-                          : warungClosed
-                            ? 'Warung Tutup'
-                            : `${stolenProps.length} Barang Raib`}
-                      </span>
-                    </button>
-                  )}
-                  {damagedFacilities.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        audio.unlock();
-                        audio.playTap();
-                        setShowSecurityInfo(true);
-                      }}
-                      className="pointer-events-auto rounded-md bg-red-900/95 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/60 shadow active:scale-95"
-                      title="Ketuk untuk lihat & perbaiki fasilitas rusak"
-                    >
-                      {damagedFacilities.length} Rusak
-                    </button>
-                  )}
-                  {(trafficInfo.level === 'padat' || trafficInfo.level === 'ramai') && (
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold border ${
-                        trafficInfo.level === 'padat'
-                          ? 'bg-orange-600/90 text-white border-orange-300/60'
-                          : 'bg-amber-900/85 text-amber-100 border-amber-400/45'
-                      }`}
-                    >
-                      {trafficInfo.label}
-                    </span>
-                  )}
-                  <div className="w-20 sm:w-28 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">
+                  <div
+                    className="ml-0.5 h-1.5 w-12 sm:w-16 shrink-0 overflow-hidden rounded-full bg-black/50 border border-white/10"
+                    title={`Stamina ${Math.round(stamina)}%`}
+                  >
                     <div
                       className="h-full bg-[#38bdf8] origin-left transition-transform duration-150"
                       style={{ transform: `scaleX(${stamina / 100})` }}
                     />
                   </div>
                 </div>
+
+                {(floodStatus.raining && floodStatus.hasRiver) ||
+                hasSecurityAlert ||
+                damagedFacilities.length > 0 ||
+                trafficInfo.level === 'padat' ||
+                trafficInfo.level === 'ramai' ? (
+                  <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
+                    {floodStatus.raining && floodStatus.hasRiver && (
+                      floodStatus.flooded ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audio.unlock();
+                            audio.playTap();
+                            showFloodInfoToast();
+                          }}
+                          className="pointer-events-auto rounded-md px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap bg-amber-500/25 text-amber-200 border border-amber-400/50 active:scale-95"
+                          title="Jalan melambat karena banjir/genangan. Ketuk untuk info pembenahan saluran got & sampah."
+                        >
+                          Banjir · Lambat
+                        </button>
+                      ) : (
+                        <span
+                          className="rounded-md px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
+                          title="Saluran air terhubung ke sungai — wilayah aman dari banjir."
+                        >
+                          Bebas Banjir
+                        </span>
+                      )
+                    )}
+                    {hasSecurityAlert && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          audio.unlock();
+                          audio.playTap();
+                          setShowSecurityInfo(true);
+                        }}
+                        className={`pointer-events-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold border shadow active:scale-95 ${
+                          isRawan
+                            ? 'bg-red-600/95 text-white border-red-300/70'
+                            : 'bg-amber-900/90 text-amber-100 border-amber-400/55'
+                        }`}
+                      >
+                        <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                        <span>
+                          {isRawan
+                            ? `RAWAN x${threatNeglectStreak}`
+                            : warungClosed
+                              ? 'Warung Tutup'
+                              : `${stolenProps.length} Barang Raib`}
+                        </span>
+                      </button>
+                    )}
+                    {damagedFacilities.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          audio.unlock();
+                          audio.playTap();
+                          setShowSecurityInfo(true);
+                        }}
+                        className="pointer-events-auto rounded-md bg-red-900/95 px-1.5 py-0.5 text-[9px] font-bold text-red-100 border border-red-400/60 shadow active:scale-95"
+                        title="Ketuk untuk lihat & perbaiki fasilitas rusak"
+                      >
+                        {damagedFacilities.length} Rusak
+                      </button>
+                    )}
+                    {(trafficInfo.level === 'padat' || trafficInfo.level === 'ramai') && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold border ${
+                          trafficInfo.level === 'padat'
+                            ? 'bg-orange-600/90 text-white border-orange-300/60'
+                            : 'bg-amber-900/85 text-amber-100 border-amber-400/45'
+                        }`}
+                      >
+                        {trafficInfo.label}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </header>
 
@@ -5791,7 +5809,7 @@ export default function App() {
                   <div className="mt-2.5 space-y-0.5 border-t border-white/10 pt-2 text-[10px] text-white/65">
                     <p className="font-semibold text-white/85">Kontrol Keyboard & Mouse</p>
                     <p>WASD / Panah · Jalan · Shift · Lari</p>
-                    <p>E / Spasi · Aksi · J / F · Pukul · K / G · Sleeding</p>
+                    <p>E / Spasi · Aksi · J / F · Pukul · K / G · Sleding</p>
                     <p>P · HP Warga · M · Peta OpenStreetMap</p>
                     <p>Seret / Scroll · Putar & Zoom kamera</p>
                   </div>
@@ -5883,10 +5901,6 @@ export default function App() {
                     </button>
                   )
                 )}
-                <p className="text-[10px] text-white/70 drop-shadow">
-                  {getRoomDisplayName(roomCode, rooms.find((r) => r.code === roomCode)?.displayName)} · {peers.length + 1} warga · {customRoads.length} gang ·{' '}
-                  {customBuildings.length} bangunan
-                </p>
               </div>
             )}
 
@@ -6606,7 +6620,7 @@ export default function App() {
                     </div>
                     <p className="rounded-xl border border-[#25a366]/40 bg-[#13291f] p-2.5 text-[11px] leading-snug text-[#bbf7d0]">
                       Cara memulihkan: kejar & amankan maling atau preman berikutnya pakai tombol{' '}
-                      <span className="font-bold">Pukul</span> atau <span className="font-bold">Sleeding</span>. Semua barang akan kembali, Warung buka lagi, dan status RAWAN dicabut.
+                      <span className="font-bold">Pukul</span> atau <span className="font-bold">Sleding</span>. Semua barang akan kembali, Warung buka lagi, dan status RAWAN dicabut.
                     </p>
                   </div>
                 </div>

@@ -1221,25 +1221,9 @@ export function buildCharacterRig(
     lens.position.set(0, 0.088, 0.196);
     headlampGroup.add(lens);
 
-    // Volumetric soft beam cone angled slightly downward toward the path ahead
-    const coneLen = 8.4;
-    const coneGeo = new THREE.ConeGeometry(2.25, coneLen, 18, 1, true);
-    coneGeo.rotateX(-Math.PI / 2);
-    coneGeo.translate(0, 0, coneLen / 2);
-    const coneMat = new THREE.MeshBasicMaterial({
-      color: 0xfff4c2,
-      transparent: true,
-      opacity: 0.11,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    headlampCone = new THREE.Mesh(coneGeo, coneMat);
-    headlampCone.position.set(0, 0.088, 0.2);
-    headlampCone.rotation.x = 0.2;
-    headlampCone.visible = false;
-    headlampGroup.add(headlampCone);
-    flashlightCone = headlampCone;
+    // Keep forehead LED lens + real SpotLight beam without the distracting giant translucent cone
+    headlampCone = undefined;
+    flashlightCone = undefined;
 
     // Real dynamic SpotLight casting crisp headlamp beam on ground, walls & threats
     headlampSpot = new THREE.SpotLight(0xfff1c9, 0, 24, Math.PI / 4.8, 0.58, 1.35);
