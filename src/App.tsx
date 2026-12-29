@@ -26,6 +26,7 @@ import {
   Keyboard,
   LogOut,
   Tag,
+  RotateCw,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -4073,6 +4074,32 @@ export default function App() {
     audio.setMuted(next);
   };
 
+  const handleReloadGame = () => {
+    try {
+      audio.playTap();
+    } catch {
+      // ignore audio error when recovering from stuck state
+    }
+    try {
+      writeSave({
+        role,
+        appearance,
+        playerName: playerName.trim(),
+        day,
+        guyub,
+        ghibah,
+        dompet,
+        kasRT01,
+        totalMissionsDone: totalStatsRef.current.missions,
+        totalJulidSurvived: totalStatsRef.current.julid,
+        duesPaidMonth,
+      });
+    } catch {
+      // ignore storage error
+    }
+    window.location.reload();
+  };
+
   const roleProfile = ROLES_BY_ID[role];
 
   return (
@@ -4090,11 +4117,19 @@ export default function App() {
         <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
         {contextLost && (
-          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#12161c] p-6 text-center">
+          <div className="pointer-events-auto absolute inset-0 z-[80] flex flex-col items-center justify-center bg-[#12161c] p-6 text-center">
             <p className="font-display text-lg font-bold text-white">Tampilan 3D dijeda</p>
-            <p className="mt-1 text-xs text-white/65">
-              Perangkat sedang memulihkan konteks WebGL. Mohon tunggu sebentar...
+            <p className="mt-1 max-w-[280px] text-xs text-white/65">
+              Perangkat sedang memulihkan konteks WebGL. Jika layar tetap hitam, ketuk tombol muat ulang di bawah.
             </p>
+            <button
+              type="button"
+              onClick={handleReloadGame}
+              className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#f2b705] px-4 py-2.5 text-xs font-extrabold text-[#12161c] shadow-lg hover:bg-[#fcd34d] active:scale-95"
+            >
+              <RotateCw className="h-4 w-4" />
+              Muat Ulang Game
+            </button>
           </div>
         )}
 
@@ -4337,6 +4372,18 @@ export default function App() {
                     aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
                   >
                     {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleReloadGame();
+                    }}
+                    className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-[#fde68a] active:scale-95"
+                    aria-label="Muat ulang game"
+                    title="Muat ulang game (jika nge-bug atau layar hitam)"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
                   </button>
                   {authUser && (
                     <button
