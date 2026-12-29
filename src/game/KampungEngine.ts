@@ -431,6 +431,35 @@ export class KampungEngine {
   private ndc = new THREE.Vector2();
   private selectionRing: THREE.Mesh | null = null;
   private selectionRingTimer = 0;
+  private transformGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private transformPreview: {
+    buildingId: string;
+    origX: number;
+    origZ: number;
+    origRotY: number;
+    origRotDeg: number;
+    curX: number;
+    curZ: number;
+    curRotDeg: number;
+    width: number;
+    depth: number;
+    focusDist: number;
+    prevCamDistTarget: number;
+    prevCamPitch: number;
+    objects: Array<{
+      obj: THREE.Object3D;
+      baseMatrix: THREE.Matrix4;
+      origAutoUpdate: boolean;
+    }>;
+    instances: Array<{
+      mesh: THREE.InstancedMesh;
+      instanceId: number;
+      baseMatrix: THREE.Matrix4;
+    }>;
+    guideGroup: THREE.Group;
+    outlineMat: THREE.LineBasicMaterial;
+    fillMat: THREE.MeshBasicMaterial;
+  } | null = null;
   private map: MapDataset;
   private worldScale = 1;
   private overrides: Record<string, BuildingOverride> = {};
@@ -1020,7 +1049,14 @@ export class KampungEngine {
       this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 1.85, 6.0);
       return;
     }
-    this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, 4.8, 26.0);
+    const maxDist = this.transformPreview
+      ? Math.max(38, this.transformPreview.focusDist * 2.4)
+      : 26.0;
+    const minDist = this.transformPreview ? 5.5 : 4.8;
+    this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, minDist, maxDist);
+    if (this.transformPreview) {
+      this.transformPreview.focusDist = this.camDistTarget;
+    }
   }
 
   public setCameraMode(mode: 'normal' | 'alley') {
@@ -1235,6 +1271,269 @@ export class KampungEngine {
       return { id: flatFallback.id, label: flatFallback.label, kind: flatFallback.kind };
     }
     return null;
+  }
+
+  public startTransformPreview(input: {
+    buildingId: string;
+    rotDeg: number;
+    fallbackWidth?: number;
+    fallbackDepth?: number;
+    fallbackHeight?: number;
+  }): {
+    worldX: number;
+    worldZ: number;
+    origRotDeg: number;
+    worldScale: number;
+    width: number;
+    depth: number;
+  } | null {
+    this.endTransformPreview(true);
+    const b = this.map.buildings.find((item) => item.id === input.buildingId);
+    if (!b) return null;
+
+    const poly0 = b.polygon[0];
+    const poly1 = b.polygon[1];
+    const poly2 = b.polygon[2];
+    const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : input.fallbackWidth ?? 6;
+    const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : input.fallbackDepth ?? 6;
+    const width = Math.max(0.8, edgeW);
+    const depth = Math.max(0.8, edgeD);
+    const height = Math.max(1.0, b.height || input.fallbackHeight || 4.0);
+    const origRotY =
+      poly0 && poly1 ? -Math.atan2(poly1.z - poly0.z, poly1.x - poly0.x) : -(input.rotDeg * Math.PI) / 180;
+    const normDeg = (((-origRotY * 180) / Math.PI) % 360 + 360) % 360;
+
+    // Gather matching top-level world objects (including river stilts, decor, labels & host groups)
+    const objects: Array<{ obj: THREE.Object3D; baseMatrix: THREE.Matrix4; origAutoUpdate: boolean }> = [];
+    for (const child of this.worldGroup.children) {
+      if (child.userData?.buildingId === input.buildingId) {
+        child.updateMatrix();
+        objects.push({
+          obj: child,
+          baseMatrix: child.matrix.clone(),
+          origAutoUpdate: child.matrixAutoUpdate,
+        });
+      }
+    }
+
+    // Also gather matching instances inside batched GPU InstancedMesh objects
+    const instances: Array<{ mesh: THREE.InstancedMesh; instanceId: number; baseMatrix: THREE.Matrix4 }> = [];
+    this.worldGroup.traverse((node) => {
+      if (!(node instanceof THREE.InstancedMesh)) return;
+      const meta = node.userData?.__instancedMeta as InstancedBuildingMeta[] | undefined;
+      if (!meta) return;
+      for (let i = 0; i < meta.length; i++) {
+        if (meta[i]?.id === input.buildingId) {
+          const mat = new THREE.Matrix4();
+          node.getMatrixAt(i, mat);
+          instances.push({ mesh: node, instanceId: i, baseMatrix: mat });
+        }
+      }
+    });
+
+    // Build crisp golden footprint outline + fill + front direction arrow
+    const guideGroup = new THREE.Group();
+    const pad = 0.4;
+    const hw = width / 2 + pad;
+    const hd = depth / 2 + pad;
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: 0xf2b705,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const fillPlane = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, hd * 2), fillMat);
+    fillPlane.rotation.x = -Math.PI / 2;
+    fillPlane.position.y = 0.12;
+    guideGroup.add(fillPlane);
+
+    const outlinePts = [
+      new THREE.Vector3(-hw, 0.18, -hd),
+      new THREE.Vector3(hw, 0.18, -hd),
+      new THREE.Vector3(hw, 0.18, hd),
+      new THREE.Vector3(-hw, 0.18, hd),
+      new THREE.Vector3(-hw, 0.18, -hd),
+    ];
+    const outlineMat = new THREE.LineBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const outlineLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(outlinePts), outlineMat);
+    guideGroup.add(outlineLine);
+
+    // Direction arrow pointing toward +Z (front facade / local -hd/hd indicator)
+    const arrowLen = Math.max(1.8, hd + 2.2);
+    const arrowShaft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.14, Math.max(1.2, arrowLen * 0.65)),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, depthWrite: false })
+    );
+    arrowShaft.position.set(0, 0.24, arrowLen * 0.45);
+    guideGroup.add(arrowShaft);
+    const arrowHead = new THREE.Mesh(
+      new THREE.ConeGeometry(0.62, 1.3, 4),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, depthWrite: false })
+    );
+    arrowHead.rotation.x = Math.PI / 2;
+    arrowHead.position.set(0, 0.24, arrowLen * 0.85 + 0.5);
+    guideGroup.add(arrowHead);
+
+    // Subtle vertical corner pins for depth readability from oblique angles
+    const pinGeo = new THREE.BoxGeometry(0.18, Math.min(3.5, Math.max(1.4, height * 0.55)), 0.18);
+    const pinMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    const pinH = Math.min(3.5, Math.max(1.4, height * 0.55)) * 0.5 + 0.16;
+    for (const [px, pz] of [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ]) {
+      const pin = new THREE.Mesh(pinGeo, pinMat);
+      pin.position.set(px, pinH, pz);
+      guideGroup.add(pin);
+    }
+
+    guideGroup.position.set(b.cx, 0, b.cz);
+    guideGroup.rotation.y = origRotY;
+    this.scene.add(guideGroup);
+
+    const footprintSpan = Math.max(width, depth, height * 0.9);
+    const focusDist = THREE.MathUtils.clamp(footprintSpan * 1.9 + 8.5, 13.5, 36.0);
+    const prevCamDistTarget = this.camDistTarget;
+    const prevCamPitch = this.camPitch;
+    this.camDistTarget = focusDist;
+    this.camPitch = Math.max(this.camPitch, 0.58);
+
+    this.transformPreview = {
+      buildingId: input.buildingId,
+      origX: b.cx,
+      origZ: b.cz,
+      origRotY,
+      origRotDeg: normDeg,
+      curX: b.cx,
+      curZ: b.cz,
+      curRotDeg: normDeg,
+      width,
+      depth,
+      focusDist,
+      prevCamDistTarget,
+      prevCamPitch,
+      objects,
+      instances,
+      guideGroup,
+      outlineMat,
+      fillMat,
+    };
+
+    return {
+      worldX: b.cx,
+      worldZ: b.cz,
+      origRotDeg: Math.round(normDeg * 10) / 10,
+      worldScale: this.worldScale || 1,
+      width,
+      depth,
+    };
+  }
+
+  public updateTransformPreview(worldX: number, worldZ: number, rotDeg: number): void {
+    const tp = this.transformPreview;
+    if (!tp) return;
+    tp.curX = worldX;
+    tp.curZ = worldZ;
+    tp.curRotDeg = rotDeg;
+
+    const newRotY = -(rotDeg * Math.PI) / 180;
+    const deltaRotY = newRotY - tp.origRotY;
+
+    // Affine transform around original center: T(worldX, 0, worldZ) * Ry(deltaRotY) * T(-origX, 0, -origZ)
+    const tNeg = new THREE.Matrix4().makeTranslation(-tp.origX, 0, -tp.origZ);
+    const rMat = new THREE.Matrix4().makeRotationY(deltaRotY);
+    const tPos = new THREE.Matrix4().makeTranslation(worldX, 0, worldZ);
+    const deltaMat = new THREE.Matrix4().multiplyMatrices(tPos, rMat).multiply(tNeg);
+    const tmpMat = new THREE.Matrix4();
+
+    for (const item of tp.objects) {
+      tmpMat.multiplyMatrices(deltaMat, item.baseMatrix);
+      tmpMat.decompose(item.obj.position, item.obj.quaternion, item.obj.scale);
+      item.obj.matrixAutoUpdate = true;
+      item.obj.updateMatrix();
+    }
+
+    const touchedMeshes = new Set<THREE.InstancedMesh>();
+    for (const inst of tp.instances) {
+      tmpMat.multiplyMatrices(deltaMat, inst.baseMatrix);
+      inst.mesh.setMatrixAt(inst.instanceId, tmpMat);
+      touchedMeshes.add(inst.mesh);
+    }
+    for (const mesh of touchedMeshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+
+    tp.guideGroup.position.set(worldX, 0, worldZ);
+    tp.guideGroup.rotation.y = newRotY;
+  }
+
+  public endTransformPreview(restore: boolean): void {
+    const tp = this.transformPreview;
+    if (!tp) return;
+    this.transformPreview = null;
+
+    if (restore) {
+      for (const item of tp.objects) {
+        item.baseMatrix.decompose(item.obj.position, item.obj.quaternion, item.obj.scale);
+        item.obj.updateMatrix();
+        item.obj.matrixAutoUpdate = item.origAutoUpdate;
+      }
+      const touchedMeshes = new Set<THREE.InstancedMesh>();
+      for (const inst of tp.instances) {
+        inst.mesh.setMatrixAt(inst.instanceId, inst.baseMatrix);
+        touchedMeshes.add(inst.mesh);
+      }
+      for (const mesh of touchedMeshes) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    } else {
+      for (const item of tp.objects) {
+        item.obj.updateMatrix();
+        item.obj.matrixAutoUpdate = item.origAutoUpdate;
+      }
+    }
+
+    this.scene.remove(tp.guideGroup);
+    disposeNonSharedResources(tp.guideGroup);
+    this.camDistTarget = tp.prevCamDistTarget;
+    this.camPitch = tp.prevCamPitch;
+  }
+
+  public screenPointToGround(clientX: number, clientY: number): { x: number; z: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.near = 0;
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.transformGroundPlane, hit)) return null;
+    if (!Number.isFinite(hit.x) || !Number.isFinite(hit.z)) return null;
+    return { x: hit.x, z: hit.z };
+  }
+
+  public getCameraPlanarBasis(): { fwdX: number; fwdZ: number; rightX: number; rightZ: number } {
+    const fwdX = -Math.sin(this.camYaw);
+    const fwdZ = -Math.cos(this.camYaw);
+    const rightX = Math.cos(this.camYaw);
+    const rightZ = -Math.sin(this.camYaw);
+    return { fwdX, fwdZ, rightX, rightZ };
   }
 
   private expandMapForPlayability(raw: MapDataset): MapDataset {
@@ -1500,6 +1799,7 @@ export class KampungEngine {
   }
 
   private buildWorld() {
+    this.endTransformPreview(false);
     this.clearGroup(this.worldGroup);
     this.colliders = [];
     this.buildingObjects = [];
@@ -5559,6 +5859,23 @@ export class KampungEngine {
         this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 6));
         this.camera.lookAt(_vCamTarget);
       }
+    } else if (this.transformPreview) {
+      const tp = this.transformPreview;
+      this.camDist = THREE.MathUtils.damp(this.camDist, tp.focusDist, 10, dt);
+      const effectivePitch = THREE.MathUtils.clamp(this.camPitch, 0.3, 1.22);
+      const horiz = Math.cos(effectivePitch) * this.camDist;
+      const vert = Math.sin(effectivePitch) * this.camDist + 1.8;
+      _vCamDesired.set(
+        tp.curX + Math.sin(this.camYaw) * horiz,
+        vert,
+        tp.curZ + Math.cos(this.camYaw) * horiz
+      );
+      _vCamTarget.set(tp.curX, 1.0, tp.curZ);
+      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-10 * dt));
+      this.camera.lookAt(_vCamTarget);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5);
+      tp.outlineMat.opacity = 0.72 + pulse * 0.28;
+      tp.fillMat.opacity = 0.09 + pulse * 0.09;
     } else {
       // Smoothly damped zoom distance + zero-lag orbit + gentle pitch lift when a wall blocks behind player
       this.camDist = THREE.MathUtils.damp(this.camDist, this.camDistTarget, 12, dt);
@@ -5852,6 +6169,7 @@ export class KampungEngine {
 
   public dispose() {
     this.disposed = true;
+    this.endTransformPreview(false);
     audio.stopAmbience();
     this.clearAdInstances();
     this.clearVehicleWraps();

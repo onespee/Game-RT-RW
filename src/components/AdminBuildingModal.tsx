@@ -17,6 +17,7 @@ interface AdminBuildingModalProps {
     kind: BuildingKind;
   }) => Promise<string | null>;
   onResetDirect: (buildingId: string) => void;
+  onOpen3dTransform?: () => void;
   onOpenMapTransform?: () => void;
   isAdmin?: boolean;
   defaultSubmittedBy?: string;
@@ -59,6 +60,7 @@ export function AdminBuildingModal({
   submitting,
   onSaveDirect,
   onResetDirect,
+  onOpen3dTransform,
   onOpenMapTransform,
   isAdmin = false,
   defaultSubmittedBy = 'Warga Dinoyo',
@@ -122,15 +124,31 @@ export function AdminBuildingModal({
           Nama baru langsung mengganti label <strong>dan tulisan di papan bangunan 3D</strong> (Masjid/Musala, Balai RT, Poskamling, Warung, Gapura &amp; Minimarket).
         </p>
 
-        {onOpenMapTransform && (
-          <button
-            type="button"
-            onClick={onOpenMapTransform}
-            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#4ade80]/50 bg-[#4ade80]/15 px-3 text-xs font-bold text-[#86efac] hover:bg-[#4ade80]/25 active:scale-[0.98]"
-          >
-            <Move className="h-4 w-4" />
-            Geser &amp; Putar Posisi di Peta
-          </button>
+        {(onOpen3dTransform || onOpenMapTransform) && (
+          <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row">
+            {onOpen3dTransform && (
+              <button
+                type="button"
+                onClick={onOpen3dTransform}
+                className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-[#facc15]/70 bg-[#f2b705] px-3 text-xs font-bold text-[#12161c] hover:bg-[#fbbf24] active:scale-[0.98]"
+              >
+                <Move className="h-4 w-4" />
+                Geser &amp; Putar di 3D
+              </button>
+            )}
+            {onOpenMapTransform && (
+              <button
+                type="button"
+                onClick={onOpenMapTransform}
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#4ade80]/45 bg-[#4ade80]/12 px-3 text-xs font-semibold text-[#86efac] hover:bg-[#4ade80]/22 active:scale-[0.98] ${
+                  onOpen3dTransform ? 'sm:w-auto' : 'w-full'
+                }`}
+              >
+                <Move className="h-3.5 w-3.5" />
+                {onOpen3dTransform ? 'Atur di Peta 2D' : 'Geser & Putar Posisi di Peta'}
+              </button>
+            )}
+          </div>
         )}
 
         <div className="mt-3 space-y-2.5">

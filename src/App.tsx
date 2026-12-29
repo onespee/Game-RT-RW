@@ -26,7 +26,15 @@ import {
   Keyboard,
   LogOut,
   Tag,
+  Move,
+  RotateCcw,
   RotateCw,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Check,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -561,6 +569,29 @@ export default function App() {
   const [alleyCamMode, setAlleyCamMode] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [editingBuilding, setEditingBuilding] = useState<MapBuilding | null>(null);
+  const [transformingBuilding, setTransformingBuilding] = useState<{
+    id: string;
+    label: string;
+    origLat: number;
+    origLon: number;
+    origRotDeg: number;
+    origWorldX: number;
+    origWorldZ: number;
+    worldScale: number;
+    worldX: number;
+    worldZ: number;
+    rotDeg: number;
+    width: number;
+    depth: number;
+    height: number;
+    polygon?: Array<{ lat: number; lon: number }>;
+    dragMode: 'move' | 'camera';
+    step: 0.5 | 2;
+    saving: boolean;
+  } | null>(null);
+  const transformingRef = useRef(transformingBuilding);
+  transformingRef.current = transformingBuilding;
+  const transformDragOffsetRef = useRef<{ dx: number; dz: number } | null>(null);
   const [proposals, setProposals] = useState<BuildingProposal[]>([]);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(() => readStoredToken(ADMIN_TOKEN_STORAGE_KEY));
@@ -3142,6 +3173,142 @@ export default function App() {
     [rawMapData, customRoads, overrides, syncCustomWorld, showToast]
   );
 
+  const handleStart3dTransform = useCallback(
+    (buildingId: string) => {
+      const cb = customBuildingsRef.current.find((item) => item.id === buildingId);
+      if (!cb) return;
+      const preview = engineRef.current?.startTransformPreview({
+        buildingId: cb.id,
+        rotDeg: cb.rotDeg,
+        fallbackWidth: cb.width,
+        fallbackDepth: cb.depth,
+        fallbackHeight: cb.height,
+      });
+      if (!preview) {
+        showToast({
+          title: 'Objek belum siap',
+          body: 'Tidak menemukan objek 3D ini di area permainan.',
+          tone: 'warn',
+        });
+        return;
+      }
+      audio.playTap();
+      setEditingBuilding(null);
+      setProposeMode(false);
+      setDemolishMode(false);
+      setTransformingBuilding({
+        id: cb.id,
+        label: cb.label || cb.id,
+        origLat: cb.lat,
+        origLon: cb.lon,
+        origRotDeg: preview.origRotDeg,
+        origWorldX: preview.worldX,
+        origWorldZ: preview.worldZ,
+        worldScale: preview.worldScale,
+        worldX: preview.worldX,
+        worldZ: preview.worldZ,
+        rotDeg: preview.origRotDeg,
+        width: cb.width,
+        depth: cb.depth,
+        height: cb.height,
+        polygon: Array.isArray(cb.polygon) && cb.polygon.length >= 3 ? cb.polygon.map((p) => ({ ...p })) : undefined,
+        dragMode: 'move',
+        step: 0.5,
+        saving: false,
+      });
+    },
+    [showToast]
+  );
+
+  const handleCancel3dTransform = useCallback(() => {
+    audio.playTap();
+    transformDragOffsetRef.current = null;
+    engineRef.current?.endTransformPreview(true);
+    setTransformingBuilding(null);
+  }, []);
+
+  const handleUpdate3dTransformPos = useCallback((nextWorldX: number, nextWorldZ: number, nextRotDeg?: number) => {
+    setTransformingBuilding((prev) => {
+      if (!prev) return prev;
+      const lim = 215 * (prev.worldScale || 1);
+      const wx = Math.max(-lim, Math.min(lim, Math.round(nextWorldX * 100) / 100));
+      const wz = Math.max(-lim, Math.min(lim, Math.round(nextWorldZ * 100) / 100));
+      const rot = nextRotDeg !== undefined ? (((nextRotDeg % 360) + 360) % 360) : prev.rotDeg;
+      const roundedRot = Math.round(rot * 10) / 10;
+      engineRef.current?.updateTransformPreview(wx, wz, roundedRot);
+      return { ...prev, worldX: wx, worldZ: wz, rotDeg: roundedRot };
+    });
+  }, []);
+
+  const handleNudge3dTransform = useCallback(
+    (rightDir: number, fwdDir: number) => {
+      const cur = transformingRef.current;
+      if (!cur) return;
+      const basis = engineRef.current?.getCameraPlanarBasis() ?? {
+        fwdX: 0,
+        fwdZ: -1,
+        rightX: 1,
+        rightZ: 0,
+      };
+      const dist = cur.step * (cur.worldScale || 1);
+      const nx = cur.worldX + (basis.rightX * rightDir + basis.fwdX * fwdDir) * dist;
+      const nz = cur.worldZ + (basis.rightZ * rightDir + basis.fwdZ * fwdDir) * dist;
+      audio.playTap();
+      handleUpdate3dTransformPos(nx, nz);
+    },
+    [handleUpdate3dTransformPos]
+  );
+
+  const handleSave3dTransform = useCallback(async () => {
+    const cur = transformingRef.current;
+    if (!cur || cur.saving) return;
+    setTransformingBuilding((prev) => (prev ? { ...prev, saving: true } : prev));
+    const scale = cur.worldScale || 1;
+    const localDx = (cur.worldX - cur.origWorldX) / scale;
+    const localDz = (cur.worldZ - cur.origWorldZ) / scale;
+    const latScale = 111320;
+    const lonScale = 111320 * Math.cos((rawMapData.center.lat * Math.PI) / 180);
+    const dLat = -localDz / latScale;
+    const dLon = localDx / lonScale;
+    const nextLat = Math.round((cur.origLat + dLat) * 1e7) / 1e7;
+    const nextLon = Math.round((cur.origLon + dLon) * 1e7) / 1e7;
+    const nextRotDeg = Math.round((((cur.rotDeg % 360) + 360) % 360) * 10) / 10;
+
+    let nextPolygon: Array<{ lat: number; lon: number }> | undefined;
+    if (cur.polygon && cur.polygon.length >= 3) {
+      const cLat = cur.polygon.reduce((sum, p) => sum + p.lat, 0) / cur.polygon.length;
+      const cLon = cur.polygon.reduce((sum, p) => sum + p.lon, 0) / cur.polygon.length;
+      const dRad = ((nextRotDeg - cur.origRotDeg) * Math.PI) / 180;
+      const cos = Math.cos(dRad);
+      const sin = Math.sin(dRad);
+      nextPolygon = cur.polygon.map((pt) => {
+        const lx = (pt.lon - cLon) * lonScale;
+        const lz = -(pt.lat - cLat) * latScale;
+        const rx = lx * cos - lz * sin;
+        const rz = lx * sin + lz * cos;
+        return {
+          lat: Math.round((cLat + dLat - rz / latScale) * 1e7) / 1e7,
+          lon: Math.round((cLon + dLon + rx / lonScale) * 1e7) / 1e7,
+        };
+      });
+    }
+
+    const err = await handleUpdateCustomBuilding(cur.id, {
+      lat: nextLat,
+      lon: nextLon,
+      rotDeg: nextRotDeg,
+      ...(nextPolygon ? { polygon: nextPolygon } : {}),
+    });
+    if (err) {
+      showToast({ title: 'Gagal menyimpan posisi', body: err, tone: 'warn' });
+      setTransformingBuilding((prev) => (prev ? { ...prev, saving: false } : prev));
+      return;
+    }
+    transformDragOffsetRef.current = null;
+    engineRef.current?.endTransformPreview(false);
+    setTransformingBuilding(null);
+  }, [rawMapData.center.lat, handleUpdateCustomBuilding, showToast]);
+
   const handleDeleteCustomBuilding = useCallback(
     async (id: string): Promise<string | null> => {
       if (!authTokenRef.current && !adminTokenRef.current) {
@@ -4173,6 +4340,10 @@ export default function App() {
           prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
         );
       } else if (k === 'escape') {
+        if (transformingBuilding) {
+          handleCancel3dTransform();
+          return;
+        }
         setPhoneOpen(false);
         setFullMapOpen(false);
         setReviewOpen(false);
@@ -4199,6 +4370,7 @@ export default function App() {
     fullMapOpen,
     reviewOpen,
     editingBuilding,
+    transformingBuilding,
     demolishTarget,
     showSecurityInfo,
     balaiOpen,
@@ -4208,6 +4380,7 @@ export default function App() {
     handleMiniGameTap,
     triggerInteraction,
     handleOpenPhone,
+    handleCancel3dTransform,
   ]);
 
   // Camera drag (snappy 1-finger pan), 2-finger pinch zoom, wheel zoom & citizen tap-to-propose
@@ -4249,7 +4422,20 @@ export default function App() {
     if (pointersRef.current.size === 1) {
       tapStartRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       pinchDistRef.current = null;
+      const curTransform = transformingRef.current;
+      if (curTransform && curTransform.dragMode === 'move') {
+        const groundPt = engineRef.current?.screenPointToGround(e.clientX, e.clientY);
+        if (groundPt) {
+          transformDragOffsetRef.current = {
+            dx: curTransform.worldX - groundPt.x,
+            dz: curTransform.worldZ - groundPt.z,
+          };
+        } else {
+          transformDragOffsetRef.current = null;
+        }
+      }
     } else if (pointersRef.current.size === 2) {
+      transformDragOffsetRef.current = null;
       const pts = Array.from(pointersRef.current.values());
       pinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       if (tapStartRef.current) tapStartRef.current.moved = true;
@@ -4272,6 +4458,18 @@ export default function App() {
       return;
     }
 
+    const curTransform = transformingRef.current;
+    if (curTransform && curTransform.dragMode === 'move' && transformDragOffsetRef.current) {
+      const groundPt = engineRef.current?.screenPointToGround(e.clientX, e.clientY);
+      if (groundPt) {
+        handleUpdate3dTransformPos(
+          groundPt.x + transformDragOffsetRef.current.dx,
+          groundPt.z + transformDragOffsetRef.current.dz
+        );
+      }
+      return;
+    }
+
     if (tapStartRef.current?.id === e.pointerId) {
       const total = Math.hypot(e.clientX - tapStartRef.current.x, e.clientY - tapStartRef.current.y);
       const isPickMode = proposeMode || demolishMode;
@@ -4287,9 +4485,13 @@ export default function App() {
   const onStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const tap = tapStartRef.current;
     pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 0) {
+      transformDragOffsetRef.current = null;
+    }
     if (pointersRef.current.size < 2) {
       pinchDistRef.current = null;
     }
+    if (transformingRef.current) return;
     if (tap && tap.id === e.pointerId) {
       if (
         !tap.moved &&
@@ -4968,6 +5170,7 @@ export default function App() {
 
             {/* Active Propose / Demolish Mode compact pill */}
             {proposeMode &&
+              !transformingBuilding &&
               !dialogue &&
               !phoneOpen &&
               !miniGame &&
@@ -4992,6 +5195,7 @@ export default function App() {
               )}
 
             {demolishMode &&
+              !transformingBuilding &&
               !dialogue &&
               !phoneOpen &&
               !miniGame &&
@@ -5149,7 +5353,7 @@ export default function App() {
             )}
 
             {/* Collapsible Desktop Info & Keyboard Shortcuts Drawer (bottom-left on lg+) */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div
                 className="pointer-events-auto hidden desktop-fine:flex flex-col items-start gap-2 absolute left-5 bottom-5 z-20"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -5230,7 +5434,7 @@ export default function App() {
             )}
 
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div className="pointer-events-none absolute inset-x-4 bottom-[148px] landscape-short:bottom-3 desktop-fine:bottom-5 z-10 flex flex-col items-center gap-1 text-center">
                 {floodStatus.raining && floodStatus.flooded && (
                   <button
@@ -5308,7 +5512,7 @@ export default function App() {
             )}
 
             {/* One-Handed Portrait Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <TouchControls
                 onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
                 onSprint={(active) => engineRef.current?.setSprint(active)}
@@ -5584,6 +5788,11 @@ export default function App() {
                 submitting={submittingProposal}
                 onSaveDirect={handleSaveOverrideDirect}
                 onResetDirect={handleResetOverrideAdmin}
+                onOpen3dTransform={
+                  customBuildings.some((cb) => cb.id === editingBuilding.id)
+                    ? () => handleStart3dTransform(editingBuilding.id)
+                    : undefined
+                }
                 onOpenMapTransform={
                   customBuildings.some((cb) => cb.id === editingBuilding.id)
                     ? () => {
@@ -5614,6 +5823,214 @@ export default function App() {
                 onClose={() => setEditingBuilding(null)}
               />
               </Suspense>
+            )}
+
+            {transformingBuilding && (
+              <div
+                className="pointer-events-auto absolute inset-x-2 bottom-2 pb-safe z-40 mx-auto max-w-[460px] rounded-2xl border border-[#facc15]/45 bg-[#121821]/95 px-3 py-2.5 text-[#f4f6f8] shadow-2xl"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold leading-tight text-[#fde047]">
+                      {transformingBuilding.label}
+                    </p>
+                    <p className="text-[10px] leading-tight text-white/65">
+                      {transformingBuilding.dragMode === 'move'
+                        ? 'Seret layar untuk menggeser objek'
+                        : 'Seret layar untuk memutar kamera'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 rounded-xl border border-white/12 bg-black/30 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        setTransformingBuilding((p) => (p ? { ...p, dragMode: 'move' } : p));
+                      }}
+                      className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-bold transition-colors ${
+                        transformingBuilding.dragMode === 'move'
+                          ? 'bg-[#f2b705] text-[#12161c]'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Move className="h-3 w-3" />
+                      Geser 3D
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        setTransformingBuilding((p) => (p ? { ...p, dragMode: 'camera' } : p));
+                      }}
+                      className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-bold transition-colors ${
+                        transformingBuilding.dragMode === 'camera'
+                          ? 'bg-[#38bdf8] text-[#0c1520]'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <Camera className="h-3 w-3" />
+                      Kamera
+                    </button>
+                  </div>
+                </div>
+
+                {/* Camera-relative directional nudge & step selector */}
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleNudge3dTransform(-1, 0)}
+                      aria-label="Geser Kiri"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNudge3dTransform(0, 1)}
+                      aria-label="Geser Maju"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNudge3dTransform(0, -1)}
+                      aria-label="Geser Mundur"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNudge3dTransform(1, 0)}
+                      aria-label="Geser Kanan"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    >
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      setTransformingBuilding((p) =>
+                        p ? { ...p, step: p.step === 0.5 ? 2 : 0.5 } : p
+                      );
+                    }}
+                    className="h-8 rounded-lg border border-white/15 bg-white/5 px-2.5 text-[10px] font-bold text-white/85 hover:bg-white/12"
+                  >
+                    Langkah: {transformingBuilding.step}m
+                  </button>
+                </div>
+
+                {/* Rotation slider + quick step buttons */}
+                <div className="mt-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handleUpdate3dTransformPos(
+                        transformingBuilding.worldX,
+                        transformingBuilding.worldZ,
+                        transformingBuilding.rotDeg - 15
+                      );
+                    }}
+                    aria-label="Putar Kiri 15 Derajat"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handleUpdate3dTransformPos(
+                        transformingBuilding.worldX,
+                        transformingBuilding.worldZ,
+                        transformingBuilding.rotDeg - 45
+                      );
+                    }}
+                    className="h-8 shrink-0 rounded-lg border border-white/15 bg-white/5 px-1.5 text-[10px] font-bold text-white/80 hover:bg-white/12"
+                  >
+                    -45°
+                  </button>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      step={1}
+                      value={Math.round(transformingBuilding.rotDeg)}
+                      onChange={(e) =>
+                        handleUpdate3dTransformPos(
+                          transformingBuilding.worldX,
+                          transformingBuilding.worldZ,
+                          Number(e.target.value)
+                        )
+                      }
+                      aria-label="Sudut Putar Bangunan"
+                      className="h-2 w-full cursor-pointer accent-[#f2b705]"
+                    />
+                    <span className="mt-0.5 text-center font-mono text-[10px] text-white/70">
+                      {Math.round(transformingBuilding.rotDeg)}°
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handleUpdate3dTransformPos(
+                        transformingBuilding.worldX,
+                        transformingBuilding.worldZ,
+                        transformingBuilding.rotDeg + 45
+                      );
+                    }}
+                    className="h-8 shrink-0 rounded-lg border border-white/15 bg-white/5 px-1.5 text-[10px] font-bold text-white/80 hover:bg-white/12"
+                  >
+                    +45°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handleUpdate3dTransformPos(
+                        transformingBuilding.worldX,
+                        transformingBuilding.worldZ,
+                        transformingBuilding.rotDeg + 15
+                      );
+                    }}
+                    aria-label="Putar Kanan 15 Derajat"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Cancel & Save */}
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={transformingBuilding.saving}
+                    onClick={handleCancel3dTransform}
+                    className="flex h-9 items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/8 px-3.5 text-xs font-bold text-white/90 hover:bg-white/15 disabled:opacity-60"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={transformingBuilding.saving}
+                    onClick={() => void handleSave3dTransform()}
+                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#4ade80] text-xs font-bold text-[#0e1f14] active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <Check className="h-4 w-4" />
+                    {transformingBuilding.saving ? 'Menyimpan...' : 'Simpan Posisi'}
+                  </button>
+                </div>
+              </div>
             )}
 
             {demolishTarget && (
