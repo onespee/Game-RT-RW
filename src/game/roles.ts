@@ -448,6 +448,83 @@ export const BUILDING_REWARDS: Record<
     sender: 'Pengusaha RT',
     guyub: 12,
   },
+  resto: {
+    reward: 55000,
+    label: 'Resto / Rumah Makan',
+    shortLabel: 'Resto',
+    sender: 'Paguyuban Kuliner',
+    guyub: 16,
+  },
+  cafe: {
+    reward: 50000,
+    label: 'Cafe / Coffee Shop',
+    shortLabel: 'Cafe',
+    sender: 'Anak Kampus',
+    guyub: 15,
+  },
+  depot: {
+    reward: 38000,
+    label: 'Depot Makan / Warteg',
+    shortLabel: 'Depot',
+    sender: 'Bu RT',
+    guyub: 14,
+  },
+  toko_komputer: {
+    reward: 50000,
+    label: 'Toko Komputer & Servis',
+    shortLabel: 'Toko PC',
+    sender: 'Karang Taruna',
+    guyub: 14,
+  },
+  distro: {
+    reward: 45000,
+    label: 'Distro / Clothing',
+    shortLabel: 'Distro',
+    sender: 'Pemuda Dinoyo',
+    guyub: 13,
+  },
+  apotek: {
+    reward: 45000,
+    label: 'Apotek & Klinik',
+    shortLabel: 'Apotek',
+    sender: 'Kader Sehat',
+    guyub: 17,
+  },
+  laundry: {
+    reward: 32000,
+    label: 'Laundry Kiloan',
+    shortLabel: 'Laundry',
+    sender: 'Ibu Kos',
+    guyub: 12,
+  },
+  barbershop: {
+    reward: 35000,
+    label: 'Barbershop / Pangkas',
+    shortLabel: 'Barbershop',
+    sender: 'Pemuda RT',
+    guyub: 12,
+  },
+  bakery: {
+    reward: 42000,
+    label: 'Bakery / Toko Roti',
+    shortLabel: 'Bakery',
+    sender: 'Ibu PKK',
+    guyub: 14,
+  },
+  bengkel: {
+    reward: 38000,
+    label: 'Bengkel Motor',
+    shortLabel: 'Bengkel',
+    sender: 'Komunitas Motor',
+    guyub: 13,
+  },
+  fotokopi: {
+    reward: 30000,
+    label: 'Fotokopi & Print',
+    shortLabel: 'Fotokopi',
+    sender: 'Mahasiswa UB',
+    guyub: 12,
+  },
   gapura: {
     reward: 30000,
     label: 'Gapura Merah-Putih',
@@ -868,7 +945,18 @@ export function computeThreatReadiness(
       kind === 'warung' ||
       kind === 'warung_madura' ||
       kind === 'minimarket' ||
-      kind === 'ruko'
+      kind === 'ruko' ||
+      kind === 'resto' ||
+      kind === 'cafe' ||
+      kind === 'depot' ||
+      kind === 'toko_komputer' ||
+      kind === 'distro' ||
+      kind === 'apotek' ||
+      kind === 'laundry' ||
+      kind === 'barbershop' ||
+      kind === 'bakery' ||
+      kind === 'bengkel' ||
+      kind === 'fotokopi'
     ) {
       businessCount++;
     } else if (kind === 'balai_rt' || kind === 'poskamling' || kind === 'musala') {

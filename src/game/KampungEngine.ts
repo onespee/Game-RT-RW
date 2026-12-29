@@ -42,6 +42,11 @@ import {
   InstancedBuildingMeta,
 } from './asiaAssets';
 import { getCatalogModel } from './modelCatalog';
+import {
+  buildCommercialBuilding,
+  COMMERCIAL_META,
+  isCommercialKind,
+} from './commercialModels';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
@@ -2756,6 +2761,35 @@ export class KampungEngine {
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = rotY;
         badgeColor = '#0b5cab';
+      } else if (isCommercialKind(effectiveKind)) {
+        const p0 = b.polygon[0];
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = p0 && p1 ? Math.hypot(p1.x - p0.x, p1.z - p0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        const rotY = p0 && p1 ? -Math.atan2(p1.z - p0.z, p1.x - p0.x) : 0;
+        const cm = buildCommercialBuilding(
+          effectiveKind,
+          edgeW,
+          edgeD,
+          b.height,
+          this.textures,
+          ov?.label || b.name || undefined,
+          ov?.color,
+          this.renderer.capabilities.getMaxAnisotropy()
+        );
+        cm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+        const cmLight = new THREE.PointLight(cm.lightHex, 0, 16, 1.5);
+        cmLight.position.set(0, 3.0, Math.max(edgeD, 4.8) / 2 + 1.8);
+        cm.group.add(cmLight);
+        this.nightLights.push(cmLight);
+        obj = cm.group;
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = rotY;
+        badgeColor =
+          ov?.color && /^#[0-9a-fA-F]{6}$/.test(ov.color.trim())
+            ? ov.color.trim()
+            : COMMERCIAL_META[effectiveKind].accentHex;
       } else if (ov?.kind === 'billboard') {
         const p0 = b.polygon[0];
         const p1 = b.polygon[1];
@@ -2957,6 +2991,7 @@ export class KampungEngine {
         displayLabel &&
         effectiveKind !== 'gapura' &&
         effectiveKind !== 'minimarket' &&
+        !isCommercialKind(effectiveKind) &&
         effectiveKind !== 'billboard' &&
         effectiveKind !== 'jembatan' &&
         effectiveKind !== 'jembatan_penyeberangan' &&
@@ -2993,9 +3028,11 @@ export class KampungEngine {
                   ? 'Jembatan Penyeberangan (JPO)'
                   : effectiveKind === 'keramba_ikan'
                   ? 'Ternak Ikan'
-                  : effectiveKind === 'warung_madura'
+                    : effectiveKind === 'warung_madura'
                     ? 'Warung Madura 24 Jam'
-                    : effectiveKind === 'warung'
+                    : isCommercialKind(effectiveKind)
+                      ? COMMERCIAL_META[effectiveKind].defaultLabel
+                      : effectiveKind === 'warung'
                     ? 'Warung'
                     : effectiveKind === 'musala'
                       ? 'Musala'
@@ -3017,6 +3054,7 @@ export class KampungEngine {
           effectiveKind === 'poskamling' ||
           effectiveKind === 'warung' ||
           effectiveKind === 'warung_madura' ||
+          isCommercialKind(effectiveKind) ||
           effectiveKind === 'rumah_pemain' ||
           effectiveKind === 'minimarket')
       ) {
@@ -3124,6 +3162,7 @@ export class KampungEngine {
         if (
           effectiveKind !== 'musala' &&
           effectiveKind !== 'warung_madura' &&
+          !isCommercialKind(effectiveKind) &&
           effectiveKind !== 'aset_3d' &&
           !isWalkableZone
         ) {

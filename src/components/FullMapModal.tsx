@@ -49,6 +49,10 @@ import {
   getPjuPowerFromHeight,
 } from '../game/types';
 import {
+  COMMERCIAL_META,
+  isCommercialKind,
+} from '../game/commercialModels';
+import {
   arePointsInsideBoundary,
   computeBoundaryAreaM2,
   createDefaultBoundaryAround,
@@ -152,6 +156,17 @@ const KIND_COLOR: Record<string, string> = {
   balai_rt: '#eab308',
   rumah_pemain: '#22c55e',
   ruko: '#0ea5e9',
+  resto: '#b45309',
+  cafe: '#0f766e',
+  depot: '#ea580c',
+  toko_komputer: '#0284c7',
+  distro: '#dc2626',
+  apotek: '#059669',
+  laundry: '#0ea5e9',
+  barbershop: '#991b1b',
+  bakery: '#d97706',
+  bengkel: '#b91c1c',
+  fotokopi: '#eab308',
   gapura: '#ef4444',
   minimarket: '#0b5cab',
   billboard: '#f59e0b',
@@ -173,6 +188,17 @@ const KIND_BADGE: Record<string, string> = {
   balai_rt: 'L',
   rumah_pemain: 'R',
   ruko: 'T',
+  resto: 'RM',
+  cafe: 'CF',
+  depot: 'DP',
+  toko_komputer: 'PC',
+  distro: 'DS',
+  apotek: 'AP',
+  laundry: 'LD',
+  barbershop: 'BB',
+  bakery: 'BK',
+  bengkel: 'BG',
+  fotokopi: 'FC',
   gapura: 'G',
   minimarket: 'I',
   billboard: 'B',
@@ -191,6 +217,17 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'rumah_pemain', label: 'Rumah Anda', defaultH: 4.2 },
   { id: 'warung', label: 'Warung', defaultH: 3.6 },
   { id: 'warung_madura', label: 'W. Madura', defaultH: 3.8 },
+  { id: 'resto', label: 'Resto', defaultH: 5.4 },
+  { id: 'cafe', label: 'Cafe', defaultH: 5.2 },
+  { id: 'depot', label: 'Depot', defaultH: 4.0 },
+  { id: 'toko_komputer', label: 'Toko PC', defaultH: 4.8 },
+  { id: 'distro', label: 'Distro', defaultH: 4.9 },
+  { id: 'apotek', label: 'Apotek', defaultH: 4.6 },
+  { id: 'laundry', label: 'Laundry', defaultH: 4.2 },
+  { id: 'barbershop', label: 'Barbershop', defaultH: 4.4 },
+  { id: 'bakery', label: 'Bakery', defaultH: 4.6 },
+  { id: 'bengkel', label: 'Bengkel', defaultH: 4.6 },
+  { id: 'fotokopi', label: 'Fotokopi', defaultH: 4.2 },
   { id: 'minimarket', label: 'Indomaret', defaultH: 5.0 },
   { id: 'musala', label: 'Masjid', defaultH: 5.4 },
   { id: 'balai_rt', label: 'Balai RT', defaultH: 5.0 },
@@ -221,6 +258,17 @@ const FACILITY_BEAUTIFY_KINDS = new Set<BuildingKind>([
   'rumah_pemain',
   'warung',
   'warung_madura',
+  'resto',
+  'cafe',
+  'depot',
+  'toko_komputer',
+  'distro',
+  'apotek',
+  'laundry',
+  'barbershop',
+  'bakery',
+  'bengkel',
+  'fotokopi',
   'poskamling',
   'musala',
   'balai_rt',
@@ -229,6 +277,12 @@ const FACILITY_BEAUTIFY_KINDS = new Set<BuildingKind>([
 ]);
 
 function getDefaultSizeForKind(kind: BuildingKind): { width: number; depth: number } {
+  if (isCommercialKind(kind)) {
+    return {
+      width: COMMERCIAL_META[kind].defaultW,
+      depth: COMMERCIAL_META[kind].defaultD,
+    };
+  }
   switch (kind) {
     case 'gapura':
       return { width: 7.5, depth: 1.8 };
@@ -713,11 +767,13 @@ export function FullMapModal({
                 lon: metrics.lon,
                 label:
                   catSpec?.label ??
-                  (lastKind === 'minimarket'
-                    ? 'Indomaret'
-                    : lastKind === 'rumah_pemain'
-                      ? 'Rumah Anda'
-                      : ''),
+                  (isCommercialKind(lastKind)
+                    ? COMMERCIAL_META[lastKind].defaultLabel
+                    : lastKind === 'minimarket'
+                      ? 'Indomaret'
+                      : lastKind === 'rumah_pemain'
+                        ? 'Rumah Anda'
+                        : ''),
                 kind: lastKind,
                 width: nextPts.length >= 2 ? metrics.width : size.width,
                 depth: nextPts.length >= 2 ? metrics.depth : size.depth,
@@ -747,11 +803,13 @@ export function FullMapModal({
           lon,
           label:
             catSpec?.label ??
-            (lastKind === 'minimarket'
-              ? 'Indomaret'
-              : lastKind === 'rumah_pemain'
-                ? 'Rumah Anda'
-                : ''),
+            (isCommercialKind(lastKind)
+              ? COMMERCIAL_META[lastKind].defaultLabel
+              : lastKind === 'minimarket'
+                ? 'Indomaret'
+                : lastKind === 'rumah_pemain'
+                  ? 'Rumah Anda'
+                  : ''),
           kind: lastKind,
           width: size.width,
           depth: size.depth,
@@ -2209,7 +2267,9 @@ export function FullMapModal({
                                       ? 'Indomaret'
                                       : !prev.label.trim() && opt.id === 'warung_madura'
                                         ? 'Warung Madura 24 Jam'
-                                        : prev.label,
+                                        : !prev.label.trim() && isCommercialKind(opt.id)
+                                          ? COMMERCIAL_META[opt.id].defaultLabel
+                                          : prev.label,
                                 ...nextSize,
                               };
                             })
@@ -2976,7 +3036,9 @@ export function FullMapModal({
                           ? 'Nama toko (default: Indomaret)'
                           : draftBuilding.kind === 'warung_madura'
                             ? 'Nama warung (default: Warung Madura 24 Jam)'
-                            : draftBuilding.kind === 'billboard'
+                            : isCommercialKind(draftBuilding.kind)
+                              ? COMMERCIAL_META[draftBuilding.kind].placeholder
+                              : draftBuilding.kind === 'billboard'
                             ? 'Judul billboard (opsional)'
                             : draftBuilding.kind === 'jembatan'
                               ? 'Nama jembatan (mis. Jembatan Gang 18)'
