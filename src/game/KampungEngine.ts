@@ -246,6 +246,15 @@ const _gradeShadowDay = new THREE.Color('#132234');
 const _gradeShadowNight = new THREE.Color('#0b2238');
 const _gradeShadowTmp = new THREE.Color();
 
+const _hemiSkyDay = new THREE.Color('#aad8f5');
+const _hemiSkyRain = new THREE.Color('#8ba3ba');
+const _hemiSkyNight = new THREE.Color('#364d75');
+const _hemiGroundDay = new THREE.Color('#6f5a44');
+const _hemiGroundRain = new THREE.Color('#4a5058');
+const _hemiGroundNight = new THREE.Color('#1d202b');
+const _hemiSkyTmp = new THREE.Color();
+const _hemiGroundTmp = new THREE.Color();
+
 const _sunOffsetTmp = new THREE.Vector3(24, 30, 18);
 const _sunDirTmp = new THREE.Vector3(0.5, 0.7, 0.4);
 
@@ -301,6 +310,18 @@ export class KampungEngine {
   }> = [];
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
+  private shadowFrustumHalf = 38;
+  private shadowMapRes = 1024;
+  private basePixelRatio = 1;
+  private pixelRatioScale = 1;
+  private emaFrameMs = 16.6;
+  private perfBadAccum = 0;
+  private perfGoodAccum = 0;
+  private perfCooldown = 2.0;
+  private baseFov = 54;
+  private currentFovOffset = 0;
+  private playerMoveSpeedCurrent = 0;
+  private playerTurnBank = 0;
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
@@ -571,7 +592,8 @@ export class KampungEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     const maxPixelRatio = this.isSoftwareGl ? 1 : this.isMobileDevice ? 1.15 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
+    this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = this.isMobileDevice
       ? THREE.PCFShadowMap
@@ -581,12 +603,13 @@ export class KampungEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7eb8da');
-    this.scene.fog = new THREE.Fog('#7eb8da', 110, 520);
+    this.scene.fog = new THREE.Fog('#7eb8da', 92, 440);
 
     const initW = container.clientWidth || window.innerWidth || 390;
     const initH = container.clientHeight || window.innerHeight || 720;
+    this.baseFov = this.computeCameraFov(initW, initH);
     this.camera = new THREE.PerspectiveCamera(
-      this.computeCameraFov(initW, initH),
+      this.baseFov,
       initW / initH,
       0.2,
       900
@@ -624,19 +647,20 @@ export class KampungEngine {
     this.sunLight.position.set(22, 32, 18);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      const shadowRes = this.isMobileDevice ? 512 : 1024;
-      this.sunLight.shadow.mapSize.width = shadowRes;
-      this.sunLight.shadow.mapSize.height = shadowRes;
+      this.shadowMapRes = this.isMobileDevice ? 512 : 1024;
+      this.shadowFrustumHalf = this.isMobileDevice ? 32 : 38;
+      this.sunLight.shadow.mapSize.width = this.shadowMapRes;
+      this.sunLight.shadow.mapSize.height = this.shadowMapRes;
       this.sunLight.shadow.radius = this.isMobileDevice ? 1.5 : 2.6;
-      const d = 38;
+      const d = this.shadowFrustumHalf;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
       this.sunLight.shadow.camera.near = 2;
       this.sunLight.shadow.camera.far = 110;
-      this.sunLight.shadow.bias = -0.00045;
-      this.sunLight.shadow.normalBias = 0.025;
+      this.sunLight.shadow.bias = -0.00042;
+      this.sunLight.shadow.normalBias = 0.032;
     }
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -796,7 +820,8 @@ export class KampungEngine {
     const h = this.container.clientHeight || window.innerHeight || 720;
     if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
-    this.camera.fov = this.computeCameraFov(w, h);
+    this.baseFov = this.computeCameraFov(w, h);
+    this.camera.fov = this.baseFov + this.currentFovOffset;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     if (this.composer) {
@@ -4598,25 +4623,39 @@ export class KampungEngine {
       timeBucket = nightFactor > 0.5 ? 'overcast_night' : 'overcast_day';
     } else {
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 118, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 540, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 92, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 440, Math.min(1, dt * 1.5));
     }
 
     (this.scene.background as THREE.Color).lerp(_skyTmp, Math.min(1, dt * 2.5));
     (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
     this.sunLight.color.copy(_sunTmp);
 
-    // Move sun shadow frustum smoothly with player (snapped to 0.5m grid to avoid shadow shimmer)
-    const sx = Math.round(this.playerX * 2) * 0.5;
-    const sz = Math.round(this.playerZ * 2) * 0.5;
+    // Move sun shadow frustum in exact shadow-texel increments to eliminate shadow swimming
+    const texelSize = (this.shadowFrustumHalf * 2) / Math.max(1, this.shadowMapRes);
+    const sx = Math.round(this.playerX / texelSize) * texelSize;
+    const sz = Math.round(this.playerZ / texelSize) * texelSize;
     this.sunLight.target.position.set(sx, 0, sz);
     this.sunLight.position.set(sx + _sunOffsetTmp.x, _sunOffsetTmp.y, sz + _sunOffsetTmp.z);
     this.sunLight.target.updateMatrixWorld();
 
+    // Dynamic sky/ground hemisphere color contrast for richer shaded walls
+    _hemiSkyTmp.copy(isRain ? _hemiSkyRain : _hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
+    _hemiGroundTmp.copy(isRain ? _hemiGroundRain : _hemiGroundDay).lerp(_hemiGroundNight, nightFactor);
+    this.hemiLight.color.lerp(_hemiSkyTmp, Math.min(1, dt * 2.2));
+    this.hemiLight.groundColor.lerp(_hemiGroundTmp, Math.min(1, dt * 2.2));
     this.hemiLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.62 : isOvercast ? 0.72 : 0.92,
-      isRain ? 0.34 : 0.44,
+      isRain ? 0.62 : isOvercast ? 0.72 : 0.9,
+      isRain ? 0.36 : 0.46,
       nightFactor
+    );
+    const targetExposure = isRain
+      ? 1.13
+      : 1.06 + eveningFactor * 0.05 + nightFactor * 0.12;
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
+      this.renderer.toneMappingExposure,
+      targetExposure,
+      Math.min(1, dt * 1.8)
     );
     _groundTmp.copy(_groundDay).lerp(_groundNight, nightFactor);
 
@@ -4765,8 +4804,47 @@ export class KampungEngine {
   private tick = () => {
     if (this.disposed) return;
     try {
-      const dt = Math.min(this.clock.getDelta(), 0.05);
+      const rawDt = this.clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.getElapsedTime();
+
+      // Quiet adaptive pixel-ratio governor for smooth FPS on lower-end phones
+      if (!this.isSoftwareGl && document.visibilityState === 'visible' && rawDt > 0.002 && rawDt < 0.25) {
+        const frameMs = rawDt * 1000;
+        this.emaFrameMs = this.emaFrameMs * 0.92 + frameMs * 0.08;
+        if (this.perfCooldown > 0) {
+          this.perfCooldown -= rawDt;
+        } else {
+          if (this.emaFrameMs > 29) {
+            this.perfBadAccum += rawDt;
+            this.perfGoodAccum = 0;
+          } else if (this.emaFrameMs < 18.5) {
+            this.perfGoodAccum += rawDt;
+            this.perfBadAccum = 0;
+          } else {
+            this.perfBadAccum = Math.max(0, this.perfBadAccum - rawDt * 0.5);
+            this.perfGoodAccum = Math.max(0, this.perfGoodAccum - rawDt * 0.5);
+          }
+
+          const minScale = this.isMobileDevice ? 0.74 : 0.8;
+          let nextScale = this.pixelRatioScale;
+          if (this.perfBadAccum >= 2.0 && this.pixelRatioScale > minScale) {
+            nextScale = Math.max(minScale, this.pixelRatioScale - 0.13);
+            this.perfBadAccum = 0;
+            this.perfCooldown = 3.5;
+          } else if (this.perfGoodAccum >= 4.5 && this.pixelRatioScale < 1.0) {
+            nextScale = Math.min(1.0, this.pixelRatioScale + 0.12);
+            this.perfGoodAccum = 0;
+            this.perfCooldown = 4.0;
+          }
+          if (Math.abs(nextScale - this.pixelRatioScale) > 0.01) {
+            this.pixelRatioScale = nextScale;
+            const pr = Math.max(0.65, this.basePixelRatio * this.pixelRatioScale);
+            this.renderer.setPixelRatio(pr);
+            if (this.composer) this.composer.setPixelRatio(pr);
+          }
+        }
+      }
 
       if (!Number.isFinite(this.playerX) || !Number.isFinite(this.playerZ)) {
         this.playerX = 0;
@@ -4800,14 +4878,20 @@ export class KampungEngine {
         });
       }
 
-    // Update NPC idle animations & markers
+    // Update NPC idle animations & markers (cull distant idle updates beyond 68m)
     for (let i = 0; i < this.npcRigs.length; i++) {
       const n = this.npcRigs[i];
+      const isChatting = this.state.dialogueNpcId === n.id;
+      if (!isChatting) {
+        const dxN = n.x - this.playerX;
+        const dzN = n.z - this.playerZ;
+        if (dxN * dxN + dzN * dzN > 68 * 68) continue;
+      }
       n.rig.bodyPivot.position.y = Math.sin(elapsed * 2.4 + i) * 0.03;
       n.marker.position.y = 2.32 + Math.sin(elapsed * 3.1 + i * 1.4) * 0.12;
       n.marker.rotation.y += dt * 1.5;
       // Face player gently when chatting
-      if (this.state.dialogueNpcId === n.id) {
+      if (isChatting) {
         const targetRot = Math.atan2(this.playerX - n.x, this.playerZ - n.z);
         n.rig.root.rotation.y = THREE.MathUtils.lerp(n.rig.root.rotation.y, targetRot, dt * 6);
       } else {
@@ -5075,6 +5159,8 @@ export class KampungEngine {
       if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
 
       const mag = Math.hypot(ix, iy);
+      let targetSpeed = 0;
+      let turnDiff = 0;
       if (mag > 0.08 && this.slideTimer <= 0.14) {
         moving = true;
         ix /= Math.max(1, mag);
@@ -5093,10 +5179,32 @@ export class KampungEngine {
 
         const prof = ROLES_BY_ID[this.playerRole];
         const floodSlow = this.floodActive ? 0.78 : 1;
-        const speed =
-          prof.costume.moveSpeed * (isSprinting ? prof.costume.sprintMultiplier : 1) * floodSlow;
-        const nx = this.playerX + _vMove.x * speed * dt;
-        const nz = this.playerZ + _vMove.z * speed * dt;
+        targetSpeed =
+          prof.costume.moveSpeed *
+          (isSprinting ? prof.costume.sprintMultiplier : 1) *
+          floodSlow *
+          Math.min(1, mag);
+
+        const targetYaw = Math.atan2(_vMove.x, _vMove.z);
+        let diff = targetYaw - this.playerYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        turnDiff = diff;
+        this.playerYaw += diff * Math.min(1, dt * 12);
+      }
+
+      // Weighted acceleration / deceleration for grounded movement feel
+      this.playerMoveSpeedCurrent = THREE.MathUtils.damp(
+        this.playerMoveSpeedCurrent,
+        targetSpeed,
+        moving ? 14 : 12,
+        dt
+      );
+      if (this.playerMoveSpeedCurrent > 0.04 && this.slideTimer <= 0.14) {
+        const moveDirX = moving ? _vMove.x : Math.sin(this.playerYaw);
+        const moveDirZ = moving ? _vMove.z : Math.cos(this.playerYaw);
+        const nx = this.playerX + moveDirX * this.playerMoveSpeedCurrent * dt;
+        const nz = this.playerZ + moveDirZ * this.playerMoveSpeedCurrent * dt;
         const canX = !this.collidersCheckSlide(nx, this.playerZ);
         const canZ = !this.collidersCheckSlide(this.playerX, nz);
         if (canX) this.playerX = nx;
@@ -5105,13 +5213,15 @@ export class KampungEngine {
           this.playerX = nx;
           this.playerZ = nz;
         }
-
-        const targetYaw = Math.atan2(_vMove.x, _vMove.z);
-        let diff = targetYaw - this.playerYaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.playerYaw += diff * Math.min(1, dt * 12);
       }
+      // Subtle body bank into turns
+      const desiredBank = moving
+        ? THREE.MathUtils.clamp(-turnDiff * (isSprinting ? 0.22 : 0.14), -0.14, 0.14)
+        : 0;
+      this.playerTurnBank = THREE.MathUtils.damp(this.playerTurnBank, desiredBank, 10, dt);
+    } else {
+      this.playerMoveSpeedCurrent = 0;
+      this.playerTurnBank = THREE.MathUtils.damp(this.playerTurnBank, 0, 10, dt);
     }
 
     if (rig) {
@@ -5171,6 +5281,7 @@ export class KampungEngine {
           rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * (isSprinting ? 0.08 : 0.055);
           rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, swing * 0.14, 12, dt);
           rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, isSprinting ? 0.11 : 0.03, 10, dt);
+          rig.bodyPivot.rotation.z = this.playerTurnBank;
           if (rig.headGroup) {
             rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -swing * 0.1, 10, dt);
           }
@@ -5184,6 +5295,7 @@ export class KampungEngine {
           rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.02;
           rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, 0, 10, dt);
           rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0, 10, dt);
+          rig.bodyPivot.rotation.z = this.playerTurnBank;
           if (rig.headGroup) {
             rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, Math.sin(elapsed * 0.9) * 0.06, 6, dt);
           }
@@ -5287,6 +5399,18 @@ export class KampungEngine {
       _vCamTarget.set(this.playerX, 1.35, this.playerZ);
       this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-22 * dt));
       this.camera.lookAt(_vCamTarget);
+    }
+
+    // Subtle dynamic FOV kick while sprinting for brisk sense of speed
+    const desiredFovOffset =
+      this.state.screen === 'playing' && !this.state.dialogueNpcId && moving && isSprinting
+        ? 3.2
+        : 0;
+    const nextFovOffset = THREE.MathUtils.damp(this.currentFovOffset, desiredFovOffset, 6.5, dt);
+    if (Math.abs(nextFovOffset - this.currentFovOffset) > 0.02) {
+      this.currentFovOffset = nextFovOffset;
+      this.camera.fov = this.baseFov + this.currentFovOffset;
+      this.camera.updateProjectionMatrix();
     }
 
     // Fade out any buildings caught between camera & player (X-Ray narrow alley visibility)
