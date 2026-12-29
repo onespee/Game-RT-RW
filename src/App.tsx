@@ -2723,8 +2723,14 @@ export default function App() {
         if (!res.ok) return res.error;
         audio.playCoin();
         setOverrides(res.overrides);
-        const anchoredBase = applyOverridesToAnchors(rawMapData, res.overrides);
-        syncCustomWorld(anchoredBase, customRoads, customBuildings, res.overrides);
+        overridesRef.current = res.overrides;
+        const anchoredBase = applyOverridesToAnchors(rawMapDataRef.current, res.overrides);
+        syncCustomWorld(
+          anchoredBase,
+          customRoadsRef.current,
+          customBuildingsRef.current,
+          res.overrides
+        );
         setEditingBuilding(null);
         showToast({
           title: 'Nama & papan bangunan tersimpan!',
@@ -2845,24 +2851,30 @@ export default function App() {
   );
 
   const handleDeleteCustomBuilding = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await deleteCustomBuilding(id, code, adminTokenRef.current ?? undefined);
       if (!res.ok) {
         showToast({ title: 'Gagal menghapus', body: res.error, tone: 'warn' });
-        return;
+        return res.error;
       }
       audio.playTap();
       setCustomBuildings(res.buildings);
       customBuildingsRef.current = res.buildings;
-      syncCustomWorld(rawMapData, customRoads, res.buildings, overrides);
+      syncCustomWorld(
+        applyOverridesToAnchors(rawMapDataRef.current, overridesRef.current),
+        customRoadsRef.current,
+        res.buildings,
+        overridesRef.current
+      );
       showToast({
         title: 'Bangunan dihapus',
         body: 'Bangunan sudah dihapus dari peta & dunia 3D.',
         tone: 'info',
       });
+      return null;
     },
-    [rawMapData, customRoads, overrides, syncCustomWorld, showToast]
+    [syncCustomWorld, showToast]
   );
 
   const handleResetWorld = useCallback(async () => {
@@ -2953,10 +2965,9 @@ export default function App() {
   );
 
   const handleDirectDemolishTarget = useCallback(
-    async (target: { id: string; label: string; kind: BuildingKind }) => {
-      if (customBuildings.some((cb) => cb.id === target.id)) {
-        await handleDeleteCustomBuilding(target.id);
-        return;
+    async (target: { id: string; label: string; kind: BuildingKind }): Promise<string | null> => {
+      if (customBuildingsRef.current.some((cb) => cb.id === target.id)) {
+        return handleDeleteCustomBuilding(target.id);
       }
       const res = await saveBuildingOverrideDirect({
         buildingId: target.id,
@@ -2975,26 +2986,25 @@ export default function App() {
           body: res.error,
           tone: 'warn',
         });
-        return;
+        return res.error;
       }
       audio.playCoin();
+      overridesRef.current = res.overrides;
       setOverrides(res.overrides);
-      syncCustomWorld(rawMapData, customRoads, customBuildings, res.overrides);
+      syncCustomWorld(
+        applyOverridesToAnchors(rawMapDataRef.current, res.overrides),
+        customRoadsRef.current,
+        customBuildingsRef.current,
+        res.overrides
+      );
       showToast({
         title: 'Berhasil dihancurkan!',
         body: `"${target.label}" sudah dihapus dari dunia permainan.`,
         tone: 'good',
       });
+      return null;
     },
-    [
-      adminToken,
-      customBuildings,
-      customRoads,
-      rawMapData,
-      handleDeleteCustomBuilding,
-      syncCustomWorld,
-      showToast,
-    ]
+    [adminToken, handleDeleteCustomBuilding, syncCustomWorld, showToast]
   );
 
   const handleClaimAdmin = useCallback(
@@ -3062,6 +3072,7 @@ export default function App() {
         return res.error;
       }
       setProposals(res.proposals);
+      overridesRef.current = res.overrides;
       setOverrides(res.overrides);
       if (action === 'approve') {
         const isDemolish = res.proposal.actionType === 'demolish';
@@ -3125,12 +3136,14 @@ export default function App() {
         return;
       }
       audio.playTap();
+      overridesRef.current = res.overrides;
       setOverrides(res.overrides);
-      const merged = mergeCustomRoadsIntoMap(
-        applyOverridesToAnchors(rawMapData, res.overrides),
-        customRoads
+      syncCustomWorld(
+        applyOverridesToAnchors(rawMapDataRef.current, res.overrides),
+        customRoadsRef.current,
+        customBuildingsRef.current,
+        res.overrides
       );
-      engineRef.current?.updateMap(merged, res.overrides);
       setEditingBuilding(null);
       showToast({
         title: 'Bangunan direset',
@@ -3138,7 +3151,7 @@ export default function App() {
         tone: 'info',
       });
     },
-    [adminToken, rawMapData, customRoads, showToast]
+    [adminToken, syncCustomWorld, showToast]
   );
 
   const handleRefreshOsm = useCallback(
@@ -5081,11 +5094,12 @@ export default function App() {
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
                 onRequestDemolish={handleRequestDemolish}
                 onDirectDemolish={async (id) => {
-                  const ov = overrides[id];
+                  const ov = overridesRef.current[id];
                   const label = ov?.label || editingBuilding.name || id;
                   const kind = ov?.kind ?? editingBuilding.suggestedKind ?? 'house';
-                  await handleDirectDemolishTarget({ id, label, kind });
-                  setEditingBuilding(null);
+                  const err = await handleDirectDemolishTarget({ id, label, kind });
+                  if (!err) setEditingBuilding(null);
+                  return err;
                 }}
                 onOpenAdminLogin={() => {
                   setEditingBuilding(null);
@@ -5107,9 +5121,8 @@ export default function App() {
                 onSubmitRequest={handleRequestDemolish}
                 onDirectDemolish={async () => {
                   const target = demolishTarget;
-                  if (target) {
-                    await handleDirectDemolishTarget(target);
-                  }
+                  if (!target) return 'Target tidak ditemukan.';
+                  return handleDirectDemolishTarget(target);
                 }}
                 onOpenAdminLogin={() => {
                   setDemolishTarget(null);

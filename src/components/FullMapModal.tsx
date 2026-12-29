@@ -92,7 +92,7 @@ interface FullMapModalProps {
     id: string,
     input: Partial<Omit<CustomBuilding, 'id' | 'createdAt'>>
   ) => Promise<string | null>;
-  onDeleteCustomBuilding: (id: string) => Promise<void>;
+  onDeleteCustomBuilding: (id: string) => Promise<string | null>;
   onResetWorld: () => Promise<void>;
   playerX: number;
   playerZ: number;
@@ -1505,13 +1505,15 @@ export function FullMapModal({
     }
   };
 
-  const handleDeleteEditingBuilding = async () => {
-    if (!draftBuilding?.editingId) return;
+  const handleDeleteEditingBuilding = async (): Promise<string | null> => {
+    if (!draftBuilding?.editingId) return 'Bangunan tidak ditemukan.';
     setSaving(true);
     try {
-      await onDeleteCustomBuilding(draftBuilding.editingId);
+      const err = await onDeleteCustomBuilding(draftBuilding.editingId);
+      if (err) return err;
       clearDrafts();
       setMode('none');
+      return null;
     } finally {
       setSaving(false);
     }

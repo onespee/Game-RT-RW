@@ -15,7 +15,7 @@ interface DemolishRequestModalProps {
     reason: string;
     submittedBy: string;
   }) => Promise<string | null>;
-  onDirectDemolish: () => Promise<void>;
+  onDirectDemolish: () => Promise<string | null>;
   onOpenAdminLogin: () => void;
   onClose: () => void;
 }
@@ -45,7 +45,11 @@ export function DemolishRequestModal({
     if (isAdmin) {
       setBusy(true);
       try {
-        await onDirectDemolish();
+        const err = await onDirectDemolish();
+        if (err) {
+          setError(err);
+          return;
+        }
         onClose();
       } finally {
         setBusy(false);
@@ -125,6 +129,11 @@ export function DemolishRequestModal({
               Sebelum menghancurkan <span className="font-bold text-white">{displayName}</span>,
               apakah sudah mendapat ijin dari <span className="font-bold text-[#fcd34d]">Pak Wali (Walikota)</span>?
             </p>
+            {error && (
+              <p className="rounded-xl border border-red-400/40 bg-red-950/50 px-2.5 py-1.5 text-[11px] text-red-200">
+                {error}
+              </p>
+            )}
             <div className="space-y-2">
               <button
                 type="button"

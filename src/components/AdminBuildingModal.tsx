@@ -27,7 +27,7 @@ interface AdminBuildingModalProps {
     reason: string;
     submittedBy: string;
   }) => Promise<string | null>;
-  onDirectDemolish?: (buildingId: string) => Promise<void>;
+  onDirectDemolish?: (buildingId: string) => Promise<string | null>;
   onOpenAdminLogin?: () => void;
   onClose: () => void;
 }
@@ -65,7 +65,7 @@ export function AdminBuildingModal({
   onClose,
 }: AdminBuildingModalProps) {
   const [label, setLabel] = useState(existing?.label ?? building.name ?? '');
-  const [kind, setKind] = useState<BuildingKind>(existing?.kind ?? 'house');
+  const [kind, setKind] = useState<BuildingKind>(existing?.kind ?? building.suggestedKind ?? 'house');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemolish, setShowDemolish] = useState(false);
 
@@ -222,10 +222,10 @@ export function AdminBuildingModal({
           isAdmin={isAdmin}
           onSubmitRequest={onRequestDemolish}
           onDirectDemolish={async () => {
-            if (onDirectDemolish) {
-              await onDirectDemolish(building.id);
-              onClose();
-            }
+            if (!onDirectDemolish) return 'Aksi penghancuran tidak tersedia.';
+            const err = await onDirectDemolish(building.id);
+            if (!err) onClose();
+            return err;
           }}
           onOpenAdminLogin={() => {
             onClose();

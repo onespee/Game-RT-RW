@@ -259,7 +259,7 @@ export function applyOverridesToAnchors(
 
   for (const b of base.buildings) {
     const ov = overrides[b.id];
-    if (!ov) continue;
+    if (!ov || ov.demolished) continue;
     if (ov.kind === 'poskamling') {
       anchors.poskamling = {
         ...anchors.poskamling,

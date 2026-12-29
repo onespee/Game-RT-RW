@@ -1080,6 +1080,8 @@ export class KampungEngine {
     if (rect.width === 0 || rect.height === 0) return null;
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.near = 0;
+    this.raycaster.far = Infinity;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
     for (const hit of hits) {
@@ -1105,6 +1107,8 @@ export class KampungEngine {
     if (rect.width === 0 || rect.height === 0) return null;
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.near = 0;
+    this.raycaster.far = Infinity;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
     let flatFallback: { root: THREE.Object3D; id: string; label: string; kind: BuildingKind } | null = null;
@@ -3532,6 +3536,8 @@ export class KampungEngine {
             }
           }
         }
+        this.raycaster.near = 0;
+        this.raycaster.far = Infinity;
       }
     }
 

@@ -1539,12 +1539,17 @@ async function startServer() {
     const clean: Record<string, StoredOverride> = {};
     for (const [k, val] of Object.entries(incoming as Record<string, unknown>)) {
       if (!val || typeof val !== 'object') continue;
-      const item = val as { label?: unknown; kind?: unknown };
+      const item = val as { label?: unknown; kind?: unknown; demolished?: unknown };
       const kind = String(item.kind ?? 'house');
       const label = String(item.label ?? '').trim().slice(0, 48);
       if (!ALLOWED_KINDS.has(kind)) continue;
       const cleanId = k.slice(0, 64);
-      clean[cleanId] = { buildingId: cleanId, label, kind };
+      clean[cleanId] = {
+        buildingId: cleanId,
+        label,
+        kind,
+        ...(item.demolished === true ? { demolished: true } : {}),
+      };
     }
     writeOverrides(clean);
     res.json({ ok: true, overrides: clean });
