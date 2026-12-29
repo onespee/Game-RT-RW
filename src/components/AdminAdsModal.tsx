@@ -590,6 +590,24 @@ export function AdminAdsModal({
                       </label>
                       <span className="text-[10px] text-white/50">PNG/JPG/WEBP maks 1.5 MB</span>
                     </div>
+                    <p className="text-[10px] text-white/55">
+                      {kind === 'kendaraan'
+                        ? 'Otomatis cover-fit (tidak gepeng). Ideal: lanskap 3:1 untuk mobil, 5:3 untuk motor.'
+                        : kind === 'pohon_tiang'
+                          ? `Otomatis cover-fit melingkar di batang. Ideal: ~1:${(Math.max(0.5, height) / (Math.PI * 0.31)).toFixed(1)} (persegi/vertikal).`
+                          : (() => {
+                              const w = Math.max(0.5, width || AD_KIND_META[kind].defaultW);
+                              const h = Math.max(0.5, height || AD_KIND_META[kind].defaultH);
+                              const ratio = w / h;
+                              const label =
+                                ratio >= 1.15
+                                  ? `${ratio.toFixed(1)}:1 (lanskap)`
+                                  : ratio <= 0.87
+                                    ? `1:${(1 / ratio).toFixed(1)} (vertikal)`
+                                    : '1:1 (persegi)';
+                              return `Rasio bebas (otomatis dipotong tengah/cover-fit). Ideal untuk ukuran ini: ${label}.`;
+                            })()}
+                    </p>
                     {mediaUrl && (
                       <img
                         src={mediaUrl}

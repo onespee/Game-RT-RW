@@ -4728,7 +4728,7 @@ export default function App() {
           } else {
             showToast({
               title: 'Objek belum kena',
-              body: 'Ketuk langsung bangunan, atap, tiang/lampu trotoar, pot taman, pohon, atau jalan.',
+              body: 'Ketuk langsung bangunan, atap, tiang/lampu trotoar, kursi trotoar, pot taman, pohon, atau jalan.',
               tone: 'info',
             });
           }
@@ -5513,7 +5513,7 @@ export default function App() {
                   title={
                     !authUser && !adminStatus.authenticated
                       ? 'Masuk dengan akun Google untuk menghancurkan bangunan'
-                      : 'Hancurkan bangunan, lampu jalan/trotoar, pot taman, atau pohon'
+                      : 'Hancurkan bangunan, lampu jalan/trotoar, kursi trotoar, pot taman, atau pohon'
                   }
                   className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
                     !authUser && !adminStatus.authenticated

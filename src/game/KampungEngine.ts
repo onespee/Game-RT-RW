@@ -2338,6 +2338,7 @@ export class KampungEngine {
       const safeRoadKey = r.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
       let trotoarPotCount = 0;
       let trotoarLampCount = 0;
+      let trotoarBenchCount = 0;
       const isCustom =
         r.kind === 'custom_gang' ||
         isJalanRaya ||
@@ -2537,15 +2538,25 @@ export class KampungEngine {
                   this.buildingObjects.push(bollard.group);
                 }
                 if (len >= 6.0 && d + 3.2 < len) {
-                  // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
-                  const bench = buildSidewalkBench();
-                  bench.position.set(
-                    a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26) * kampungSide,
-                    0.18,
-                    a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26) * kampungSide
-                  );
-                  bench.rotation.y = kampungSide === 1 ? angle + Math.PI : angle;
-                  roadGroup.add(bench);
+                  const benchIdx = trotoarBenchCount++;
+                  const benchId = `tbench_${safeRoadKey}_${benchIdx}`;
+                  if (!this.overrides[benchId]?.demolished) {
+                    // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
+                    const bench = buildSidewalkBench();
+                    bench.position.set(
+                      a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26) * kampungSide,
+                      0.18,
+                      a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26) * kampungSide
+                    );
+                    bench.rotation.y = kampungSide === 1 ? angle + Math.PI : angle;
+                    bench.userData = {
+                      buildingId: benchId,
+                      targetLabel: `Kursi Trotoar #${benchIdx + 1}`,
+                      targetKind: 'house' as BuildingKind,
+                    };
+                    roadGroup.add(bench);
+                    this.buildingObjects.push(bench);
+                  }
                 }
               }
             }
