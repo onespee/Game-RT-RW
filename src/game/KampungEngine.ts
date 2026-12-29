@@ -32,7 +32,15 @@ import {
 import { latLonToLocalMeters, MIN_BOUNDARY_POINTS } from './territory';
 import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
-import { ASIA_MODEL_URLS, createAsiaPropGroup, createCatalogModelGroup } from './asiaAssets';
+import {
+  ASIA_MODEL_URLS,
+  CatalogInstanceEntry,
+  createAsiaPropGroup,
+  createCatalogModelGroup,
+  createInstancedCatalogBatch,
+  disposeNonSharedResources,
+  InstancedBuildingMeta,
+} from './asiaAssets';
 import { getCatalogModel } from './modelCatalog';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
@@ -823,8 +831,11 @@ export class KampungEngine {
     this.baseFov = this.computeCameraFov(w, h);
     this.camera.fov = this.baseFov + this.currentFovOffset;
     this.camera.updateProjectionMatrix();
+    const clampedPr = Math.min(this.basePixelRatio * this.pixelRatioScale, 1.5);
+    this.renderer.setPixelRatio(clampedPr);
     this.renderer.setSize(w, h);
     if (this.composer) {
+      this.composer.setPixelRatio(clampedPr);
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
@@ -1031,7 +1042,11 @@ export class KampungEngine {
     return id.startsWith('road_') || id === 'starter_plaza';
   }
 
-  private flashSelectionRing(obj: THREE.Object3D, color: number) {
+  private flashSelectionRing(
+    obj: THREE.Object3D,
+    color: number,
+    centerOverride?: { x: number; z: number; radius: number }
+  ) {
     if (!this.selectionRing) {
       this.selectionRing = new THREE.Mesh(
         new THREE.RingGeometry(0.82, 1.0, 40),
@@ -1047,18 +1062,24 @@ export class KampungEngine {
       this.selectionRing.renderOrder = 20;
       this.scene.add(this.selectionRing);
     }
-    const box = new THREE.Box3().setFromObject(obj);
-    const center = new THREE.Vector3();
-    const size = new THREE.Vector3();
-    if (box.isEmpty()) {
-      obj.getWorldPosition(center);
-      size.set(3, 3, 3);
+    let radius = 2.0;
+    if (centerOverride) {
+      radius = Math.max(1.2, Math.min(26, centerOverride.radius));
+      this.selectionRing.position.set(centerOverride.x, 0.14, centerOverride.z);
     } else {
-      box.getCenter(center);
-      box.getSize(size);
+      const box = new THREE.Box3().setFromObject(obj);
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      if (box.isEmpty()) {
+        obj.getWorldPosition(center);
+        size.set(3, 3, 3);
+      } else {
+        box.getCenter(center);
+        box.getSize(size);
+      }
+      radius = Math.max(1.2, Math.min(26, Math.hypot(size.x, size.z) * 0.55));
+      this.selectionRing.position.set(center.x, 0.14, center.z);
     }
-    const radius = Math.max(1.2, Math.min(26, Math.hypot(size.x, size.z) * 0.55));
-    this.selectionRing.position.set(center.x, 0.14, center.z);
     this.selectionRing.scale.set(radius, radius, 1);
     const mat = this.selectionRing.material as THREE.MeshBasicMaterial;
     mat.color.setHex(color);
@@ -1067,12 +1088,27 @@ export class KampungEngine {
     this.selectionRingTimer = 1.1;
   }
 
-  private extractTargetFromHit(obj: THREE.Object3D): {
+  private extractTargetFromHit(
+    obj: THREE.Object3D,
+    instanceId?: number
+  ): {
     root: THREE.Object3D;
     id: string;
     label: string;
     kind: BuildingKind;
+    centerOverride?: { x: number; z: number; radius: number };
   } | null {
+    const instMeta = obj.userData?.__instancedMeta as InstancedBuildingMeta[] | undefined;
+    if (instMeta && instanceId !== undefined && instanceId >= 0 && instanceId < instMeta.length) {
+      const entry = instMeta[instanceId];
+      return {
+        root: obj,
+        id: entry.id,
+        label: entry.label || entry.id,
+        kind: entry.kind,
+        centerOverride: { x: entry.x, z: entry.z, radius: entry.radius },
+      };
+    }
     let cur: THREE.Object3D | null = obj;
     while (cur) {
       if (typeof cur.userData?.buildingId === 'string') {
@@ -1147,9 +1183,9 @@ export class KampungEngine {
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
     for (const hit of hits) {
-      const target = this.extractTargetFromHit(hit.object);
+      const target = this.extractTargetFromHit(hit.object, hit.instanceId);
       if (target && !this.isFlatSurfaceTarget(target.id)) {
-        this.flashSelectionRing(target.root, 0xf2b705);
+        this.flashSelectionRing(target.root, 0xf2b705, target.centerOverride);
         return target.id;
       }
     }
@@ -1173,12 +1209,18 @@ export class KampungEngine {
     this.raycaster.far = Infinity;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
-    let flatFallback: { root: THREE.Object3D; id: string; label: string; kind: BuildingKind } | null = null;
+    let flatFallback: {
+      root: THREE.Object3D;
+      id: string;
+      label: string;
+      kind: BuildingKind;
+      centerOverride?: { x: number; z: number; radius: number };
+    } | null = null;
     for (const hit of hits) {
-      const target = this.extractTargetFromHit(hit.object);
+      const target = this.extractTargetFromHit(hit.object, hit.instanceId);
       if (!target) continue;
       if (!this.isFlatSurfaceTarget(target.id)) {
-        this.flashSelectionRing(target.root, 0xef4444);
+        this.flashSelectionRing(target.root, 0xef4444, target.centerOverride);
         return { id: target.id, label: target.label, kind: target.kind };
       }
       if (!flatFallback) flatFallback = target;
@@ -1189,7 +1231,7 @@ export class KampungEngine {
       return { id: nearSolid.id, label: nearSolid.label, kind: nearSolid.kind };
     }
     if (flatFallback) {
-      this.flashSelectionRing(flatFallback.root, 0xef4444);
+      this.flashSelectionRing(flatFallback.root, 0xef4444, flatFallback.centerOverride);
       return { id: flatFallback.id, label: flatFallback.label, kind: flatFallback.kind };
     }
     return null;
@@ -1451,6 +1493,7 @@ export class KampungEngine {
   }
 
   private clearGroup(g: THREE.Group) {
+    disposeNonSharedResources(g);
     while (g.children.length > 0) {
       g.remove(g.children[0]);
     }
@@ -2133,6 +2176,15 @@ export class KampungEngine {
       if (ov && !ov.demolished && ov.kind !== 'house') overriddenKinds.add(ov.kind);
     }
 
+    // Group repeated catalog GLB placements so >=2 copies share one GPU InstancedMesh per sub-mesh
+    const catalogBatchMap = new Map<
+      string,
+      {
+        spec: NonNullable<ReturnType<typeof getCatalogModel>>;
+        entries: CatalogInstanceEntry[];
+      }
+    >();
+
     // Extruded kampung houses from OSM / fallback — transformed live by Admin overrides & recorded place kinds!
     for (const b of this.map.buildings) {
       const ov = this.overrides[b.id];
@@ -2505,19 +2557,9 @@ export class KampungEngine {
         const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
         if (spec) {
           const targetH = Math.max(0.22, b.height || spec.height);
-          const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
           isWalkableZone = Boolean(spec.walkable);
-          obj = createCatalogModelGroup(
-            spec.url,
-            Math.max(0.6, edgeW || spec.width),
-            Math.max(0.6, edgeD || spec.depth),
-            targetH,
-            {
-              fallbackColor: fallbackHex,
-              fitMode: spec.fitMode ?? 'contain',
-              walkable: spec.walkable,
-            }
-          );
+          obj = new THREE.Group();
+          obj.userData.__isInstancedCatalogHost = true;
           if (
             spec.id === 'k_road_lamp' ||
             spec.id === 'traffic_light' ||
@@ -2538,6 +2580,21 @@ export class KampungEngine {
           obj.position.set(b.cx, isWalkableZone ? 0.03 : 0, b.cz);
           obj.rotation.y = buildingRotY;
           badgeColor = spec.color;
+          const batch = catalogBatchMap.get(spec.id) ?? { spec, entries: [] };
+          batch.entries.push({
+            buildingId: b.id,
+            targetLabel: ov.label || b.name || spec.label,
+            targetKind: 'aset_3d',
+            x: b.cx,
+            y: isWalkableZone ? 0.03 : 0,
+            z: b.cz,
+            rotY: buildingRotY,
+            width: Math.max(0.6, edgeW || spec.width),
+            depth: Math.max(0.6, edgeD || spec.depth),
+            height: targetH,
+            fitMode: spec.fitMode ?? 'contain',
+          });
+          catalogBatchMap.set(spec.id, batch);
         } else {
           obj = buildExtrudedHouse(b, this.textures, this.windowMats);
           isWorldOriginMesh = true;
@@ -2756,12 +2813,12 @@ export class KampungEngine {
       obj.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
       obj.userData.targetKind = effectiveKind;
       this.worldGroup.add(obj);
-      if (!isWalkableZone) {
+      if (!isWalkableZone && !obj.userData.__isInstancedCatalogHost) {
         this.buildingObjects.push(obj);
       }
 
       // Register unique opaque materials so walls fade see-through when blocking the camera in narrow alleys
-      if (!isWalkableZone) {
+      if (!isWalkableZone && !obj.userData.__isInstancedCatalogHost) {
         const seenMats = new Set<THREE.Material>();
         const recMats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }> = [];
         obj.traverse((child) => {
@@ -3557,6 +3614,59 @@ export class KampungEngine {
         baseRotY: npc.rotY,
         rig: built.rig,
         marker: built.marker,
+      });
+    }
+
+    // Emit GPU-instanced catalog batches (1 draw call per sub-mesh for repeated models)
+    for (const batch of catalogBatchMap.values()) {
+      const { spec, entries } = batch;
+      const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
+      if (entries.length >= 2) {
+        const instGroup = createInstancedCatalogBatch(spec.url, entries, {
+          fallbackColor: fallbackHex,
+          walkable: spec.walkable,
+        });
+        this.worldGroup.add(instGroup);
+        this.buildingObjects.push(instGroup);
+      } else if (entries.length === 1) {
+        const e = entries[0];
+        const single = createCatalogModelGroup(spec.url, e.width, e.depth, e.height, {
+          fallbackColor: fallbackHex,
+          fitMode: e.fitMode ?? 'contain',
+          walkable: spec.walkable,
+        });
+        single.position.set(e.x, e.y, e.z);
+        single.rotation.y = e.rotY;
+        single.userData.buildingId = e.buildingId;
+        single.userData.targetLabel = e.targetLabel;
+        single.userData.targetKind = e.targetKind;
+        single.matrixAutoUpdate = false;
+        single.updateMatrix();
+        this.worldGroup.add(single);
+        this.buildingObjects.push(single);
+      }
+    }
+
+    // Freeze static world matrices & enforce frustum culling (skipping dynamic NPCs/fish/props)
+    const dynamicNodes = new Set<THREE.Object3D>();
+    for (const n of this.npcRigs) dynamicNodes.add(n.rig.root);
+    for (const g of this.gotTrashGroups) dynamicNodes.add(g);
+    for (const f of this.swimmingFish) dynamicNodes.add(f.mesh);
+    if (this.kentonganMesh) dynamicNodes.add(this.kentonganMesh);
+    if (this.jemuranClothes) dynamicNodes.add(this.jemuranClothes);
+    if (this.paketMesh) dynamicNodes.add(this.paketMesh);
+    if (this.motor1Mesh) dynamicNodes.add(this.motor1Mesh);
+    if (this.motor2Mesh) dynamicNodes.add(this.motor2Mesh);
+    if (this.floodMesh) dynamicNodes.add(this.floodMesh);
+    for (const obj of this.buildingObjects) {
+      if (dynamicNodes.has(obj)) continue;
+      obj.traverse((child) => {
+        if (dynamicNodes.has(child)) return;
+        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
+          if (child instanceof THREE.Mesh) child.frustumCulled = true;
+          child.matrixAutoUpdate = false;
+          child.updateMatrix();
+        }
       });
     }
 
@@ -5771,17 +5881,7 @@ export class KampungEngine {
     this.composer?.dispose();
     this.textures.dispose();
     this.pmrem.dispose();
-    this.scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
-        } else {
-          mesh.material?.dispose();
-        }
-      }
-    });
+    disposeNonSharedResources(this.scene);
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
