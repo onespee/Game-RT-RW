@@ -36,6 +36,7 @@ import {
   Camera,
   Check,
   SlidersHorizontal,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -560,7 +561,7 @@ export default function App() {
         Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820);
     return isSmallOrTouch ? 'sedang' : 'tinggi';
   });
-  const [graphicsMenuOpen, setGraphicsMenuOpen] = useState(false);
+  const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
@@ -4555,6 +4556,7 @@ export default function App() {
           handleCancel3dTransform();
           return;
         }
+        setHudMenuOpen(false);
         setPhoneOpen(false);
         setFullMapOpen(false);
         setReviewOpen(false);
@@ -5131,230 +5133,421 @@ export default function App() {
                       </span>
                     )
                   )}
-                  {adminStatus.authenticated && adminToken && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audio.unlock();
-                        audio.playTap();
-                        setEditingAdSlot(null);
-                        setAdsModalOpen(true);
-                      }}
-                      className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#fcd34d]/20 text-[#fcd34d] hover:bg-[#fcd34d]/30"
-                      aria-label="Kelola Iklan"
-                      title="Kelola Iklan & Videotron"
-                    >
-                      <Megaphone className="h-3 w-3" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audio.unlock();
-                      audio.playTap();
-                      setMediaOpen((v) => !v);
-                    }}
-                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
-                      mediaPlayingLabel || mediaOpen
-                        ? 'bg-[#fcd34d]/20 text-[#fcd34d]'
-                        : 'text-white/75 hover:bg-white/10'
-                    }`}
-                    aria-label="Radio & YouTube"
-                    title={mediaPlayingLabel ? `Sedang diputar: ${mediaPlayingLabel}` : 'Radio & YouTube'}
+                  <div
+                    className="relative pointer-events-auto ml-0.5 flex items-center"
+                    onPointerDown={(e) => e.stopPropagation()}
                   >
-                    <Radio className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audio.unlock();
-                      audio.playTap();
-                      const isDark =
-                        minutes / 60 >= 16.5 ||
-                        minutes / 60 < 6 ||
-                        weather.condition === 'hujan' ||
-                        weather.condition === 'deras';
-                      setHeadlampMode((prev) =>
-                        prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
-                      );
-                    }}
-                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
-                      headlampMode === 'on' ||
-                      (headlampMode === 'auto' &&
-                        (minutes / 60 >= 16.5 ||
-                          minutes / 60 < 6 ||
-                          weather.condition === 'hujan' ||
-                          weather.condition === 'deras'))
-                        ? 'bg-[#fcd34d]/25 text-[#fde047] shadow-[0_0_8px_rgba(252,211,77,0.45)]'
-                        : 'text-white/60 hover:bg-white/10'
-                    }`}
-                    aria-label="Toggle Senter Kepala"
-                    title={
-                      headlampMode === 'on'
-                        ? 'Senter Kepala: Nyala (ketuk untuk matikan)'
-                        : headlampMode === 'off'
-                          ? 'Senter Kepala: Mati (ketuk untuk nyalakan)'
-                          : 'Senter Kepala: Otomatis malam & hujan'
-                    }
-                  >
-                    {headlampMode === 'off' ? (
-                      <FlashlightOff className="h-3.5 w-3.5" />
-                    ) : (
-                      <Flashlight className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audio.unlock();
-                      audio.playTap();
-                      setDofEnabled((prev) => {
-                        const next = !prev;
-                        try {
-                          localStorage.setItem('oyi_dof_enabled_v1', next ? '1' : '0');
-                        } catch {
-                          // ignore storage quota errors
-                        }
-                        return next;
-                      });
-                    }}
-                    className={`pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full transition ${
-                      dofEnabled
-                        ? 'bg-[#38bdf8]/25 text-[#7dd3fc]'
-                        : 'text-white/60 hover:bg-white/10'
-                    }`}
-                    aria-label="Toggle Depth of Field"
-                    title={
-                      dofEnabled
-                        ? 'Blur Latar (Depth of Field): Aktif · Ketuk untuk matikan'
-                        : 'Blur Latar (Depth of Field): Mati (lebih ringan di HP)'
-                    }
-                  >
-                    <Aperture className="h-3.5 w-3.5" />
-                  </button>
-                  <div className="relative pointer-events-auto ml-0.5 flex items-center">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         audio.unlock();
                         audio.playTap();
-                        setGraphicsMenuOpen((prev) => !prev);
+                        setHudMenuOpen((prev) => !prev);
                       }}
-                      className={`flex h-5 items-center gap-1 rounded-full px-1.5 text-[9.5px] font-bold tabular-nums transition ${
-                        graphicsMenuOpen
-                          ? 'bg-[#fcd34d]/25 text-[#fde047]'
-                          : 'text-white/75 hover:bg-white/10'
+                      className={`relative flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-bold transition active:scale-95 ${
+                        hudMenuOpen
+                          ? 'bg-[#fcd34d] text-[#12161c]'
+                          : 'bg-white/10 text-white/90 hover:bg-white/20'
                       }`}
-                      aria-label="Pengaturan Grafis & FPS"
-                      title={`Grafis: ${graphicsQuality} · Ketuk untuk ubah (Rendah / Sedang / Tinggi)`}
+                      aria-label={hudMenuOpen ? 'Tutup Menu' : 'Buka Menu'}
+                      title="Menu: Bangun, Kamera, Grafis, Radio, & Pengaturan"
                     >
-                      <SlidersHorizontal className="h-3 w-3" />
-                      {fpsDisplay !== null && (
-                        <span
-                          className={
-                            fpsDisplay >= 45
-                              ? 'text-[#6ee7b7]'
-                              : fpsDisplay >= 28
-                                ? 'text-[#fcd34d]'
-                                : 'text-rose-300'
-                          }
-                        >
-                          {fpsDisplay} FPS
+                      {hudMenuOpen ? (
+                        <X className="h-3.5 w-3.5" />
+                      ) : (
+                        <LayoutGrid className="h-3.5 w-3.5" />
+                      )}
+                      <span>Menu</span>
+                      {!hudMenuOpen && pendingProposals.length > 0 && (
+                        <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white shadow">
+                          {pendingProposals.length}
                         </span>
                       )}
+                      {!hudMenuOpen && pendingProposals.length === 0 && mediaPlayingLabel && (
+                        <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#fcd34d] ring-2 ring-[#151b23]" />
+                      )}
                     </button>
-                    {graphicsMenuOpen && (
-                      <div
-                        className="absolute right-0 top-7 z-50 w-44 rounded-xl border border-white/15 bg-[#12171f] p-1.5 text-[#f4f6f8] shadow-2xl"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold text-white/60">
-                          <span>Kualitas Grafis</span>
-                          {fpsDisplay !== null && (
-                            <span className="font-mono tabular-nums text-white/80">
-                              {fpsDisplay} FPS
+
+                    {hudMenuOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-40"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setHudMenuOpen(false);
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHudMenuOpen(false);
+                          }}
+                        />
+                        <div
+                          className="absolute right-0 top-8 z-50 w-[268px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-110px)] overflow-y-auto rounded-2xl border border-white/15 bg-[#12171f] p-2.5 text-[#f4f6f8] shadow-2xl"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                            <span className="text-[11px] font-bold tracking-wide text-white/90">
+                              Menu & Pengaturan
                             </span>
-                          )}
-                        </div>
-                        <div className="space-y-0.5">
-                          {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
-                            const active = graphicsQuality === opt.id;
-                            return (
+                            {fpsDisplay !== null && (
+                              <span
+                                className={`font-mono text-[10px] font-bold tabular-nums ${
+                                  fpsDisplay >= 45
+                                    ? 'text-[#6ee7b7]'
+                                    : fpsDisplay >= 28
+                                      ? 'text-[#fcd34d]'
+                                      : 'text-rose-300'
+                                }`}
+                              >
+                                {fpsDisplay} FPS
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Bangun & Warga */}
+                          <div className="mt-2">
+                            <p className="mb-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                              Warga & Bangunan
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
                               <button
-                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setHudMenuOpen(false);
+                                  setFullMapOpen(true);
+                                }}
+                                className="flex items-center gap-1.5 rounded-xl border border-[#4ade80]/35 bg-[#4ade80]/10 px-2.5 py-2 text-left text-[10.5px] font-semibold text-[#86efac] hover:bg-[#4ade80]/20 active:scale-95"
+                              >
+                                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">Bangun di Peta</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHudMenuOpen(false);
+                                  handleToggleProposeMode();
+                                }}
+                                className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[10.5px] font-semibold active:scale-95 ${
+                                  !authUser && !adminStatus.authenticated
+                                    ? 'border-white/10 bg-white/5 text-white/40'
+                                    : proposeMode
+                                      ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                      : 'border-[#f2b705]/35 bg-[#f2b705]/10 text-[#fcd34d] hover:bg-[#f2b705]/20'
+                                }`}
+                              >
+                                <Tag className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">Ubah Nama</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHudMenuOpen(false);
+                                  handleToggleDemolishMode();
+                                }}
+                                className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[10.5px] font-semibold active:scale-95 ${
+                                  !authUser && !adminStatus.authenticated
+                                    ? 'border-white/10 bg-white/5 text-white/40'
+                                    : demolishMode
+                                      ? 'border-red-400 bg-red-500 text-white'
+                                      : 'border-red-400/35 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                                }`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">Hancurkan</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHudMenuOpen(false);
+                                  handleOpenReview();
+                                }}
+                                className={`relative flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[10.5px] font-semibold active:scale-95 ${
+                                  adminStatus.authenticated
+                                    ? 'border-[#25a366]/55 bg-[#13291f] text-[#86efac]'
+                                    : 'border-[#f2b705]/35 bg-white/5 text-[#fcd34d] hover:bg-white/10'
+                                }`}
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">Pak Wali</span>
+                                {pendingProposals.length > 0 && (
+                                  <span className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white">
+                                    {pendingProposals.length}
+                                  </span>
+                                )}
+                              </button>
+                              {announcements.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    audio.unlock();
+                                    audio.playTap();
+                                    setHudMenuOpen(false);
+                                    setHighlightAnnouncementId(announcements[0]?.id ?? null);
+                                    setAnnouncementModalOpen(true);
+                                  }}
+                                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[10.5px] font-semibold active:scale-95 ${
+                                    announcements[0].priority === 'darurat'
+                                      ? 'border-rose-400/60 bg-[#2f1319] text-rose-200'
+                                      : announcements[0].priority === 'penting'
+                                        ? 'border-[#f2b705]/55 bg-[#2a210f] text-[#fde68a]'
+                                        : 'border-[#38bdf8]/50 bg-[#0f2230] text-[#7dd3fc]'
+                                  }`}
+                                >
+                                  <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="truncate">Pengumuman</span>
+                                </button>
+                              )}
+                              {adminStatus.authenticated && adminToken && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    audio.unlock();
+                                    audio.playTap();
+                                    setHudMenuOpen(false);
+                                    setEditingAdSlot(null);
+                                    setAdsModalOpen(true);
+                                  }}
+                                  className="flex items-center gap-1.5 rounded-xl border border-[#fcd34d]/40 bg-[#fcd34d]/10 px-2.5 py-2 text-left text-[10.5px] font-semibold text-[#fcd34d] hover:bg-[#fcd34d]/20 active:scale-95"
+                                >
+                                  <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="truncate">Kelola Iklan</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Kamera & Cahaya */}
+                          <div className="mt-2.5 border-t border-white/10 pt-2">
+                            <p className="mb-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                              Kamera & Lampu
+                            </p>
+                            <div className="grid grid-cols-5 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => engineRef.current?.zoomCamera(-2.6)}
+                                aria-label="Zoom In"
+                                title="Perbesar kamera"
+                                className="flex h-9 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10 active:scale-95"
+                              >
+                                <ZoomIn className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => engineRef.current?.zoomCamera(2.6)}
+                                aria-label="Zoom Out"
+                                title="Perkecil kamera"
+                                className="flex h-9 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white hover:bg-white/10 active:scale-95"
+                              >
+                                <ZoomOut className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleToggleAlleyCam();
+                                }}
+                                aria-label={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas Gang Sempit'}
+                                title={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas (Gang Sempit)'}
+                                className={`flex h-9 items-center justify-center rounded-lg border active:scale-95 ${
+                                  alleyCamMode
+                                    ? 'border-[#38bdf8] bg-[#38bdf8] text-[#12161c]'
+                                    : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                                }`}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  const isDark =
+                                    minutes / 60 >= 16.5 ||
+                                    minutes / 60 < 6 ||
+                                    weather.condition === 'hujan' ||
+                                    weather.condition === 'deras';
+                                  setHeadlampMode((prev) =>
+                                    prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
+                                  );
+                                }}
+                                aria-label="Toggle Senter Kepala"
+                                title={
+                                  headlampMode === 'on'
+                                    ? 'Senter Kepala: Nyala'
+                                    : headlampMode === 'off'
+                                      ? 'Senter Kepala: Mati'
+                                      : 'Senter Kepala: Otomatis'
+                                }
+                                className={`flex h-9 items-center justify-center rounded-lg border active:scale-95 ${
+                                  headlampMode === 'on' ||
+                                  (headlampMode === 'auto' &&
+                                    (minutes / 60 >= 16.5 ||
+                                      minutes / 60 < 6 ||
+                                      weather.condition === 'hujan' ||
+                                      weather.condition === 'deras'))
+                                    ? 'border-[#fcd34d]/60 bg-[#fcd34d]/20 text-[#fde047]'
+                                    : 'border-white/15 bg-white/5 text-white/65 hover:bg-white/10'
+                                }`}
+                              >
+                                {headlampMode === 'off' ? (
+                                  <FlashlightOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Flashlight className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setDofEnabled((prev) => {
+                                    const next = !prev;
+                                    try {
+                                      localStorage.setItem('oyi_dof_enabled_v1', next ? '1' : '0');
+                                    } catch {
+                                      // ignore storage quota errors
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                aria-label="Toggle Depth of Field"
+                                title={
+                                  dofEnabled
+                                    ? 'Blur Latar (DoF): Aktif'
+                                    : 'Blur Latar (DoF): Mati'
+                                }
+                                className={`flex h-9 items-center justify-center rounded-lg border active:scale-95 ${
+                                  dofEnabled
+                                    ? 'border-[#38bdf8]/60 bg-[#38bdf8]/20 text-[#7dd3fc]'
+                                    : 'border-white/15 bg-white/5 text-white/65 hover:bg-white/10'
+                                }`}
+                              >
+                                <Aperture className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Kualitas Grafis */}
+                          <div className="mt-2.5 border-t border-white/10 pt-2">
+                            <div className="mb-1.5 flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                              <SlidersHorizontal className="h-3 w-3" />
+                              <span>Kualitas Grafis</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
+                                const active = graphicsQuality === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      audio.playTap();
+                                      setGraphicsQuality(opt.id);
+                                      engineRef.current?.setGraphicsQuality(opt.id);
+                                      try {
+                                        localStorage.setItem('oyi_graphics_quality_v1', opt.id);
+                                      } catch {
+                                        // ignore storage errors
+                                      }
+                                    }}
+                                    title={opt.hint}
+                                    className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10.5px] font-bold transition active:scale-95 ${
+                                      active
+                                        ? 'border-[#fcd34d] bg-[#fcd34d] text-[#12161c]'
+                                        : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
+                                    }`}
+                                  >
+                                    {active && <Check className="h-3 w-3 shrink-0" />}
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Suara, Muat Ulang & Akun */}
+                          <div className="mt-2.5 border-t border-white/10 pt-2 space-y-1">
+                            <div className="grid grid-cols-3 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setHudMenuOpen(false);
+                                  setMediaOpen((v) => !v);
+                                }}
+                                className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-[9.5px] font-semibold active:scale-95 ${
+                                  mediaPlayingLabel || mediaOpen
+                                    ? 'border-[#fcd34d]/50 bg-[#fcd34d]/15 text-[#fcd34d]'
+                                    : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10'
+                                }`}
+                              >
+                                <Radio className="h-3.5 w-3.5" />
+                                <span className="truncate max-w-full">
+                                  {mediaPlayingLabel ? 'Radio On' : 'Radio'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={toggleMute}
+                                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/5 px-1 py-1.5 text-[9.5px] font-semibold text-white/80 hover:bg-white/10 active:scale-95"
+                              >
+                                {muted ? (
+                                  <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+                                ) : (
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                )}
+                                <span>{muted ? 'Bisu' : 'Suara'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHudMenuOpen(false);
+                                  handleReloadGame();
+                                }}
+                                className="flex flex-col items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/5 px-1 py-1.5 text-[9.5px] font-semibold text-white/80 hover:bg-white/10 hover:text-[#fde68a] active:scale-95"
+                              >
+                                <RotateCw className="h-3.5 w-3.5" />
+                                <span>Muat Ulang</span>
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playTap();
+                                setHudMenuOpen(false);
+                                setDesktopInfoOpen((v) => !v);
+                              }}
+                              className="hidden desktop-fine:flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 py-1.5 text-[10.5px] font-semibold text-white/85 hover:bg-white/10 active:scale-95"
+                            >
+                              <Keyboard className="h-3.5 w-3.5 text-[#fcd34d]" />
+                              <span>{desktopInfoOpen ? 'Tutup Info & Kontrol' : 'Info & Kontrol'}</span>
+                            </button>
+
+                            {authUser && (
+                              <button
                                 type="button"
                                 onClick={() => {
                                   audio.playTap();
-                                  setGraphicsQuality(opt.id);
-                                  engineRef.current?.setGraphicsQuality(opt.id);
-                                  try {
-                                    localStorage.setItem('oyi_graphics_quality_v1', opt.id);
-                                  } catch {
-                                    // ignore storage errors
-                                  }
-                                  setGraphicsMenuOpen(false);
+                                  setHudMenuOpen(false);
+                                  handleLogoutGoogle();
                                 }}
-                                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition ${
-                                  active
-                                    ? 'bg-[#fcd34d] text-[#12161c]'
-                                    : 'text-white/85 hover:bg-white/10'
-                                }`}
+                                title={`Keluar (${authUser.email})`}
+                                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 py-1.5 text-[10.5px] font-bold text-rose-200 hover:bg-rose-500/25 active:scale-95"
                               >
-                                <div>
-                                  <p className="text-[11px] font-bold leading-tight">{opt.label}</p>
-                                  <p
-                                    className={`text-[9px] leading-tight ${
-                                      active ? 'text-[#12161c]/75' : 'text-white/50'
-                                    }`}
-                                  >
-                                    {opt.hint}
-                                  </p>
-                                </div>
-                                {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                                <span>Keluar Akun</span>
                               </button>
-                            );
-                          })}
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      </>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={toggleMute}
-                    className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10"
-                    aria-label={muted ? 'Nyalakan suara' : 'Bisukan suara'}
-                  >
-                    {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleReloadGame();
-                    }}
-                    className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-[#fde68a] active:scale-95"
-                    aria-label="Muat ulang game"
-                    title="Muat ulang tampilan 3D (tanpa keluar atau login ulang)"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" />
-                  </button>
-                  {authUser && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        audio.playTap();
-                        handleLogoutGoogle();
-                      }}
-                      className="pointer-events-auto ml-0.5 flex h-5 items-center gap-0.5 rounded-full border border-rose-400/35 bg-rose-500/20 px-1.5 text-[9px] font-bold text-rose-200 hover:bg-rose-500/30 active:scale-95"
-                      aria-label="Keluar dari akun Google"
-                      title={`Keluar (${authUser.email})`}
-                    >
-                      <LogOut className="h-2.5 w-2.5 shrink-0" />
-                      <span className="hidden sm:inline">Keluar</span>
-                    </button>
-                  )}
                 </div>
 
                 <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2 py-1 sm:px-2.5 text-[9.5px] sm:text-[10px] font-mono tabular-nums">
@@ -5548,213 +5741,74 @@ export default function App() {
                 </div>
               )}
 
-            {/* Right-edge Zoom In/Out, Label, Hancurkan & Admin Review Controls */}
-            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
-              <div
-                className="pointer-events-auto absolute right-3 pr-safe top-[calc(max(0.5rem,env(safe-area-inset-top))+142px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+120px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+76px)] lg:right-5 lg:top-[128px] z-20 flex flex-col landscape-short:flex-row landscape-short:flex-wrap landscape-short:justify-end gap-1.5 landscape-short:gap-1"
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.zoomCamera(-2.6)}
-                  aria-label="Zoom In"
-                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
-                >
-                  <ZoomIn className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.zoomCamera(2.6)}
-                  aria-label="Zoom Out"
-                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
-                >
-                  <ZoomOut className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleAlleyCam}
-                  aria-label={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas Gang Sempit'}
-                  title={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas (Gang Sempit)'}
-                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    alleyCamMode
-                      ? 'border-[#38bdf8] bg-[#38bdf8] text-[#12161c]'
-                      : 'border-white/15 bg-[#151b23]/88 text-white/85'
-                  }`}
-                >
-                  <Eye className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audio.unlock();
-                    audio.playTap();
-                    setFullMapOpen(true);
-                  }}
-                  aria-label="Bangun di Peta"
-                  title="Bangun gang & bangunan di peta"
-                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-[#4ade80]/45 bg-[#151b23]/88 text-[#86efac] active:scale-95"
-                >
-                  <Building2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleProposeMode}
-                  aria-label="Ubah nama & papan bangunan"
-                  title={
-                    !authUser && !adminStatus.authenticated
-                      ? 'Masuk dengan akun Google untuk mengubah bangunan'
-                      : 'Ubah nama & papan Masjid / Fasilitas Umum di 3D'
-                  }
-                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    !authUser && !adminStatus.authenticated
-                      ? 'border-white/15 bg-[#151b23]/60 text-white/40 opacity-65'
-                      : proposeMode
-                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg shadow-[#f2b705]/30'
-                        : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
-                  }`}
-                >
-                  <Tag className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleDemolishMode}
-                  aria-label="Hancurkan objek di permainan"
-                  title={
-                    !authUser && !adminStatus.authenticated
-                      ? 'Masuk dengan akun Google untuk menghancurkan bangunan'
-                      : 'Hancurkan bangunan, lampu jalan/trotoar, kursi trotoar, pot taman, atau pohon'
-                  }
-                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    !authUser && !adminStatus.authenticated
-                      ? 'border-white/15 bg-[#151b23]/60 text-white/40 opacity-65'
-                      : demolishMode
-                        ? 'border-red-400 bg-red-500 text-white shadow-lg shadow-red-500/30'
-                        : 'border-red-400/45 bg-[#151b23]/88 text-red-300'
-                  }`}
-                >
-                  <Trash2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenReview}
-                  aria-label="Panel Pak Wali (Walikota)"
-                  title="Panel Pak Wali: Pengumuman, Ijin & Usulan"
-                  className={`relative flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    adminStatus.authenticated
-                      ? 'border-[#25a366]/65 bg-[#13291f] text-[#86efac]'
-                      : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
-                  }`}
-                >
-                  <ShieldCheck className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                  {pendingProposals.length > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white shadow">
-                      {pendingProposals.length}
-                    </span>
-                  )}
-                </button>
-                {announcements.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audio.unlock();
-                      audio.playTap();
-                      setHighlightAnnouncementId(announcements[0]?.id ?? null);
-                      setAnnouncementModalOpen(true);
-                    }}
-                    aria-label="Pengumuman Pak Wali"
-                    title="Lihat Pengumuman dari Pak Wali"
-                    className={`relative flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                      announcements[0].priority === 'darurat'
-                        ? 'border-rose-400/75 bg-[#2f1319]/92 text-rose-200'
-                        : announcements[0].priority === 'penting'
-                          ? 'border-[#f2b705]/70 bg-[#2a210f]/92 text-[#fde68a]'
-                          : 'border-[#38bdf8]/65 bg-[#0f2230]/92 text-[#7dd3fc]'
-                    }`}
-                  >
-                    <Megaphone className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Collapsible Desktop Info & Keyboard Shortcuts Drawer (bottom-left on lg+) */}
-            {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {/* Desktop Info & Keyboard Shortcuts Drawer (opened from Menu) */}
+            {desktopInfoOpen && !transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div
                 className="pointer-events-auto hidden desktop-fine:flex flex-col items-start gap-2 absolute left-5 bottom-5 z-20"
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                {desktopInfoOpen && (
-                  <div className="w-[260px] rounded-2xl border border-white/15 bg-[#151b23]/92 p-3.5 text-xs text-[#f4f6f8] shadow-2xl backdrop-blur-md">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <div>
-                        <p className="font-display text-sm font-bold leading-tight text-white">
-                          {playerName.trim() || roleProfile.label}
-                        </p>
-                        <p className="text-[10px] text-[#fcd34d]">
-                          {roleProfile.label} · {getGuyubTitle(guyub)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDesktopInfoOpen(false)}
-                        aria-label="Tutup panel info"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white/75 hover:bg-white/10"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                <div className="w-[260px] rounded-2xl border border-white/15 bg-[#12171f] p-3.5 text-xs text-[#f4f6f8] shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                    <div>
+                      <p className="font-display text-sm font-bold leading-tight text-white">
+                        {playerName.trim() || roleProfile.label}
+                      </p>
+                      <p className="text-[10px] text-[#fcd34d]">
+                        {roleProfile.label} · {getGuyubTitle(guyub)}
+                      </p>
                     </div>
-                    <div className="mt-2.5 space-y-1 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-white/55">Guyub</span>
-                        <span className="font-mono tabular-nums text-[#6ee7b7]">{guyub}/100</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-white/55">Bahan Ghibah</span>
-                        <span className="font-mono tabular-nums text-[#fca5a5]">
-                          {ghibah}/100 · {getJulidTierLabel(ghibah)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-white/55">Dompet</span>
-                        <span className="font-mono tabular-nums">{formatRupiah(dompet)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-white/55">Kas RT</span>
-                        <span className="font-mono tabular-nums text-[#fcd34d]">
-                          {formatRupiah(kasRT01)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="mt-2.5 space-y-0.5 border-t border-white/10 pt-2 text-[10px] text-white/65">
-                      <p className="font-semibold text-white/85">Kontrol Keyboard & Mouse</p>
-                      <p>WASD / Panah · Jalan · Shift · Lari</p>
-                      <p>E / Spasi · Aksi · J / F · Pukul · K / G · Sleeding</p>
-                      <p>P · HP Warga · M · Peta OpenStreetMap</p>
-                      <p>Seret / Scroll · Putar & Zoom kamera</p>
-                    </div>
-                    {authUser && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audio.playTap();
-                          handleLogoutGoogle();
-                        }}
-                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 active:scale-95"
-                      >
-                        <LogOut className="h-3.5 w-3.5 shrink-0" />
-                        <span>Keluar Akun</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDesktopInfoOpen(false)}
+                      aria-label="Tutup panel info"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white/75 hover:bg-white/10"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setDesktopInfoOpen((v) => !v)}
-                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#151b23]/88 px-3 py-2 text-[11px] font-semibold text-white/90 shadow-lg hover:bg-[#1e2733]"
-                >
-                  <Keyboard className="h-3.5 w-3.5 text-[#fcd34d]" />
-                  <span>{desktopInfoOpen ? 'Sembunyikan Info' : 'Info & Kontrol'}</span>
-                </button>
+                  <div className="mt-2.5 space-y-1 text-[11px]">
+                    <div className="flex justify-between">
+                      <span className="text-white/55">Guyub</span>
+                      <span className="font-mono tabular-nums text-[#6ee7b7]">{guyub}/100</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-white/55">Bahan Ghibah</span>
+                      <span className="font-mono tabular-nums text-[#fca5a5]">
+                        {ghibah}/100 · {getJulidTierLabel(ghibah)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-white/55">Dompet</span>
+                      <span className="font-mono tabular-nums">{formatRupiah(dompet)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-white/55">Kas RT</span>
+                      <span className="font-mono tabular-nums text-[#fcd34d]">
+                        {formatRupiah(kasRT01)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 space-y-0.5 border-t border-white/10 pt-2 text-[10px] text-white/65">
+                    <p className="font-semibold text-white/85">Kontrol Keyboard & Mouse</p>
+                    <p>WASD / Panah · Jalan · Shift · Lari</p>
+                    <p>E / Spasi · Aksi · J / F · Pukul · K / G · Sleeding</p>
+                    <p>P · HP Warga · M · Peta OpenStreetMap</p>
+                    <p>Seret / Scroll · Putar & Zoom kamera</p>
+                  </div>
+                  {authUser && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        handleLogoutGoogle();
+                      }}
+                      className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25 active:scale-95"
+                    >
+                      <LogOut className="h-3.5 w-3.5 shrink-0" />
+                      <span>Keluar Akun</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
