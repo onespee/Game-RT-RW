@@ -23,6 +23,8 @@ export interface CharacterRig {
   headlampLensMat?: THREE.MeshStandardMaterial;
   headlampSpot?: THREE.SpotLight;
   headlampCone?: THREE.Mesh;
+  updateExternalAnim?: (dt: number, moving: boolean, sprinting: boolean) => void;
+  disposeExternal?: () => void;
 }
 
 const _faceTexCache = new Map<string, THREE.CanvasTexture>();

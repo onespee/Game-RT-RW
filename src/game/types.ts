@@ -399,8 +399,15 @@ export type AccessoryId =
   | 'tote_bag'
   | 'tas_belanja';
 
+export type CharacterPresetId =
+  | 'bapak_warga'
+  | 'ibu_warga'
+  | 'pemuda_warga'
+  | 'pemudi_warga';
+
 export interface CharacterAppearance {
   gender: CharacterGender;
+  modelPreset?: CharacterPresetId;
   skin: number;
   topStyle: TopStyleId;
   shirtColor: number;

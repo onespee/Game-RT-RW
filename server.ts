@@ -374,6 +374,7 @@ type StoredAppearance = {
   accessories: string[];
   accentColor: number;
   footwearColor: number;
+  modelPreset?: string;
 };
 
 type PeerPlayer = {
@@ -966,6 +967,12 @@ const ALLOWED_ACCESSORIES = new Set([
   'tote_bag',
   'tas_belanja',
 ]);
+const ALLOWED_MODEL_PRESETS = new Set([
+  'bapak_warga',
+  'ibu_warga',
+  'pemuda_warga',
+  'pemudi_warga',
+]);
 
 function clampHexColor(val: unknown, fallback: number): number {
   const n = Number(val);
@@ -1009,6 +1016,9 @@ function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     accessories,
     accentColor: clampHexColor(src.accentColor, 0xf2b705),
     footwearColor: clampHexColor(src.footwearColor, 0x3b2f2f),
+    ...(typeof src.modelPreset === 'string' && ALLOWED_MODEL_PRESETS.has(src.modelPreset)
+      ? { modelPreset: src.modelPreset }
+      : {}),
   };
 }
 

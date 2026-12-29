@@ -36,6 +36,7 @@ import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
+import { attachPresetAvatarToRig, getDefaultPresetForRole } from './charPresets';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
 import {
@@ -4012,11 +4013,13 @@ export class KampungEngine {
 
   private rebuildPlayer(role: RoleId) {
     if (this.playerRig) {
+      this.playerRig.disposeExternal?.();
       this.worldGroup.remove(this.playerRig.root);
     }
     const profile = ROLES_BY_ID[role];
     const effectiveCostume = applyAppearanceToCostume(profile.costume, this.playerAppearance);
-    this.playerRig = buildCharacterRig(effectiveCostume, this.textures, true);
+    const rig = buildCharacterRig(effectiveCostume, this.textures, true);
+    this.playerRig = rig;
     // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.56, 28),
@@ -4030,10 +4033,17 @@ export class KampungEngine {
     );
     halo.rotation.x = -Math.PI / 2;
     halo.position.y = 0.08;
-    this.playerRig.root.add(halo);
-    this.playerRig.root.position.set(this.playerX, 0, this.playerZ);
-    this.playerRig.root.rotation.y = this.playerYaw;
-    this.worldGroup.add(this.playerRig.root);
+    rig.root.add(halo);
+    rig.root.position.set(this.playerX, 0, this.playerZ);
+    rig.root.rotation.y = this.playerYaw;
+    this.worldGroup.add(rig.root);
+    const playerPreset = this.playerAppearance?.modelPreset ?? getDefaultPresetForRole(role);
+    attachPresetAvatarToRig(
+      rig,
+      playerPreset,
+      this.playerAppearance?.shirtColor ?? 0xffffff,
+      () => this.playerRig === rig
+    );
     this.applyTaskVisuals();
   }
 
@@ -4060,6 +4070,7 @@ export class KampungEngine {
         existing.isFounder !== isFounder
       ) {
         if (existing) {
+          existing.rig.disposeExternal?.();
           this.peerGroup.remove(existing.rig.root);
           existing.label.material.map?.dispose();
           existing.label.material.dispose();
@@ -4112,6 +4123,13 @@ export class KampungEngine {
           walkTime: existing?.walkTime ?? 0,
           label,
         });
+        const peerPreset = p.appearance?.modelPreset ?? getDefaultPresetForRole(roleId);
+        attachPresetAvatarToRig(
+          rig,
+          peerPreset,
+          p.appearance?.shirtColor ?? 0xffffff,
+          () => this.peerMeshes.get(p.id)?.rig === rig
+        );
       } else {
         existing.targetX = wx;
         existing.targetZ = wz;
@@ -4122,6 +4140,7 @@ export class KampungEngine {
 
     for (const [id, entry] of this.peerMeshes.entries()) {
       if (!activeIds.has(id)) {
+        entry.rig.disposeExternal?.();
         this.peerGroup.remove(entry.rig.root);
         entry.label.material.map?.dispose();
         entry.label.material.dispose();
@@ -4798,7 +4817,9 @@ export class KampungEngine {
       entry.rig.root.rotation.y = entry.curYaw;
 
       const isMoving = entry.moving || dist > 0.14;
-      if (isMoving) {
+      if (entry.rig.updateExternalAnim) {
+        entry.rig.updateExternalAnim(dt, isMoving, false);
+      } else if (isMoving) {
         entry.walkTime += dt * 10;
         const swing = Math.sin(entry.walkTime) * 0.55;
         entry.rig.leftLeg.rotation.x = swing;
@@ -5079,77 +5100,90 @@ export class KampungEngine {
       rig.root.position.set(this.playerX, 0, this.playerZ);
       rig.root.rotation.y = this.playerYaw;
 
-      if (this.playerStaggerTimer > 0.08) {
-        // Knocked back by passing car/motorbike!
-        rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.25, 16, dt);
-        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.82, 16, dt);
-        rig.leftArm.rotation.x = -1.1;
-        rig.rightArm.rotation.x = -0.9;
-      } else if (this.slideTimer > 0.05) {
-        // Low sliding tackle pose!
-        rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.34, 18, dt);
-        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.95, 18, dt);
-        rig.rightLeg.rotation.x = -1.2;
-        rig.leftLeg.rotation.x = -0.35;
-        if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = 0.85;
-        if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = 0.1;
-        rig.leftArm.rotation.x = 0.5;
-        rig.rightArm.rotation.x = -0.4;
-      } else if (moving) {
-        this.walkTime += dt * (isSprinting ? 14 : 9.5);
-        const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
-        if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
-          this.lastWalkStepIdx = stepIdx;
-          audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
+      if (rig.updateExternalAnim) {
+        const isWalking = moving && this.slideTimer <= 0.05 && this.playerStaggerTimer <= 0.08;
+        if (isWalking) {
+          this.walkTime += dt * (isSprinting ? 14 : 9.5);
+          const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
+          if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
+            this.lastWalkStepIdx = stepIdx;
+            audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
+          }
         }
-        const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
-        rig.leftLeg.rotation.x = swing;
-        rig.rightLeg.rotation.x = -swing;
-        if (rig.leftLowerLeg) {
-          rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
-        }
-        if (rig.rightLowerLeg) {
-          rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
-        }
-        rig.leftArm.rotation.x = -swing * 0.85;
-        if (rig.leftForearm) {
-          rig.leftForearm.rotation.x = isSprinting
-            ? -0.95 - Math.max(0, swing) * 0.25
-            : -0.35 - Math.max(0, swing) * 0.35;
-        }
-        rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * (isSprinting ? 0.08 : 0.055);
-        rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, swing * 0.14, 12, dt);
-        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, isSprinting ? 0.11 : 0.03, 10, dt);
-        if (rig.headGroup) {
-          rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -swing * 0.1, 10, dt);
-        }
+        rig.updateExternalAnim(dt, isWalking, isSprinting);
       } else {
-        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
-        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
-        if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = THREE.MathUtils.damp(rig.leftLowerLeg.rotation.x, 0, 10, dt);
-        if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = THREE.MathUtils.damp(rig.rightLowerLeg.rotation.x, 0, 10, dt);
-        rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0, 10, dt);
-        if (rig.leftForearm) rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.22, 10, dt);
-        rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.02;
-        rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, 0, 10, dt);
-        rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0, 10, dt);
-        if (rig.headGroup) {
-          rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, Math.sin(elapsed * 0.9) * 0.06, 6, dt);
+        if (this.playerStaggerTimer > 0.08) {
+          // Knocked back by passing car/motorbike!
+          rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.25, 16, dt);
+          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.82, 16, dt);
+          rig.leftArm.rotation.x = -1.1;
+          rig.rightArm.rotation.x = -0.9;
+        } else if (this.slideTimer > 0.05) {
+          // Low sliding tackle pose!
+          rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.34, 18, dt);
+          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.95, 18, dt);
+          rig.rightLeg.rotation.x = -1.2;
+          rig.leftLeg.rotation.x = -0.35;
+          if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = 0.85;
+          if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = 0.1;
+          rig.leftArm.rotation.x = 0.5;
+          rig.rightArm.rotation.x = -0.4;
+        } else if (moving) {
+          this.walkTime += dt * (isSprinting ? 14 : 9.5);
+          const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
+          if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
+            this.lastWalkStepIdx = stepIdx;
+            audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
+          }
+          const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
+          rig.leftLeg.rotation.x = swing;
+          rig.rightLeg.rotation.x = -swing;
+          if (rig.leftLowerLeg) {
+            rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
+          }
+          if (rig.rightLowerLeg) {
+            rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
+          }
+          rig.leftArm.rotation.x = -swing * 0.85;
+          if (rig.leftForearm) {
+            rig.leftForearm.rotation.x = isSprinting
+              ? -0.95 - Math.max(0, swing) * 0.25
+              : -0.35 - Math.max(0, swing) * 0.35;
+          }
+          rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * (isSprinting ? 0.08 : 0.055);
+          rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, swing * 0.14, 12, dt);
+          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, isSprinting ? 0.11 : 0.03, 10, dt);
+          if (rig.headGroup) {
+            rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -swing * 0.1, 10, dt);
+          }
+        } else {
+          rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
+          rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
+          if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = THREE.MathUtils.damp(rig.leftLowerLeg.rotation.x, 0, 10, dt);
+          if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = THREE.MathUtils.damp(rig.rightLowerLeg.rotation.x, 0, 10, dt);
+          rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0, 10, dt);
+          if (rig.leftForearm) rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.22, 10, dt);
+          rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.02;
+          rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, 0, 10, dt);
+          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0, 10, dt);
+          if (rig.headGroup) {
+            rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, Math.sin(elapsed * 0.9) * 0.06, 6, dt);
+          }
         }
-      }
 
-      // Signature In-Hand 3D Smartphone pose, glowing WA alert & crisp punch jab!
-      if (this.punchTimer > 0.04) {
-        rig.rightArm.rotation.x = -1.55;
-        if (rig.rightForearm) rig.rightForearm.rotation.x = -0.15;
-        rig.bodyPivot.rotation.y = -0.35;
-      } else {
-        const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
-        const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
-        const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
-        rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
-        if (rig.rightForearm) {
-          rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
+        // Signature In-Hand 3D Smartphone pose, glowing WA alert & crisp punch jab!
+        if (this.punchTimer > 0.04) {
+          rig.rightArm.rotation.x = -1.55;
+          if (rig.rightForearm) rig.rightForearm.rotation.x = -0.15;
+          rig.bodyPivot.rotation.y = -0.35;
+        } else {
+          const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
+          const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
+          const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
+          rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
+          if (rig.rightForearm) {
+            rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
+          }
         }
       }
       if (rig.phoneScreenMat) {

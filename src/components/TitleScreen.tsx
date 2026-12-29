@@ -9,7 +9,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Shirt,
-  Shuffle,
   Sparkles,
   Trash2,
   User,
@@ -19,10 +18,9 @@ import { getOrCreatePlayerId } from '../game/multiplayer';
 const HERO_DESKTOP_SRC = '/assets/aistudio/Gemini_Generated_Image_23325fd95014ab72_b5054412.jpeg';
 const HERO_MOBILE_SRC = '/assets/aistudio/Gemini_Generated_Image_00fd07171dffdf64_5271dd78.jpeg';
 import {
-  AccessoryId,
   BuildStartChoice,
   CharacterAppearance,
-  CharacterGender,
+  CharacterPresetId,
   MapDataset,
   MayorAnnouncement,
   RoleId,
@@ -32,21 +30,16 @@ import {
 } from '../game/types';
 import { BUILD_START_OPTIONS, PLAYABLE_ROLES, ROLES_BY_ID } from '../game/roles';
 import {
-  ACCESSORY_OPTIONS,
-  BOTTOM_COLOR_OPTIONS,
-  BOTTOM_STYLE_OPTIONS,
   ColorOption,
-  HAIR_COLOR_OPTIONS,
-  HAIR_STYLE_OPTIONS,
-  HIJAB_COLOR_OPTIONS,
-  HIJAB_STYLE_OPTIONS,
-  SHIRT_COLOR_OPTIONS,
-  SKIN_TONE_OPTIONS,
-  TOP_STYLE_OPTIONS,
   getDefaultAppearanceForRole,
   getRoomDisplayName,
-  randomizeAppearance,
 } from '../game/appearance';
+import {
+  CHARACTER_PRESETS_BY_ID,
+  CHARACTER_PRESET_OPTIONS,
+  PRESET_CLOTH_TINT_OPTIONS,
+  getDefaultPresetForRole,
+} from '../game/charPresets';
 import {
   AuthConfig,
   AuthUser,
@@ -91,8 +84,6 @@ interface TitleScreenProps {
   onMenuOpenChange?: (open: boolean) => void;
   onPanelModeChange?: (mode: 'main' | 'char') => void;
 }
-
-type CustomizeTab = 'dasar' | 'baju' | 'celana' | 'rambut' | 'hijab' | 'aksesoris';
 
 function ColorSwatchRow({
   options,
@@ -170,7 +161,6 @@ export function TitleScreen({
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [panelMode, setPanelMode] = useState<'main' | 'char'>('main');
-  const [charTab, setCharTab] = useState<CustomizeTab>('dasar');
   const [nameError, setNameError] = useState<string | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -291,66 +281,6 @@ export function TitleScreen({
     setRoomError(null);
     action();
   };
-
-  const setGender = (gender: CharacterGender) => {
-    const nextHijab = gender === 'pria' ? 'none' : appearance.hijabStyle;
-    const nextAcc =
-      gender === 'wanita'
-        ? appearance.accessories.filter((a) => a !== 'kumis')
-        : appearance.accessories;
-    const nextTop =
-      gender === 'pria' && (appearance.topStyle === 'daster' || appearance.topStyle === 'blus')
-        ? 'kaos'
-        : appearance.topStyle;
-    onAppearanceChange({
-      ...appearance,
-      gender,
-      topStyle: nextTop,
-      hijabStyle: nextHijab,
-      accessories: nextAcc,
-    });
-    if (gender === 'pria' && charTab === 'hijab') {
-      setCharTab('rambut');
-    }
-  };
-
-  const toggleAccessory = (id: AccessoryId) => {
-    const exists = appearance.accessories.includes(id);
-    let next = exists
-      ? appearance.accessories.filter((a) => a !== id)
-      : [...appearance.accessories, id];
-
-    // Keep headgear mutually exclusive (peci / topi_depan / topi_balik)
-    if (!exists && (id === 'peci' || id === 'topi_depan' || id === 'topi_balik')) {
-      next = next.filter(
-        (a) => a === id || (a !== 'peci' && a !== 'topi_depan' && a !== 'topi_balik')
-      );
-      // Turning on hat/peci turns off hijab automatically
-      onAppearanceChange({
-        ...appearance,
-        hijabStyle: 'none',
-        accessories: next,
-      });
-      return;
-    }
-    onAppearanceChange({ ...appearance, accessories: next });
-  };
-
-  const visibleTops = TOP_STYLE_OPTIONS.filter(
-    (t) => appearance.gender === 'wanita' || !t.femaleOnly
-  );
-  const visibleAccessories = ACCESSORY_OPTIONS.filter(
-    (a) => appearance.gender === 'pria' || !a.maleOnly
-  );
-
-  const customTabs: Array<{ id: CustomizeTab; label: string }> = [
-    { id: 'dasar', label: 'Dasar' },
-    { id: 'baju', label: 'Baju' },
-    { id: 'celana', label: 'Celana' },
-    { id: 'rambut', label: 'Rambut' },
-    ...(appearance.gender === 'wanita' ? [{ id: 'hijab' as const, label: 'Hijab' }] : []),
-    { id: 'aksesoris', label: 'Aksesoris' },
-  ];
 
   const sortedRooms = rooms;
 
@@ -981,300 +911,86 @@ export function TitleScreen({
           </div>
           </div>
         ) : (
-          /* Character Customization Panel */
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="thin-scroll flex gap-1 overflow-x-auto pb-0.5">
-                {customTabs.map((tab) => {
-                  const active = charTab === tab.id;
-                  return (
+          /* Asia 3D Assets Character Picker */
+          (() => {
+            const rawPreset = appearance.modelPreset;
+            const activePreset: CharacterPresetId =
+              rawPreset && rawPreset in CHARACTER_PRESETS_BY_ID
+                ? rawPreset
+                : getDefaultPresetForRole(selectedRole);
+            const activePresetSpec = CHARACTER_PRESETS_BY_ID[activePreset];
+            const handleSelectPreset = (nextPreset: CharacterPresetId) => {
+              const spec = CHARACTER_PRESETS_BY_ID[nextPreset];
+              onAppearanceChange({
+                ...appearance,
+                modelPreset: nextPreset,
+                gender: spec.gender,
+                shirtColor: activePreset === nextPreset ? appearance.shirtColor : 0xffffff,
+              });
+            };
+            return (
+              <div className="space-y-2">
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-white/65">Model karakter</span>
                     <button
-                      key={tab.id}
                       type="button"
-                      onClick={() => setCharTab(tab.id)}
-                      className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
-                        active
-                          ? 'border-[#f2b705] bg-[#f2b705]/20 text-[#fcd34d]'
-                          : 'border-white/10 bg-[#1e2733] text-white/65 hover:text-white'
-                      }`}
+                      onClick={() => onAppearanceChange(getDefaultAppearanceForRole(selectedRole))}
+                      className="rounded-md border border-white/15 bg-[#1e2733] px-2 py-0.5 text-[10px] font-semibold text-white/75 hover:bg-[#2a3647]"
                     >
-                      {tab.label}
+                      Reset
                     </button>
-                  );
-                })}
-              </div>
-              <div className="flex shrink-0 gap-1">
-                <button
-                  type="button"
-                  title="Acak tampilan"
-                  onClick={() => onAppearanceChange(randomizeAppearance(appearance.gender))}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#2a3647]"
-                >
-                  <Shuffle className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAppearanceChange(getDefaultAppearanceForRole(selectedRole))}
-                  className="h-7 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/75 hover:bg-[#2a3647]"
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {CHARACTER_PRESET_OPTIONS.map((preset) => {
+                      const active = activePreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => handleSelectPreset(preset.id)}
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                              : 'border-white/10 bg-[#1e2733] text-white/75 hover:text-white'
+                          }`}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            <div className="space-y-1.5 rounded-xl bg-[#0e1319]/65 p-2">
-              {charTab === 'dasar' && (
-                <>
+                <div className="space-y-2 rounded-xl bg-[#0e1319]/65 p-2.5">
                   <div>
-                    <span className="text-[10px] font-semibold text-white/65">Jenis karakter</span>
-                    <div className="mt-1 grid grid-cols-2 gap-1.5">
-                      {(['pria', 'wanita'] as CharacterGender[]).map((g) => {
-                        const active = appearance.gender === g;
-                        return (
-                          <button
-                            key={g}
-                            type="button"
-                            onClick={() => setGender(g)}
-                            className={`h-9 rounded-xl border text-xs font-bold transition-colors ${
-                              active
-                                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                            }`}
-                          >
-                            {g === 'pria' ? 'Laki-laki' : 'Perempuan'}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <div className="text-xs font-bold text-white">{activePresetSpec.label}</div>
+                    <div className="text-[10px] text-white/60">{activePresetSpec.subtitle}</div>
                   </div>
                   <ColorSwatchRow
-                    label="Warna kulit"
-                    options={SKIN_TONE_OPTIONS}
-                    value={appearance.skin}
-                    onChange={(skin) => onAppearanceChange({ ...appearance, skin })}
-                  />
-                </>
-              )}
-
-              {charTab === 'baju' && (
-                <>
-                  <div>
-                    <span className="text-[10px] font-semibold text-white/65">Model baju</span>
-                    <div className="thin-scroll mt-1 flex gap-1.5 overflow-x-auto pb-1">
-                      {visibleTops.map((opt) => {
-                        const active = appearance.topStyle === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() =>
-                              onAppearanceChange({
-                                ...appearance,
-                                topStyle: opt.id,
-                                ...(opt.id === 'daster' ? { bottomStyle: 'rok' } : {}),
-                              })
-                            }
-                            className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
-                              active
-                                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                : 'border-white/15 bg-[#1e2733] text-white/80'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <ColorSwatchRow
-                    label="Warna baju"
-                    options={SHIRT_COLOR_OPTIONS}
+                    label="Warna nuansa baju"
+                    options={PRESET_CLOTH_TINT_OPTIONS}
                     value={appearance.shirtColor}
                     onChange={(shirtColor) => onAppearanceChange({ ...appearance, shirtColor })}
                   />
-                </>
-              )}
-
-              {charTab === 'celana' && (
-                <>
-                  <div>
-                    <span className="text-[10px] font-semibold text-white/65">
-                      Model bawahan {appearance.topStyle === 'daster' ? '(ikut daster)' : ''}
-                    </span>
-                    <div className="thin-scroll mt-1 flex gap-1.5 overflow-x-auto pb-1">
-                      {BOTTOM_STYLE_OPTIONS.map((opt) => {
-                        const active = appearance.bottomStyle === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() =>
-                              onAppearanceChange({
-                                ...appearance,
-                                bottomStyle: opt.id,
-                                ...(appearance.topStyle === 'daster' && opt.id !== 'rok'
-                                  ? { topStyle: 'kaos' }
-                                  : {}),
-                              })
-                            }
-                            className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
-                              active
-                                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                : 'border-white/15 bg-[#1e2733] text-white/80'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <ColorSwatchRow
-                    label="Warna celana / bawahan"
-                    options={BOTTOM_COLOR_OPTIONS}
-                    value={appearance.bottomColor}
-                    onChange={(bottomColor) =>
-                      onAppearanceChange({ ...appearance, bottomColor })
-                    }
-                  />
-                </>
-              )}
-
-              {charTab === 'rambut' && (
-                <>
-                  {appearance.gender === 'wanita' && appearance.hijabStyle !== 'none' ? (
-                    <div className="rounded-lg border border-amber-400/25 bg-amber-500/10 p-2 text-[11px] text-amber-200">
-                      Karakter sedang memakai hijab. Lepas hijab di tab <strong>Hijab</strong> untuk
-                      mengganti model rambut.
-                    </div>
-                  ) : (
-                    <>
-                      <div>
-                        <span className="text-[10px] font-semibold text-white/65">
-                          Model rambut
-                        </span>
-                        <div className="thin-scroll mt-1 flex gap-1.5 overflow-x-auto pb-1">
-                          {HAIR_STYLE_OPTIONS.map((opt) => {
-                            const active = appearance.hairStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  onAppearanceChange({ ...appearance, hairStyle: opt.id })
-                                }
-                                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
-                                  active
-                                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                    : 'border-white/15 bg-[#1e2733] text-white/80'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <ColorSwatchRow
-                        label="Warna rambut"
-                        options={HAIR_COLOR_OPTIONS}
-                        value={appearance.hairColor}
-                        onChange={(hairColor) => onAppearanceChange({ ...appearance, hairColor })}
-                      />
-                    </>
-                  )}
-                </>
-              )}
-
-              {charTab === 'hijab' && appearance.gender === 'wanita' && (
-                <>
-                  <div>
-                    <span className="text-[10px] font-semibold text-white/65">Model hijab</span>
-                    <div className="thin-scroll mt-1 flex gap-1.5 overflow-x-auto pb-1">
-                      {HIJAB_STYLE_OPTIONS.map((opt) => {
-                        const active = appearance.hijabStyle === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() =>
-                              onAppearanceChange({
-                                ...appearance,
-                                hijabStyle: opt.id,
-                                accessories:
-                                  opt.id !== 'none'
-                                    ? appearance.accessories.filter(
-                                        (a) =>
-                                          a !== 'peci' &&
-                                          a !== 'topi_depan' &&
-                                          a !== 'topi_balik'
-                                      )
-                                    : appearance.accessories,
-                              })
-                            }
-                            className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
-                              active
-                                ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                : 'border-white/15 bg-[#1e2733] text-white/80'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  {appearance.hijabStyle !== 'none' && (
-                    <ColorSwatchRow
-                      label="Warna hijab"
-                      options={HIJAB_COLOR_OPTIONS}
-                      value={appearance.hijabColor}
-                      onChange={(hijabColor) =>
-                        onAppearanceChange({ ...appearance, hijabColor })
-                      }
-                    />
-                  )}
-                </>
-              )}
-
-              {charTab === 'aksesoris' && (
-                <>
-                  <div>
-                    <span className="text-[10px] font-semibold text-white/65">
-                      Pilih aksesoris (bisa lebih dari satu)
-                    </span>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {visibleAccessories.map((acc) => {
-                        const active = appearance.accessories.includes(acc.id);
-                        return (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => toggleAccessory(acc.id)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                              active
-                                ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
-                                : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                            }`}
-                          >
-                            {acc.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <ColorSwatchRow
-                    label="Warna aksen (topi / tas / ikat)"
-                    options={HIJAB_COLOR_OPTIONS}
-                    value={appearance.accentColor}
-                    onChange={(accentColor) =>
-                      onAppearanceChange({ ...appearance, accentColor })
-                    }
-                  />
-                </>
-              )}
-            </div>
-          </div>
+                  <p className="text-[10px] leading-snug text-white/55">
+                    Warna diterapkan ke kain baju; wajah &amp; kulit tetap asli.
+                  </p>
+                  <p className="text-[9px] text-white/40">
+                    Model 3D:{' '}
+                    <a
+                      href="https://github.com/PandhuWibowo/asia-3d-assets"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline hover:text-white/70"
+                    >
+                      {activePresetSpec.credit}
+                    </a>
+                  </p>
+                </div>
+              </div>
+            );
+          })()
         )}
       </div>
     </div>
