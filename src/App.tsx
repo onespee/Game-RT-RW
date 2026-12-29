@@ -215,7 +215,8 @@ import { BalaiRtModal } from './components/BalaiRtModal';
 import { KarambolGame } from './components/KarambolGame';
 import { CaturGame } from './components/CaturGame';
 import { ModalErrorBoundary } from './components/ModalErrorBoundary';
-import { fetchAdSlots } from './game/ads';
+import { fetchAdSlots, updateAdSlot } from './game/ads';
+import { AdTransformBar, TransformingAdState } from './components/AdTransformBar';
 
 const PhoneDrawer = lazy(() =>
   import('./components/PhoneDrawer').then((m) => ({ default: m.PhoneDrawer }))
@@ -546,7 +547,12 @@ export default function App() {
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
   const [editingAdSlot, setEditingAdSlot] = useState<AdSlot | null>(null);
+  const [editingAdIsDraft, setEditingAdIsDraft] = useState(false);
   const [activeAdInfo, setActiveAdInfo] = useState<AdSlot | null>(null);
+  const [transformingAd, setTransformingAd] = useState<TransformingAdState | null>(null);
+  const transformingAdRef = useRef<TransformingAdState | null>(null);
+  transformingAdRef.current = transformingAd;
+  const adDragOffsetRef = useRef<{ dx: number; dz: number } | null>(null);
 
   const [gotCleaned, setGotCleaned] = useState<boolean[]>([false, false, false]);
   const [rondaVisited, setRondaVisited] = useState<boolean[]>([false, false]);
@@ -3317,6 +3323,177 @@ export default function App() {
     setTransformingBuilding(null);
   }, [rawMapData.center.lat, handleUpdateCustomBuilding, showToast]);
 
+  const handleStartAd3dTransform = useCallback(
+    (slot: AdSlot, isDraft: boolean) => {
+      if (!engineRef.current) return;
+      const pose = engineRef.current.getPlayerPose();
+      // For a new draft placed blindly, default cleanly 5m ahead of player
+      const startSlot: AdSlot =
+        isDraft && slot.x === 0 && slot.z === 0
+          ? {
+              ...slot,
+              x: Number((pose.x + Math.sin(pose.yaw) * 5).toFixed(1)),
+              z: Number((pose.z + Math.cos(pose.yaw) * 5).toFixed(1)),
+              rotY: pose.yaw + Math.PI,
+            }
+          : slot;
+
+      const init = engineRef.current.startAdTransformPreview(startSlot);
+      audio.playTap();
+      setAdsModalOpen(false);
+      setActiveAdInfo(null);
+      setEditingBuilding(null);
+      setProposeMode(false);
+      setDemolishMode(false);
+      setTransformingAd({
+        slot: startSlot,
+        isDraft,
+        x: init.x,
+        z: init.z,
+        y: init.y,
+        rotDeg: Math.round((((init.rotY * 180) / Math.PI) % 360 + 360) % 360),
+        width: init.width,
+        height: init.height,
+        dragMode: 'move',
+        step: 0.5,
+        saving: false,
+      });
+    },
+    []
+  );
+
+  const handleUpdateAd3dTransform = useCallback(
+    (
+      patch: Partial<Pick<TransformingAdState, 'x' | 'z' | 'y' | 'rotDeg' | 'width' | 'height'>>
+    ) => {
+      setTransformingAd((prev) => {
+        if (!prev) return prev;
+        const x = patch.x !== undefined ? Math.max(-215, Math.min(215, Math.round(patch.x * 100) / 100)) : prev.x;
+        const z = patch.z !== undefined ? Math.max(-215, Math.min(215, Math.round(patch.z * 100) / 100)) : prev.z;
+        const y = patch.y !== undefined ? Math.max(0.8, Math.min(12, Math.round(patch.y * 10) / 10)) : prev.y;
+        const rotDeg =
+          patch.rotDeg !== undefined
+            ? (((Math.round(patch.rotDeg * 10) / 10) % 360) + 360) % 360
+            : prev.rotDeg;
+        const width =
+          patch.width !== undefined
+            ? Math.max(0.8, Math.min(16, Math.round(patch.width * 10) / 10))
+            : prev.width;
+        const height =
+          patch.height !== undefined
+            ? Math.max(0.6, Math.min(9, Math.round(patch.height * 10) / 10))
+            : prev.height;
+        engineRef.current?.updateAdTransformPreview({
+          x,
+          z,
+          y,
+          rotY: (rotDeg * Math.PI) / 180,
+          width,
+          height,
+        });
+        return { ...prev, x, z, y, rotDeg, width, height };
+      });
+    },
+    []
+  );
+
+  const handleNudgeAd3dTransform = useCallback(
+    (rightDir: number, fwdDir: number) => {
+      const cur = transformingAdRef.current;
+      if (!cur) return;
+      const basis = engineRef.current?.getCameraPlanarBasis() ?? {
+        fwdX: 0,
+        fwdZ: -1,
+        rightX: 1,
+        rightZ: 0,
+      };
+      const dist = cur.step;
+      audio.playTap();
+      handleUpdateAd3dTransform({
+        x: cur.x + (basis.rightX * rightDir + basis.fwdX * fwdDir) * dist,
+        z: cur.z + (basis.rightZ * rightDir + basis.fwdZ * fwdDir) * dist,
+      });
+    },
+    [handleUpdateAd3dTransform]
+  );
+
+  const handleFacePlayerAd3dTransform = useCallback(() => {
+    const cur = transformingAdRef.current;
+    const pose = engineRef.current?.getPlayerPose();
+    if (!cur || !pose) return;
+    const ang = Math.atan2(pose.x - cur.x, pose.z - cur.z);
+    const deg = (((ang * 180) / Math.PI) % 360 + 360) % 360;
+    handleUpdateAd3dTransform({ rotDeg: deg });
+  }, [handleUpdateAd3dTransform]);
+
+  const handleCancelAd3dTransform = useCallback(() => {
+    const cur = transformingAdRef.current;
+    audio.playTap();
+    adDragOffsetRef.current = null;
+    engineRef.current?.endAdTransformPreview();
+    setTransformingAd(null);
+    if (cur?.isDraft) {
+      setEditingAdSlot(cur.slot);
+      setEditingAdIsDraft(true);
+      setAdsModalOpen(true);
+    }
+  }, []);
+
+  const handleSaveAd3dTransform = useCallback(async () => {
+    const cur = transformingAdRef.current;
+    if (!cur || cur.saving) return;
+    const rotY = (cur.rotDeg * Math.PI) / 180;
+    if (cur.isDraft) {
+      adDragOffsetRef.current = null;
+      engineRef.current?.endAdTransformPreview();
+      const updatedDraft: AdSlot = {
+        ...cur.slot,
+        x: cur.x,
+        z: cur.z,
+        y: cur.y,
+        rotY,
+        width: cur.width,
+        height: cur.height,
+      };
+      setTransformingAd(null);
+      setEditingAdSlot(updatedDraft);
+      setEditingAdIsDraft(true);
+      setAdsModalOpen(true);
+      audio.playCoin();
+      return;
+    }
+
+    if (!adminToken) return;
+    setTransformingAd((prev) => (prev ? { ...prev, saving: true } : prev));
+    const res = await updateAdSlot(
+      cur.slot.id,
+      {
+        x: cur.x,
+        z: cur.z,
+        y: cur.y,
+        rotY,
+        width: cur.width,
+        height: cur.height,
+      },
+      adminToken
+    );
+    if (!res.ok) {
+      showToast({ title: 'Gagal menyimpan posisi iklan', body: res.error, tone: 'warn' });
+      setTransformingAd((prev) => (prev ? { ...prev, saving: false } : prev));
+      return;
+    }
+    setAdSlots(res.ads);
+    adDragOffsetRef.current = null;
+    engineRef.current?.endAdTransformPreview();
+    setTransformingAd(null);
+    audio.playCoin();
+    showToast({
+      title: 'Posisi iklan tersimpan!',
+      body: `"${cur.slot.title}" langsung aktif di posisi baru.`,
+      tone: 'good',
+    });
+  }, [adminToken, showToast]);
+
   const handleDeleteCustomBuilding = useCallback(
     async (id: string): Promise<string | null> => {
       if (!authTokenRef.current && !adminTokenRef.current) {
@@ -4348,6 +4525,10 @@ export default function App() {
           prev === 'auto' ? (isDark ? 'off' : 'on') : prev === 'on' ? 'off' : 'on'
         );
       } else if (k === 'escape') {
+        if (transformingAd) {
+          handleCancelAd3dTransform();
+          return;
+        }
         if (transformingBuilding) {
           handleCancel3dTransform();
           return;
@@ -4379,6 +4560,7 @@ export default function App() {
     reviewOpen,
     editingBuilding,
     transformingBuilding,
+    transformingAd,
     demolishTarget,
     showSecurityInfo,
     balaiOpen,
@@ -4389,6 +4571,7 @@ export default function App() {
     triggerInteraction,
     handleOpenPhone,
     handleCancel3dTransform,
+    handleCancelAd3dTransform,
   ]);
 
   // Camera drag (snappy 1-finger pan), 2-finger pinch zoom, wheel zoom & citizen tap-to-propose
@@ -4431,7 +4614,18 @@ export default function App() {
       tapStartRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       pinchDistRef.current = null;
       const curTransform = transformingRef.current;
-      if (curTransform && curTransform.dragMode === 'move') {
+      const curAdTransform = transformingAdRef.current;
+      if (curAdTransform && curAdTransform.dragMode === 'move') {
+        const groundPt = engineRef.current?.screenPointToGround(e.clientX, e.clientY);
+        if (groundPt) {
+          adDragOffsetRef.current = {
+            dx: curAdTransform.x - groundPt.x,
+            dz: curAdTransform.z - groundPt.z,
+          };
+        } else {
+          adDragOffsetRef.current = null;
+        }
+      } else if (curTransform && curTransform.dragMode === 'move') {
         const groundPt = engineRef.current?.screenPointToGround(e.clientX, e.clientY);
         if (groundPt) {
           transformDragOffsetRef.current = {
@@ -4444,6 +4638,7 @@ export default function App() {
       }
     } else if (pointersRef.current.size === 2) {
       transformDragOffsetRef.current = null;
+      adDragOffsetRef.current = null;
       const pts = Array.from(pointersRef.current.values());
       pinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       if (tapStartRef.current) tapStartRef.current.moved = true;
@@ -4463,6 +4658,18 @@ export default function App() {
         engineRef.current?.zoomCamera((pinchDistRef.current - curDist) * 0.045);
       }
       pinchDistRef.current = curDist;
+      return;
+    }
+
+    const curAdTransform = transformingAdRef.current;
+    if (curAdTransform && curAdTransform.dragMode === 'move' && adDragOffsetRef.current) {
+      const groundPt = engineRef.current?.screenPointToGround(e.clientX, e.clientY);
+      if (groundPt) {
+        handleUpdateAd3dTransform({
+          x: groundPt.x + adDragOffsetRef.current.dx,
+          z: groundPt.z + adDragOffsetRef.current.dz,
+        });
+      }
       return;
     }
 
@@ -4495,11 +4702,12 @@ export default function App() {
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size === 0) {
       transformDragOffsetRef.current = null;
+      adDragOffsetRef.current = null;
     }
     if (pointersRef.current.size < 2) {
       pinchDistRef.current = null;
     }
-    if (transformingRef.current) return;
+    if (transformingRef.current || transformingAdRef.current) return;
     if (tap && tap.id === e.pointerId) {
       if (
         !tap.moved &&
@@ -6386,6 +6594,23 @@ export default function App() {
           </Suspense>
         )}
 
+        {transformingAd && (
+          <AdTransformBar
+            state={transformingAd}
+            onChangeDragMode={(mode) =>
+              setTransformingAd((p) => (p ? { ...p, dragMode: mode } : p))
+            }
+            onToggleStep={() =>
+              setTransformingAd((p) => (p ? { ...p, step: p.step === 0.5 ? 2 : 0.5 } : p))
+            }
+            onNudge={handleNudgeAd3dTransform}
+            onFacePlayer={handleFacePlayerAd3dTransform}
+            onUpdate={handleUpdateAd3dTransform}
+            onCancel={handleCancelAd3dTransform}
+            onSave={() => void handleSaveAd3dTransform()}
+          />
+        )}
+
         {adsModalOpen && adminStatus.authenticated && adminToken && (
           <Suspense fallback={null}>
             <AdminAdsModal
@@ -6393,6 +6618,7 @@ export default function App() {
               onClose={() => {
                 setAdsModalOpen(false);
                 setEditingAdSlot(null);
+                setEditingAdIsDraft(false);
               }}
               adminToken={adminToken}
               roomCode={roomCode}
@@ -6400,6 +6626,8 @@ export default function App() {
               onAdsChange={setAdSlots}
               onGetPlayerPose={() => engineRef.current?.getPlayerPose() ?? null}
               initialEditSlot={editingAdSlot}
+              initialEditIsDraft={editingAdIsDraft}
+              onStart3dPlace={(slot, isDraft) => handleStartAd3dTransform(slot, isDraft)}
             />
           </Suspense>
         )}
@@ -6412,8 +6640,10 @@ export default function App() {
               isAdmin={Boolean(adminStatus.authenticated && adminToken)}
               onEdit={(slot) => {
                 setEditingAdSlot(slot);
+                setEditingAdIsDraft(false);
                 setAdsModalOpen(true);
               }}
+              onMove3d={(slot) => handleStartAd3dTransform(slot, false)}
             />
           </Suspense>
         )}

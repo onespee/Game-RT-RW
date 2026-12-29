@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Layers,
   Megaphone,
+  Move,
 } from 'lucide-react';
 import type { AdMediaType, AdPlacementKind, AdSlot, AdStyleMode } from '../game/types';
 import {
@@ -55,6 +56,8 @@ interface AdminAdsModalProps {
   onAdsChange: (next: AdSlot[]) => void;
   onGetPlayerPose: () => { x: number; z: number; yaw: number } | null;
   initialEditSlot?: AdSlot | null;
+  initialEditIsDraft?: boolean;
+  onStart3dPlace?: (slot: AdSlot, isDraft: boolean) => void;
 }
 
 export function AdminAdsModal({
@@ -66,6 +69,8 @@ export function AdminAdsModal({
   onAdsChange,
   onGetPlayerPose,
   initialEditSlot,
+  initialEditIsDraft = false,
+  onStart3dPlace,
 }: AdminAdsModalProps) {
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -95,8 +100,8 @@ export function AdminAdsModal({
   const [expiresDate, setExpiresDate] = useState('');
   const [enabled, setEnabled] = useState(true);
 
-  const loadSlotIntoForm = (slot: AdSlot) => {
-    setEditingId(slot.id);
+  const loadSlotIntoForm = (slot: AdSlot, asDraft = false) => {
+    setEditingId(asDraft ? null : slot.id);
     setTitle(slot.title);
     setDescription(slot.description ?? '');
     setLinkUrl(slot.linkUrl ?? '');
@@ -158,12 +163,15 @@ export function AdminAdsModal({
       onAdsChange(list);
     });
     if (initialEditSlot) {
-      loadSlotIntoForm(initialEditSlot);
+      loadSlotIntoForm(initialEditSlot, initialEditIsDraft);
+      if (initialEditIsDraft) {
+        setNotice('Posisi & ukuran 3D berhasil diterapkan — lengkapi judul/gambar lalu simpan.');
+      }
     } else {
       setMode('list');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, adminToken, initialEditSlot]);
+  }, [open, adminToken, initialEditSlot, initialEditIsDraft]);
 
   if (!open) return null;
 
@@ -186,6 +194,37 @@ export function AdminAdsModal({
     setPosZ(pose.z);
     setRotDeg(Math.round(((pose.yaw + Math.PI) * 180) / Math.PI) % 360);
     setNotice('Posisi & arah kamera karakter berhasil diambil.');
+  };
+
+  const handleOpen3dFromForm = () => {
+    if (!onStart3dPlace) return;
+    const pose = onGetPlayerPose();
+    const isDraft = !editingId;
+    const finalMediaUrl = mediaType === 'video' ? videoUrlInput.trim() || mediaUrl : mediaUrl;
+    const previewSlot: AdSlot = {
+      id: editingId ?? `draft_${Date.now()}`,
+      roomCode: roomOnly ? roomCode : '',
+      title: title.trim() || 'Iklan Baru',
+      description: description.trim() || undefined,
+      linkUrl: linkUrl.trim() || undefined,
+      kind,
+      style,
+      mediaType,
+      mediaUrl: finalMediaUrl,
+      slideUrls: mediaType === 'slideshow' ? slideUrls : undefined,
+      x: Number.isFinite(posX) ? posX : pose?.x ?? 0,
+      z: Number.isFinite(posZ) ? posZ : pose ? Number((pose.z - 5).toFixed(1)) : 0,
+      y: Number.isFinite(posY) ? posY : AD_KIND_META[kind].defaultY,
+      rotY: ((Number.isFinite(rotDeg) ? rotDeg : 0) * Math.PI) / 180,
+      width: Math.max(0.8, width || AD_KIND_META[kind].defaultW),
+      height: Math.max(0.6, height || AD_KIND_META[kind].defaultH),
+      opacity,
+      expiresAt: expiresDate ? new Date(`${expiresDate}T23:59:59+07:00`).getTime() : null,
+      enabled,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    onStart3dPlace(previewSlot, isDraft);
   };
 
   const handleUploadImage = async (file: File | null, appendSlide = false) => {
@@ -423,6 +462,17 @@ export function AdminAdsModal({
                             <EyeOff className="h-3.5 w-3.5" />
                           )}
                         </button>
+                        {slot.kind !== 'kendaraan' && onStart3dPlace && (
+                          <button
+                            type="button"
+                            onClick={() => onStart3dPlace(slot, false)}
+                            disabled={busy}
+                            className="rounded-lg border border-[#fcd34d]/40 bg-[#fcd34d]/15 p-1.5 text-[#fcd34d] hover:bg-[#fcd34d]/25"
+                            title="Geser & Putar di 3D"
+                          >
+                            <Move className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => loadSlotIntoForm(slot)}
@@ -618,17 +668,32 @@ export function AdminAdsModal({
               {/* Position & Dimensions (skip XYZ for moving vehicles) */}
               {kind !== 'kendaraan' && (
                 <div className="rounded-xl border border-white/12 bg-black/25 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold text-white/75">Posisi & Ukuran di Peta</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[10px] font-semibold text-white/75">
+                      Posisi & Ukuran di 3D
+                    </span>
                     <button
                       type="button"
                       onClick={handleUseMyPose}
-                      className="flex items-center gap-1 rounded-lg border border-[#fcd34d]/40 bg-[#fcd34d]/15 px-2 py-1 text-[10px] font-semibold text-[#fcd34d] hover:bg-[#fcd34d]/25"
+                      className="flex items-center gap-1 rounded-lg border border-white/20 bg-white/8 px-2 py-1 text-[10px] font-semibold text-white/85 hover:bg-white/15"
                     >
                       <MapPin className="h-3 w-3" />
-                      Pakai Posisi & Arah Saya
+                      Di Depan Saya
                     </button>
                   </div>
+                  {onStart3dPlace && (
+                    <button
+                      type="button"
+                      onClick={handleOpen3dFromForm}
+                      className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#facc15]/70 bg-[#fcd34d] text-xs font-bold text-[#12161c] hover:bg-[#fde047] active:scale-[0.98]"
+                    >
+                      <Move className="h-4 w-4" />
+                      Atur Posisi, Arah & Ukuran Langsung di 3D
+                    </button>
+                  )}
+                  <p className="text-[9.5px] leading-snug text-white/50">
+                    Tidak perlu menebak angka — geser, putar, dan atur tinggi langsung di layar game.
+                  </p>
                   <div className="grid grid-cols-3 gap-2">
                     <label className="space-y-0.5">
                       <span className="text-[9px] text-white/55">X</span>
@@ -799,9 +864,10 @@ interface AdInfoPopupProps {
   onClose: () => void;
   isAdmin: boolean;
   onEdit?: (slot: AdSlot) => void;
+  onMove3d?: (slot: AdSlot) => void;
 }
 
-export function AdInfoPopup({ slot, onClose, isAdmin, onEdit }: AdInfoPopupProps) {
+export function AdInfoPopup({ slot, onClose, isAdmin, onEdit, onMove3d }: AdInfoPopupProps) {
   const [copied, setCopied] = useState(false);
   if (!slot) return null;
 
@@ -872,6 +938,19 @@ export function AdInfoPopup({ slot, onClose, isAdmin, onEdit }: AdInfoPopupProps
             </div>
           )}
           <div className="flex items-center justify-end gap-2 pt-1">
+            {isAdmin && slot.kind !== 'kendaraan' && onMove3d && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onMove3d(slot);
+                }}
+                className="flex items-center gap-1 rounded-xl border border-[#facc15]/60 bg-[#fcd34d] px-3 py-1.5 text-xs font-bold text-[#12161c] hover:bg-[#fde047]"
+              >
+                <Move className="h-3 w-3" />
+                Geser 3D
+              </button>
+            )}
             {isAdmin && onEdit && (
               <button
                 type="button"
@@ -882,7 +961,7 @@ export function AdInfoPopup({ slot, onClose, isAdmin, onEdit }: AdInfoPopupProps
                 className="flex items-center gap-1 rounded-xl border border-[#fcd34d]/40 bg-[#fcd34d]/15 px-3 py-1.5 text-xs font-semibold text-[#fcd34d]"
               >
                 <Pencil className="h-3 w-3" />
-                Edit (Admin)
+                Edit
               </button>
             )}
             <button

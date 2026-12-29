@@ -601,6 +601,16 @@ export class KampungEngine {
   private vehicleWrapCleanups: Array<() => void> = [];
   private lastAdSig = '';
   private lastVehicleAdSig = '';
+  private adTransformPreview: {
+    slot: AdSlot;
+    instance: AdSlotInstance;
+    guideGroup: THREE.Group;
+    ringMat: THREE.MeshBasicMaterial;
+    hiddenAdId: string | null;
+    prevCamDistTarget: number;
+    prevCamPitch: number;
+    focusDist: number;
+  } | null = null;
 
   private state: EngineStateSync;
   private callbacks: EngineCallbacks;
@@ -1076,13 +1086,14 @@ export class KampungEngine {
       this.charPreviewDist = THREE.MathUtils.clamp(this.charPreviewDist + deltaDist * 0.45, 1.85, 6.0);
       return;
     }
-    const maxDist = this.transformPreview
-      ? Math.max(38, this.transformPreview.focusDist * 2.4)
-      : 26.0;
-    const minDist = this.transformPreview ? 5.5 : 4.8;
+    const activeFocus = this.transformPreview?.focusDist ?? this.adTransformPreview?.focusDist;
+    const maxDist = activeFocus ? Math.max(38, activeFocus * 2.4) : 26.0;
+    const minDist = activeFocus ? 5.5 : 4.8;
     this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, minDist, maxDist);
     if (this.transformPreview) {
       this.transformPreview.focusDist = this.camDistTarget;
+    } else if (this.adTransformPreview) {
+      this.adTransformPreview.focusDist = this.camDistTarget;
     }
   }
 
@@ -1539,6 +1550,174 @@ export class KampungEngine {
     disposeNonSharedResources(tp.guideGroup);
     this.camDistTarget = tp.prevCamDistTarget;
     this.camPitch = tp.prevCamPitch;
+  }
+
+  private buildAdGuideGroup(width: number): {
+    group: THREE.Group;
+    ringMat: THREE.MeshBasicMaterial;
+  } {
+    const group = new THREE.Group();
+    const radius = Math.max(1.5, Math.min(8, width * 0.52));
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfcd34d,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.14, radius, 40), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    group.add(ring);
+
+    // Direction arrow pointing along +Z so user immediately knows where the front of the ad faces
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 1.4), arrowMat);
+    shaft.rotation.x = -Math.PI / 2;
+    shaft.position.set(0, 0.09, radius + 0.65);
+    group.add(shaft);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.78, 3), arrowMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.rotation.z = Math.PI;
+    tip.position.set(0, 0.1, radius + 1.5);
+    group.add(tip);
+
+    return { group, ringMat };
+  }
+
+  public startAdTransformPreview(slot: AdSlot): {
+    x: number;
+    z: number;
+    y: number;
+    rotY: number;
+    width: number;
+    height: number;
+  } {
+    this.endTransformPreview(true);
+    this.endAdTransformPreview();
+
+    const safeSlot: AdSlot = {
+      ...slot,
+      y: slot.y ?? 4.8,
+    };
+    const instance = buildAdSlotInstance(safeSlot);
+    this.scene.add(instance.group);
+
+    // Hide existing saved instance with same ID while dragging
+    let hiddenAdId: string | null = null;
+    for (const existing of this.adInstances) {
+      if (existing.slot.id === safeSlot.id && safeSlot.id && !safeSlot.id.startsWith('draft_')) {
+        existing.group.visible = false;
+        hiddenAdId = safeSlot.id;
+      }
+    }
+
+    const { group: guideGroup, ringMat } = this.buildAdGuideGroup(safeSlot.width);
+    guideGroup.position.set(safeSlot.x, 0, safeSlot.z);
+    guideGroup.rotation.y = safeSlot.rotY;
+    this.scene.add(guideGroup);
+
+    const prevCamDistTarget = this.camDistTarget;
+    const prevCamPitch = this.camPitch;
+    const focusDist = Math.max(10.5, Math.min(26, safeSlot.width * 1.9 + 6));
+    this.camDistTarget = focusDist;
+    this.camPitch = 0.42;
+
+    this.adTransformPreview = {
+      slot: safeSlot,
+      instance,
+      guideGroup,
+      ringMat,
+      hiddenAdId,
+      prevCamDistTarget,
+      prevCamPitch,
+      focusDist,
+    };
+
+    return {
+      x: safeSlot.x,
+      z: safeSlot.z,
+      y: safeSlot.y ?? 4.8,
+      rotY: safeSlot.rotY,
+      width: safeSlot.width,
+      height: safeSlot.height,
+    };
+  }
+
+  public updateAdTransformPreview(next: {
+    x: number;
+    z: number;
+    y: number;
+    rotY: number;
+    width: number;
+    height: number;
+  }): void {
+    const ap = this.adTransformPreview;
+    if (!ap) return;
+
+    const needsRebuild =
+      Math.abs(ap.slot.width - next.width) > 0.01 ||
+      Math.abs(ap.slot.height - next.height) > 0.01 ||
+      Math.abs((ap.slot.y ?? 4.8) - next.y) > 0.01;
+
+    ap.slot = {
+      ...ap.slot,
+      x: next.x,
+      z: next.z,
+      y: next.y,
+      rotY: next.rotY,
+      width: next.width,
+      height: next.height,
+    };
+
+    if (needsRebuild) {
+      this.scene.remove(ap.instance.group);
+      ap.instance.dispose();
+      const rebuilt = buildAdSlotInstance(ap.slot);
+      this.scene.add(rebuilt.group);
+      ap.instance = rebuilt;
+
+      this.scene.remove(ap.guideGroup);
+      disposeNonSharedResources(ap.guideGroup);
+      const { group: newGuide, ringMat: newRingMat } = this.buildAdGuideGroup(ap.slot.width);
+      this.scene.add(newGuide);
+      ap.guideGroup = newGuide;
+      ap.ringMat = newRingMat;
+    } else {
+      ap.instance.group.position.set(next.x, 0, next.z);
+      ap.instance.group.rotation.y = next.rotY;
+    }
+
+    ap.guideGroup.position.set(next.x, 0, next.z);
+    ap.guideGroup.rotation.y = next.rotY;
+  }
+
+  public endAdTransformPreview(): void {
+    const ap = this.adTransformPreview;
+    if (!ap) return;
+    this.adTransformPreview = null;
+
+    this.scene.remove(ap.instance.group);
+    ap.instance.dispose();
+    this.scene.remove(ap.guideGroup);
+    disposeNonSharedResources(ap.guideGroup);
+
+    if (ap.hiddenAdId) {
+      for (const existing of this.adInstances) {
+        if (existing.slot.id === ap.hiddenAdId) {
+          existing.group.visible = true;
+        }
+      }
+    }
+
+    this.camDistTarget = ap.prevCamDistTarget;
+    this.camPitch = ap.prevCamPitch;
   }
 
   public screenPointToGround(clientX: number, clientY: number): { x: number; z: number } | null {
@@ -4614,8 +4793,16 @@ export class KampungEngine {
     }
 
     for (const inst of this.adInstances) {
+      if (this.adTransformPreview?.hiddenAdId === inst.slot.id) {
+        inst.group.visible = false;
+      }
       const dist = Math.hypot(this.playerX - inst.slot.x, this.playerZ - inst.slot.z);
       inst.update(elapsed, dt, dist, this.lastNightFactor, isRain);
+    }
+    if (this.adTransformPreview) {
+      const ap = this.adTransformPreview;
+      const dist = Math.hypot(this.playerX - ap.slot.x, this.playerZ - ap.slot.z);
+      ap.instance.update(elapsed, dt, dist, this.lastNightFactor, isRain);
     }
   }
 
@@ -5967,6 +6154,21 @@ export class KampungEngine {
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5);
       tp.outlineMat.opacity = 0.72 + pulse * 0.28;
       tp.fillMat.opacity = 0.09 + pulse * 0.09;
+    } else if (this.adTransformPreview) {
+      const ap = this.adTransformPreview;
+      this.camDist = THREE.MathUtils.damp(this.camDist, ap.focusDist, 10, dt);
+      const effectivePitch = THREE.MathUtils.clamp(this.camPitch, 0.22, 1.15);
+      const horiz = Math.cos(effectivePitch) * this.camDist;
+      const vert = Math.sin(effectivePitch) * this.camDist + Math.max(1.2, (ap.slot.y ?? 3.6) * 0.45);
+      _vCamDesired.set(
+        ap.slot.x + Math.sin(this.camYaw) * horiz,
+        vert,
+        ap.slot.z + Math.cos(this.camYaw) * horiz
+      );
+      _vCamTarget.set(ap.slot.x, Math.max(1.4, ap.slot.y ?? 3.2), ap.slot.z);
+      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-10 * dt));
+      this.camera.lookAt(_vCamTarget);
+      ap.ringMat.opacity = 0.7 + 0.25 * Math.sin(elapsed * 4.2);
     } else {
       // Smoothly damped zoom distance + zero-lag orbit + gentle pitch lift when a wall blocks behind player
       this.camDist = THREE.MathUtils.damp(this.camDist, this.camDistTarget, 12, dt);
@@ -6261,6 +6463,7 @@ export class KampungEngine {
   public dispose() {
     this.disposed = true;
     this.endTransformPreview(false);
+    this.endAdTransformPreview();
     audio.stopAmbience();
     this.clearAdInstances();
     this.clearVehicleWraps();
