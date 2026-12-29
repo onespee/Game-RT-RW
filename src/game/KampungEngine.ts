@@ -47,9 +47,11 @@ import {
   buildDamageMarkerSprite,
   buildDomeLandmark,
   buildExtrudedHouse,
+  buildFacilityBeautification,
   buildGapura,
   buildGotSpot,
   buildJembatan,
+  buildJembatanPenyeberangan,
   buildJemuran,
   buildKerambaIkan,
   buildLandmarkZone,
@@ -61,9 +63,13 @@ import {
   buildPju,
   buildPortalGang,
   buildPoskamling,
+  buildRiverStiltsFoundation,
   buildRoadLabelSprite,
   buildRuko,
   buildRumahPemain,
+  buildSidewalkBench,
+  buildSidewalkBollard,
+  buildSidewalkFlowerBox,
   buildStreetLamp,
   buildTanamanHias,
   buildTanamanSayur,
@@ -99,6 +105,13 @@ export interface EngineCallbacks {
   onContextLost: (lost: boolean) => void;
   onThreatEvent?: (event: ThreatEventPayload) => void;
   onTrafficEvent?: (event: TrafficEventPayload) => void;
+  onFloodChange?: (status: {
+    raining: boolean;
+    flooded: boolean;
+    hasRiver: boolean;
+    totalDrains: number;
+    connectedDrains: number;
+  }) => void;
 }
 
 export interface EngineStateSync {
@@ -301,6 +314,13 @@ export class KampungEngine {
   private wetRoadBaseRoughness: number[] = [];
   private riverWaterMat: THREE.MeshPhysicalMaterial | null = null;
   private roadWetness = 0;
+  private floodMesh: THREE.Mesh | null = null;
+  private floodMat: THREE.MeshPhysicalMaterial | null = null;
+  private floodLevel = 0;
+  private floodActive = false;
+  private lastFloodEmitKey = '';
+  private drainageInfo = { hasRiver: false, totalDrains: 0, connectedDrains: 0 };
+  private riverSegments: Array<{ ax: number; az: number; bx: number; bz: number; halfW: number }> = [];
 
   private worldGroup = new THREE.Group();
   private boundaryGroup = new THREE.Group();
@@ -1397,6 +1417,9 @@ export class KampungEngine {
     this.wetRoadMats = [];
     this.wetRoadBaseRoughness = [];
     this.riverWaterMat = null;
+    this.floodMesh = null;
+    this.floodMat = null;
+    this.riverSegments = [];
     this.gotTrashGroups = [];
     this.kentonganMesh = null;
     this.jemuranClothes = null;
@@ -1568,19 +1591,22 @@ export class KampungEngine {
       if (this.overrides[roadTargetId]?.demolished) continue;
       const isTrotoar = r.kind === 'trotoar';
       const isSungai = r.kind === 'sungai';
+      const isSaluran = r.kind === 'saluran_air';
       const isJalanRaya = r.kind === 'jalan_raya';
       const isGangKecil = r.kind === 'gang_kecil';
       const roadLabel =
         r.name?.trim() ||
         (isSungai
           ? 'Sungai'
-          : isTrotoar
-            ? 'Trotoar'
-            : isJalanRaya
-              ? 'Jalan Raya'
-              : isGangKecil
-                ? 'Gang Kecil'
-                : 'Jalan / Gang');
+          : isSaluran
+            ? 'Saluran Air'
+            : isTrotoar
+              ? 'Trotoar'
+              : isJalanRaya
+                ? 'Jalan Raya'
+                : isGangKecil
+                  ? 'Gang Kecil'
+                  : 'Jalan / Gang');
       const roadGroup = new THREE.Group();
       roadGroup.userData = {
         buildingId: roadTargetId,
@@ -1593,9 +1619,10 @@ export class KampungEngine {
         r.kind === 'gang_sedang' ||
         isGangKecil ||
         isTrotoar ||
-        isSungai;
+        isSungai ||
+        isSaluran;
 
-      const segMat = isSungai
+      const segMat = isSungai || isSaluran
         ? riverWaterMat
         : isTrotoar
           ? trotoarMat
@@ -1606,8 +1633,8 @@ export class KampungEngine {
               : isCustom
                 ? customRoadMat
                 : roadMat;
-      const segY = isSungai ? 0.03 : isTrotoar ? 0.11 : isCustom ? 0.048 : 0.04;
-      const segHeight = isTrotoar ? 0.18 : isSungai ? 0.06 : 0.08;
+      const segY = isSungai ? 0.03 : isSaluran ? 0.028 : isTrotoar ? 0.11 : isCustom ? 0.048 : 0.04;
+      const segHeight = isTrotoar ? 0.18 : isSungai || isSaluran ? 0.06 : 0.08;
       let bestSegMid: { x: number; z: number; len: number } | null = null;
 
       for (let i = 0; i < r.points.length - 1; i++) {
@@ -1654,24 +1681,116 @@ export class KampungEngine {
           });
         }
 
-        // Trotoar side curb trim
+        // Collect river segments for building auto-elevation and drainage connectivity
+        if (isSungai) {
+          this.riverSegments.push({
+            ax: a.x,
+            az: a.z,
+            bx: b.x,
+            bz: b.z,
+            halfW: (r.width || 4.6) * 0.5,
+          });
+        }
+
+        // Drainage channel concrete side walls, bed & periodic steel grates
+        if (isSaluran && len >= 1.2) {
+          const bed = new THREE.Mesh(
+            new THREE.BoxGeometry(r.width + 0.06, 0.014, len + r.width * 0.35),
+            riverBedMat
+          );
+          bed.rotation.y = angle;
+          bed.position.set(mx, segY + 0.008, mz);
+          roadGroup.add(bed);
+          const nx = dz / len;
+          const nz = -dx / len;
+          const wallOffset = r.width / 2 + 0.09;
+          [-1, 1].forEach((side) => {
+            const wall = new THREE.Mesh(
+              new THREE.BoxGeometry(0.18, 0.18, len + 0.2),
+              riverBankMat
+            );
+            wall.position.set(mx + nx * wallOffset * side, 0.08, mz + nz * wallOffset * side);
+            wall.rotation.y = angle;
+            wall.receiveShadow = true;
+            roadGroup.add(wall);
+          });
+          const grateMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.42 });
+          const ux = dx / len;
+          const uz = dz / len;
+          for (let d = 1.2; d < len - 0.6; d += 2.6) {
+            const grate = new THREE.Mesh(
+              new THREE.BoxGeometry(r.width + 0.08, 0.03, 0.14),
+              grateMat
+            );
+            grate.position.set(a.x + ux * d, 0.14, a.z + uz * d);
+            grate.rotation.y = angle;
+            roadGroup.add(grate);
+          }
+        }
+
+        // Trotoar side curb trim + optional beautification props
         if (isTrotoar && len >= 1.5) {
           const nx = dz / len;
           const nz = -dx / len;
           const edgeOffset = r.width / 2 + 0.08;
+          const tStyle = r.style ?? 'standar';
+          const tactileMat =
+            tStyle === 'lengkap'
+              ? new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 })
+              : null;
           [-1, 1].forEach((side) => {
             const edge = new THREE.Mesh(
               new THREE.BoxGeometry(0.16, 0.22, len + 0.1),
-              trotoarCurbMat
+              tactileMat && side === 1 ? tactileMat : trotoarCurbMat
             );
             edge.position.set(mx + nx * edgeOffset * side, 0.11, mz + nz * edgeOffset * side);
             edge.rotation.y = angle;
             roadGroup.add(edge);
           });
+
+          if ((tStyle === 'bunga' || tStyle === 'lampu_bangku' || tStyle === 'lengkap') && len >= 3.2) {
+            const ux = dx / len;
+            const uz = dz / len;
+            const outerOffset = r.width / 2 + 0.28;
+            if (tStyle === 'bunga' || tStyle === 'lengkap') {
+              for (let d = 2.0; d < len - 1.2; d += 5.5) {
+                const planter = buildSidewalkFlowerBox();
+                planter.position.set(
+                  a.x + ux * d + nx * outerOffset,
+                  0.04,
+                  a.z + uz * d + nz * outerOffset
+                );
+                planter.rotation.y = angle;
+                roadGroup.add(planter);
+              }
+            }
+            if (tStyle === 'lampu_bangku' || tStyle === 'lengkap') {
+              for (let d = 3.2; d < len - 1.5; d += 8.2) {
+                const bollard = buildSidewalkBollard();
+                bollard.group.position.set(
+                  a.x + ux * d - nx * (r.width / 2 - 0.18),
+                  0.18,
+                  a.z + uz * d - nz * (r.width / 2 - 0.18)
+                );
+                this.lampBulbMats.push(bollard.bulbMat);
+                roadGroup.add(bollard.group);
+                if (len >= 6.0 && d + 3.2 < len) {
+                  const bench = buildSidewalkBench();
+                  bench.position.set(
+                    a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26),
+                    0.18,
+                    a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26)
+                  );
+                  bench.rotation.y = angle;
+                  roadGroup.add(bench);
+                }
+              }
+            }
+          }
         }
 
-        // Lv 2+ curbs on vehicle roads (not sungai/trotoar/gang_kecil)
-        if (!isSungai && !isTrotoar && !isGangKecil && (curbMat || isJalanRaya) && len >= 3.2) {
+        // Lv 2+ curbs on vehicle roads (not sungai/saluran/trotoar/gang_kecil)
+        if (!isSungai && !isSaluran && !isTrotoar && !isGangKecil && (curbMat || isJalanRaya) && len >= 3.2) {
           const nx = dz / len;
           const nz = -dx / len;
           const curbOffset = r.width / 2 + 0.14;
@@ -1691,7 +1810,7 @@ export class KampungEngine {
         // Dashed center stripes: ALWAYS on Jalan Raya (yellow) and on Lv 3 roads (white)
         const activeStripe = isJalanRaya
           ? highwayCenterStripeMat
-          : !isSungai && !isTrotoar && !isGangKecil
+          : !isSungai && !isSaluran && !isTrotoar && !isGangKecil
             ? stripeMat
             : null;
         if (activeStripe && len >= 4.0) {
@@ -1734,6 +1853,30 @@ export class KampungEngine {
       this.worldGroup.add(roadGroup);
       this.buildingObjects.push(roadGroup);
     }
+
+    // Evaluate drainage-to-river connectivity & create dynamic floodwater plane
+    this.drainageInfo = this.evaluateDrainageConnectivity();
+    const floodMat = new THREE.MeshPhysicalMaterial({
+      color: 0x3f6d88,
+      roughness: 0.14,
+      metalness: 0.05,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), floodMat);
+    floodMesh.rotation.x = -Math.PI / 2;
+    floodMesh.position.y = 0.02;
+    floodMesh.visible = false;
+    floodMesh.renderOrder = 2;
+    this.worldGroup.add(floodMesh);
+    this.floodMat = floodMat;
+    this.floodMesh = floodMesh;
+    this.lastFloodEmitKey = '';
 
     const isCustomEmpty = this.map.source === 'custom_empty';
 
@@ -2005,10 +2148,63 @@ export class KampungEngine {
         const p2 = b.polygon[2];
         const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
         const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
-        obj = buildJembatan(edgeW, edgeD, ov.label || b.name);
+        const jm = buildJembatan(edgeW, edgeD, ov.label || b.name, ov.style);
+        jm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+        if (jm.lampBulbs.length > 0) {
+          const bridgeLight = new THREE.PointLight(
+            ov.style === 'modern_led' ? 0x7dd3fc : 0xffe8a3,
+            0,
+            18,
+            1.4
+          );
+          bridgeLight.position.set(0, 2.4, 0);
+          jm.group.add(bridgeLight);
+          this.nightLights.push(bridgeLight);
+        }
+        obj = jm.group;
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = buildingRotY;
-        badgeColor = '#f87171';
+        badgeColor =
+          ov.style === 'modern_led'
+            ? '#38bdf8'
+            : ov.style === 'bambu_taman'
+              ? '#4ade80'
+              : ov.style === 'lengkung_cantik'
+                ? '#fbbf24'
+                : '#f87171';
+      } else if (ov?.kind === 'jembatan_penyeberangan') {
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        const jpo = buildJembatanPenyeberangan(
+          edgeW,
+          edgeD,
+          b.height || 4.6,
+          ov.label || b.name,
+          ov.style
+        );
+        jpo.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+        const jpoLight = new THREE.PointLight(
+          ov.style === 'modern_led' ? 0x7dd3fc : 0xffe8a3,
+          0,
+          22,
+          1.35
+        );
+        jpoLight.position.set(0, Math.max(3.6, Math.min(7.0, b.height || 4.6)) + 1.8, 0);
+        jpo.group.add(jpoLight);
+        this.nightLights.push(jpoLight);
+        obj = jpo.group;
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = buildingRotY;
+        badgeColor =
+          ov.style === 'modern_led'
+            ? '#38bdf8'
+            : ov.style === 'bambu_taman'
+              ? '#4ade80'
+              : ov.style === 'lengkung_cantik'
+                ? '#fbbf24'
+                : '#60a5fa';
       } else if (ov?.kind === 'keramba_ikan') {
         const p1 = b.polygon[1];
         const p2 = b.polygon[2];
@@ -2069,6 +2265,7 @@ export class KampungEngine {
         effectiveKind !== 'minimarket' &&
         effectiveKind !== 'billboard' &&
         effectiveKind !== 'jembatan' &&
+        effectiveKind !== 'jembatan_penyeberangan' &&
         effectiveKind !== 'keramba_ikan'
       ) {
         const sprite = buildBuildingLabelSprite(displayLabel, badgeColor);
@@ -2098,7 +2295,9 @@ export class KampungEngine {
               ? 'Tanaman Sayur'
               : effectiveKind === 'jembatan'
                 ? 'Jembatan'
-                : effectiveKind === 'keramba_ikan'
+                : effectiveKind === 'jembatan_penyeberangan'
+                  ? 'Jembatan Penyeberangan (JPO)'
+                  : effectiveKind === 'keramba_ikan'
                   ? 'Ternak Ikan'
                   : effectiveKind === 'warung'
                     ? 'Warung'
@@ -2153,6 +2352,71 @@ export class KampungEngine {
         this.buildingObjects.push(padMesh);
       }
 
+      // Auto-elevate buildings when a river passes underneath or through them (riverside stilt foundation)
+      let riverElevateY = 0;
+      const canElevateOverRiver =
+        !isWalkableZone &&
+        effectiveKind !== 'jembatan' &&
+        effectiveKind !== 'jembatan_penyeberangan' &&
+        effectiveKind !== 'keramba_ikan' &&
+        effectiveKind !== 'tanaman_sayur' &&
+        effectiveKind !== 'tanaman_hias' &&
+        effectiveKind !== 'pju' &&
+        effectiveKind !== 'gapura' &&
+        effectiveKind !== 'billboard';
+      if (canElevateOverRiver && this.riverSegments.length > 0) {
+        const overlapsRiver = this.riverSegments.some((rs) => {
+          const threshold = rs.halfW + 1.0;
+          if (this.distPointToSegment(b.cx, b.cz, rs.ax, rs.az, rs.bx, rs.bz) <= threshold) {
+            return true;
+          }
+          for (const pt of b.polygon) {
+            if (this.distPointToSegment(pt.x, pt.z, rs.ax, rs.az, rs.bx, rs.bz) <= threshold) {
+              return true;
+            }
+          }
+          return false;
+        });
+        if (overlapsRiver) {
+          riverElevateY = 1.65;
+          obj.position.y += riverElevateY;
+          const stiltsW =
+            poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          const poly2 = b.polygon[2];
+          const stiltsD =
+            poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+          const stilts = buildRiverStiltsFoundation(stiltsW, stiltsD, riverElevateY);
+          stilts.position.set(b.cx, 0, b.cz);
+          stilts.rotation.y = buildingRotY;
+          stilts.userData.buildingId = b.id;
+          stilts.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
+          stilts.userData.targetKind = effectiveKind;
+          this.worldGroup.add(stilts);
+          this.buildingObjects.push(stilts);
+        }
+      }
+
+      // Facility & building beautification: teras/serambi, taman/bunga, or both
+      if (
+        canElevateOverRiver &&
+        (ov?.style === 'teras' || ov?.style === 'taman' || ov?.style === 'lengkap')
+      ) {
+        const edgeW =
+          poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+        const poly2 = b.polygon[2];
+        const edgeD =
+          poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+        const decor = buildFacilityBeautification(edgeW, edgeD, ov.style);
+        decor.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+        decor.group.position.set(b.cx, riverElevateY, b.cz);
+        decor.group.rotation.y = buildingRotY;
+        decor.group.userData.buildingId = b.id;
+        decor.group.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
+        decor.group.userData.targetKind = effectiveKind;
+        this.worldGroup.add(decor.group);
+        this.buildingObjects.push(decor.group);
+      }
+
       obj.userData.buildingId = b.id;
       obj.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
       obj.userData.targetKind = effectiveKind;
@@ -2199,7 +2463,8 @@ export class KampungEngine {
         !isWalkableZone &&
         ov?.kind !== 'poskamling' &&
         ov?.kind !== 'gapura' &&
-        ov?.kind !== 'jembatan'
+        ov?.kind !== 'jembatan' &&
+        ov?.kind !== 'jembatan_penyeberangan'
       ) {
         if (ov?.kind === 'billboard') {
           // Narrow concrete monopole footing so players can walk smoothly past roadside billboards
@@ -2943,14 +3208,109 @@ export class KampungEngine {
     this.scene.add(this.rainLines);
   }
 
+  private evaluateDrainageConnectivity(): {
+    hasRiver: boolean;
+    totalDrains: number;
+    connectedDrains: number;
+  } {
+    const drains = this.map.roads.filter((r) => {
+      if (r.kind !== 'saluran_air' || r.points.length < 2) return false;
+      const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
+      return !this.overrides[roadTargetId]?.demolished;
+    });
+    const hasRiver = this.riverSegments.length > 0;
+    if (!hasRiver || drains.length === 0) {
+      return { hasRiver, totalDrains: drains.length, connectedDrains: 0 };
+    }
+
+    const connected = new Array<boolean>(drains.length).fill(false);
+    const queue: number[] = [];
+
+    for (let i = 0; i < drains.length; i++) {
+      const pts = drains[i].points;
+      const touchesRiver = pts.some((p) =>
+        this.riverSegments.some(
+          (rs) => this.distPointToSegment(p.x, p.z, rs.ax, rs.az, rs.bx, rs.bz) <= rs.halfW + 8.0
+        )
+      );
+      if (touchesRiver) {
+        connected[i] = true;
+        queue.push(i);
+      }
+    }
+
+    // BFS propagation for linked drainage branches
+    while (queue.length > 0) {
+      const curIdx = queue.shift()!;
+      const curPts = drains[curIdx].points;
+      for (let j = 0; j < drains.length; j++) {
+        if (connected[j]) continue;
+        const otherPts = drains[j].points;
+        let linked = false;
+        for (const p of otherPts) {
+          for (let s = 0; s < curPts.length - 1; s++) {
+            if (
+              this.distPointToSegment(p.x, p.z, curPts[s].x, curPts[s].z, curPts[s + 1].x, curPts[s + 1].z) <= 6.5
+            ) {
+              linked = true;
+              break;
+            }
+          }
+          if (linked) break;
+        }
+        if (linked) {
+          connected[j] = true;
+          queue.push(j);
+        }
+      }
+    }
+
+    return {
+      hasRiver,
+      totalDrains: drains.length,
+      connectedDrains: connected.filter(Boolean).length,
+    };
+  }
+
   private updateRain(dt: number) {
     if (!this.rainLines || !this.rainPositions) return;
     const cond = this.state.weatherCondition ?? 'cerah';
     const isRain = cond === 'hujan' || cond === 'deras';
+    const isHeavy = cond === 'deras';
     this.rainLines.visible = isRain;
+
+    // Update dynamic floodwater depending on rain + river-connected drainage
+    const needsFlood =
+      isRain && (!this.drainageInfo.hasRiver || this.drainageInfo.connectedDrains === 0);
+    const targetFloodLevel = needsFlood ? (isHeavy ? 0.25 : 0.17) : 0;
+    this.floodLevel = THREE.MathUtils.lerp(
+      this.floodLevel,
+      targetFloodLevel,
+      Math.min(1, dt * (needsFlood ? 0.35 : 0.65))
+    );
+    this.floodActive = needsFlood && this.floodLevel > 0.04;
+    if (this.floodMesh && this.floodMat) {
+      const visible = this.floodLevel > 0.015;
+      this.floodMesh.visible = visible;
+      if (visible) {
+        this.floodMesh.position.y = this.floodLevel;
+        this.floodMat.opacity = Math.min(isHeavy ? 0.54 : 0.42, this.floodLevel * 2.15);
+      }
+    }
+    const emitKey = `${isRain ? 1 : 0}:${needsFlood ? 1 : 0}:${this.drainageInfo.hasRiver ? 1 : 0}:${this.drainageInfo.connectedDrains}:${this.drainageInfo.totalDrains}`;
+    if (emitKey !== this.lastFloodEmitKey) {
+      this.lastFloodEmitKey = emitKey;
+      this.callbacks.onFloodChange?.({
+        raining: isRain,
+        flooded: needsFlood,
+        hasRiver: this.drainageInfo.hasRiver,
+        totalDrains: this.drainageInfo.totalDrains,
+        connectedDrains: this.drainageInfo.connectedDrains,
+      });
+    }
+
     if (!isRain) return;
 
-    const isHeavy = cond === 'deras';
     const mat = this.rainLines.material as THREE.LineBasicMaterial;
     mat.opacity = isHeavy ? 0.58 : 0.36;
     const dropLen = isHeavy ? 1.4 : 0.9;
@@ -4400,7 +4760,9 @@ export class KampungEngine {
         }
 
         const prof = ROLES_BY_ID[this.playerRole];
-        const speed = prof.costume.moveSpeed * (isSprinting ? prof.costume.sprintMultiplier : 1);
+        const floodSlow = this.floodActive ? 0.78 : 1;
+        const speed =
+          prof.costume.moveSpeed * (isSprinting ? prof.costume.sprintMultiplier : 1) * floodSlow;
         const nx = this.playerX + _vMove.x * speed * dt;
         const nz = this.playerZ + _vMove.z * speed * dt;
         const canX = !this.collidersCheckSlide(nx, this.playerZ);

@@ -31,8 +31,10 @@ import {
   sanitizeAppearance,
   sanitizeBillboardImageUrl,
   sanitizeBoundary,
+  sanitizeBridgeStyle,
   sanitizeFacilityLevels,
   sanitizeName,
+  sanitizeRoadStyle,
   sanitizeRole,
   sanitizeRoomCode,
 } from './shared';
@@ -576,11 +578,13 @@ export class RoomDO extends DurableObject {
       const rawKind = String(body.kind ?? 'gang_sedang').trim();
       const kind = ALLOWED_ROAD_KINDS.has(rawKind) ? rawKind : 'gang_sedang';
       const rawWidth = Number(body.width ?? 5.2);
-      const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(1.5, rawWidth)) : 5.2;
+      const minW = kind === 'saluran_air' ? 0.8 : 1.5;
+      const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(minW, rawWidth)) : 5.2;
+      const style = sanitizeRoadStyle(body.style);
       const rawPoints = body.points;
 
       if (!name) {
-        return jsonError('Isi nama jalur terlebih dahulu (mis. Jl. Dinoyo, Trotoar, Sungai).', 400);
+        return jsonError('Isi nama jalur terlebih dahulu (mis. Jl. Dinoyo, Trotoar, Sungai, Saluran Air).', 400);
       }
       if (!Array.isArray(rawPoints) || rawPoints.length < 2 || rawPoints.length > 30) {
         return jsonError('Titik garis jalur harus berjumlah 2 sampai 30 titik.', 400);
@@ -608,6 +612,7 @@ export class RoomDO extends DurableObject {
         name,
         kind,
         width: Math.round(width * 10) / 10,
+        ...(style ? { style } : {}),
         points,
         createdAt: Date.now(),
       };
@@ -707,6 +712,7 @@ export class RoomDO extends DurableObject {
       const height = Number.isFinite(rawH) ? Math.min(30, Math.max(0.5, rawH)) : 4.2;
       const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
       const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
+      const style = sanitizeBridgeStyle(body.style);
       const polygon = sanitizePolygon(body.polygon);
 
       const building: StoredCustomBuilding = {
@@ -721,6 +727,7 @@ export class RoomDO extends DurableObject {
         rotDeg: Math.round(rotDeg),
         ...(polygon ? { polygon } : {}),
         ...(imageUrl ? { imageUrl } : {}),
+        ...(style ? { style } : {}),
         createdAt: Date.now(),
       };
 
@@ -802,6 +809,12 @@ export class RoomDO extends DurableObject {
             ? undefined
             : sanitizeBillboardImageUrl(body.imageUrl)
           : prev.imageUrl;
+      const nextStyle =
+        body.style !== undefined
+          ? body.style === null || body.style === ''
+            ? undefined
+            : sanitizeBridgeStyle(body.style)
+          : prev.style;
 
       let nextPolygon = prev.polygon;
       if (body.polygon === null) {
@@ -835,6 +848,7 @@ export class RoomDO extends DurableObject {
         rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
         polygon: nextPolygon,
         imageUrl: nextImageUrl,
+        ...(nextStyle ? { style: nextStyle } : { style: undefined }),
       };
       if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);

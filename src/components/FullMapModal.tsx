@@ -25,18 +25,24 @@ import {
 } from 'lucide-react';
 import { DemolishRequestModal } from './DemolishRequestModal';
 import {
+  BRIDGE_STYLE_OPTIONS,
+  BridgeStyle,
   BuildingKind,
   BuildingOverride,
   BuildStartChoice,
   CustomBuilding,
   CustomRoad,
   CustomRoadKind,
+  FACILITY_STYLE_OPTIONS,
+  FacilityStyle,
   MapBuilding,
   MapDataset,
   PJU_POWER_PRESETS,
   PjuPower,
   RoomLocalAnnouncement,
+  TROTOAR_STYLE_OPTIONS,
   TerritoryPoint,
+  TrotoarStyle,
   formatRupiah,
   getPjuPowerFromHeight,
 } from '../game/types';
@@ -73,6 +79,7 @@ interface FullMapModalProps {
     name: string;
     kind?: CustomRoadKind;
     width?: number;
+    style?: string;
     points: Array<{ lat: number; lon: number }>;
   }) => Promise<string | null>;
   onDeleteCustomRoad: (id: string) => Promise<void>;
@@ -87,6 +94,7 @@ interface FullMapModalProps {
     rotDeg: number;
     polygon?: Array<{ lat: number; lon: number }>;
     imageUrl?: string;
+    style?: string;
   }) => Promise<string | null>;
   onUpdateCustomBuilding: (
     id: string,
@@ -132,6 +140,7 @@ const KIND_COLOR: Record<string, string> = {
   minimarket: '#0b5cab',
   billboard: '#f59e0b',
   jembatan: '#f87171',
+  jembatan_penyeberangan: '#60a5fa',
   keramba_ikan: '#06b6d4',
   tanaman_sayur: '#22c55e',
   tanaman_hias: '#ec4899',
@@ -150,6 +159,7 @@ const KIND_BADGE: Record<string, string> = {
   minimarket: 'I',
   billboard: 'B',
   jembatan: 'J',
+  jembatan_penyeberangan: 'O',
   keramba_ikan: 'K',
   tanaman_sayur: 'S',
   tanaman_hias: 'F',
@@ -169,6 +179,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'gapura', label: 'Gapura', defaultH: 5.2 },
   { id: 'billboard', label: 'Billboard', defaultH: 5.2 },
   { id: 'jembatan', label: 'Jembatan', defaultH: 1.4 },
+  { id: 'jembatan_penyeberangan', label: 'JPO', defaultH: 4.6 },
   { id: 'keramba_ikan', label: 'Ternak Ikan', defaultH: 1.2 },
   { id: 'tanaman_sayur', label: 'Sayuran', defaultH: 1.0 },
   { id: 'tanaman_hias', label: 'Tmn. Hias', defaultH: 1.4 },
@@ -181,7 +192,19 @@ const ROAD_KIND_ORDER: CustomRoadKind[] = [
   'gang_kecil',
   'trotoar',
   'sungai',
+  'saluran_air',
 ];
+
+const FACILITY_BEAUTIFY_KINDS = new Set<BuildingKind>([
+  'house',
+  'rumah_pemain',
+  'warung',
+  'poskamling',
+  'musala',
+  'balai_rt',
+  'ruko',
+  'minimarket',
+]);
 
 function getDefaultSizeForKind(kind: BuildingKind): { width: number; depth: number } {
   switch (kind) {
@@ -193,6 +216,8 @@ function getDefaultSizeForKind(kind: BuildingKind): { width: number; depth: numb
       return { width: 10.5, depth: 8 };
     case 'jembatan':
       return { width: 6.0, depth: 6.5 };
+    case 'jembatan_penyeberangan':
+      return { width: 12.0, depth: 3.2 };
     case 'keramba_ikan':
       return { width: 5.0, depth: 3.8 };
     case 'tanaman_sayur':
@@ -227,6 +252,7 @@ interface DraftBuilding {
   rotDeg: number;
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
+  style?: BridgeStyle | FacilityStyle;
 }
 
 function computePolygonMetrics(
@@ -482,6 +508,7 @@ export function FullMapModal({
   const [draftRoadKind, setDraftRoadKind] = useState<CustomRoadKind>('gang_sedang');
   const [draftRoadName, setDraftRoadName] = useState('');
   const [draftRoadWidth, setDraftRoadWidth] = useState(5.2);
+  const [draftRoadStyle, setDraftRoadStyle] = useState<TrotoarStyle>('standar');
 
   // Building placement/edit state
   const [buildingShapeMode, setBuildingShapeMode] = useState<'rect' | 'polygon'>(() =>
@@ -506,6 +533,12 @@ export function FullMapModal({
           rotDeg: initialEditTarget.rotDeg,
           polygon: initialEditTarget.polygon?.map((p) => ({ ...p })),
           imageUrl: initialEditTarget.imageUrl,
+          style:
+            (initialEditTarget.style as BridgeStyle | FacilityStyle | undefined) ??
+            (initialEditTarget.kind === 'jembatan' ||
+            initialEditTarget.kind === 'jembatan_penyeberangan'
+              ? 'klasik'
+              : 'standar'),
         }
       : null
   );
@@ -556,6 +589,9 @@ export function FullMapModal({
       rotDeg: cb.rotDeg,
       polygon: hasPoly ? cb.polygon!.map((p) => ({ ...p })) : undefined,
       imageUrl: cb.imageUrl,
+      style:
+        (cb.style as BridgeStyle | FacilityStyle | undefined) ??
+        (cb.kind === 'jembatan' || cb.kind === 'jembatan_penyeberangan' ? 'klasik' : 'standar'),
     });
     setMode('place_building');
     leafletRef.current?.panTo([cb.lat, cb.lon], { animate: true });
@@ -768,6 +804,7 @@ export function FullMapModal({
         r.kind === 'gang_kecil' ||
         r.kind === 'trotoar' ||
         r.kind === 'sungai' ||
+        r.kind === 'saluran_air' ||
         r.points.length < 2
       ) {
         continue;
@@ -790,33 +827,37 @@ export function FullMapModal({
       const baseColor =
         rk === 'sungai'
           ? '#0c4a6e'
-          : rk === 'trotoar'
-            ? '#64748b'
-            : rk === 'gang_kecil'
-              ? '#78350f'
-              : rk === 'jalan_raya'
-                ? '#0f172a'
-                : '#1e293b';
+          : rk === 'saluran_air'
+            ? '#155e75'
+            : rk === 'trotoar'
+              ? '#64748b'
+              : rk === 'gang_kecil'
+                ? '#78350f'
+                : rk === 'jalan_raya'
+                  ? '#0f172a'
+                  : '#1e293b';
       const mainColor =
         rk === 'sungai'
           ? '#0ea5e9'
-          : rk === 'trotoar'
-            ? '#f1f5f9'
-            : rk === 'gang_kecil'
-              ? '#d6bfa1'
-              : rk === 'jalan_raya'
-                ? '#475569'
-                : '#cbd5e1';
+          : rk === 'saluran_air'
+            ? '#22d3ee'
+            : rk === 'trotoar'
+              ? '#f1f5f9'
+              : rk === 'gang_kecil'
+                ? '#d6bfa1'
+                : rk === 'jalan_raya'
+                  ? '#475569'
+                  : '#cbd5e1';
 
       L.polyline(coords, {
         color: baseColor,
-        weight: Math.max(rk === 'trotoar' ? 5 : 7, cr.width * 1.4),
+        weight: Math.max(rk === 'trotoar' || rk === 'saluran_air' ? 5 : 7, cr.width * 1.4),
         opacity: 0.8,
       }).addTo(group);
       const line = L.polyline(coords, {
         color: mainColor,
-        weight: Math.max(rk === 'trotoar' ? 3 : 4.5, cr.width),
-        dashArray: rk === 'gang_kecil' ? '6,4' : undefined,
+        weight: Math.max(rk === 'trotoar' || rk === 'saluran_air' ? 3 : 4.5, cr.width),
+        dashArray: rk === 'gang_kecil' ? '6,4' : rk === 'saluran_air' ? '5,4' : undefined,
         opacity: 0.94,
       }).addTo(group);
       if (rk === 'jalan_raya') {
@@ -1357,6 +1398,7 @@ export function FullMapModal({
         name: cleanName,
         kind: draftRoadKind,
         width: draftRoadWidth,
+        ...(draftRoadKind === 'trotoar' ? { style: draftRoadStyle } : {}),
         points: draftPoints,
       });
       if (err) {
@@ -1478,6 +1520,12 @@ export function FullMapModal({
             rotDeg: draftBuilding.rotDeg,
             polygon: activePoly ?? null as unknown as undefined,
             imageUrl: draftBuilding.kind === 'billboard' ? draftBuilding.imageUrl ?? '' : undefined,
+            style:
+              draftBuilding.kind === 'jembatan' || draftBuilding.kind === 'jembatan_penyeberangan'
+                ? draftBuilding.style ?? 'klasik'
+                : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind)
+                  ? draftBuilding.style ?? 'standar'
+                  : undefined,
           })
         : await onCreateCustomBuilding({
             label: cleanLabel,
@@ -1492,6 +1540,14 @@ export function FullMapModal({
             ...(draftBuilding.kind === 'billboard' && draftBuilding.imageUrl
               ? { imageUrl: draftBuilding.imageUrl }
               : {}),
+            ...(draftBuilding.kind === 'jembatan' ||
+            draftBuilding.kind === 'jembatan_penyeberangan'
+              ? { style: draftBuilding.style ?? 'klasik' }
+              : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
+                  draftBuilding.style &&
+                  draftBuilding.style !== 'standar'
+                ? { style: draftBuilding.style }
+                : {}),
           });
       if (err) {
         setFormError(err);
@@ -1770,9 +1826,11 @@ export function FullMapModal({
                         active
                           ? rk === 'sungai'
                             ? 'border-[#38bdf8] bg-[#0ea5e9] text-[#082f49]'
-                            : rk === 'trotoar'
-                              ? 'border-white bg-[#f1f5f9] text-[#0f172a]'
-                              : 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                            : rk === 'saluran_air'
+                              ? 'border-[#22d3ee] bg-[#06b6d4] text-[#083344]'
+                              : rk === 'trotoar'
+                                ? 'border-white bg-[#f1f5f9] text-[#0f172a]'
+                                : 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
                           : 'border-white/15 bg-white/5 text-white/80'
                       }`}
                     >
@@ -1781,6 +1839,48 @@ export function FullMapModal({
                   );
                 })}
               </div>
+              {draftRoadKind === 'trotoar' && (
+                <div className="rounded-xl border border-white/15 bg-[#0f172a]/90 p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-[#e2e8f0]">Perindah Trotoar</span>
+                    <span className="text-[9.5px] text-white/55">Bunga / lampu / kursi</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {TROTOAR_STYLE_OPTIONS.map((opt) => {
+                      const active = draftRoadStyle === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDraftRoadStyle(opt.id)}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors ${
+                            active
+                              ? 'border-white bg-white text-[#0f172a]'
+                              : 'border-white/15 bg-white/5 text-white/85'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                            style={{ backgroundColor: opt.swatch }}
+                          />
+                          <span className="min-w-0 leading-tight">
+                            <span className="block truncate text-[10px] font-bold">
+                              {opt.label}
+                            </span>
+                            <span
+                              className={`block truncate text-[9px] ${
+                                active ? 'text-[#334155]' : 'text-white/55'
+                              }`}
+                            >
+                              {opt.hint}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2 text-[10px]">
                 <span className="font-semibold text-[#e2e8f0] truncate">
                   {ROAD_KIND_META[draftRoadKind].note} ({draftPoints.length} titik)
@@ -1975,6 +2075,112 @@ export function FullMapModal({
                           <X className="h-4 w-4" />
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {(draftBuilding.kind === 'jembatan' ||
+                    draftBuilding.kind === 'jembatan_penyeberangan') && (
+                    <div className="rounded-xl border border-[#38bdf8]/35 bg-[#0f172a]/90 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-bold text-[#7dd3fc]">
+                          {draftBuilding.kind === 'jembatan_penyeberangan'
+                            ? 'Desain / Dekorasi JPO'
+                            : 'Desain / Dekorasi Jembatan'}
+                        </span>
+                        <span className="text-[9.5px] text-white/55">Bisa dipercantik</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {BRIDGE_STYLE_OPTIONS.map((opt) => {
+                          const active = (draftBuilding.style ?? 'klasik') === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setDraftBuilding((prev) =>
+                                  prev ? { ...prev, style: opt.id } : null
+                                )
+                              }
+                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                                active
+                                  ? 'border-white bg-white text-[#0f172a]'
+                                  : 'border-white/15 bg-white/5 text-white/85'
+                              }`}
+                            >
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                                style={{ backgroundColor: opt.swatch }}
+                              />
+                              <span className="min-w-0 leading-tight">
+                                <span className="block truncate text-[10px] font-bold">
+                                  {opt.label}
+                                </span>
+                                <span
+                                  className={`block truncate text-[9px] ${
+                                    active ? 'text-[#334155]' : 'text-white/55'
+                                  }`}
+                                >
+                                  {opt.hint}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) && (
+                    <div className="rounded-xl border border-[#4ade80]/35 bg-[#0f1a14]/90 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-bold text-[#86efac]">
+                          Perindah Bangunan / Fasilitas
+                        </span>
+                        <span className="text-[9.5px] text-white/55">Teras &amp; taman</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {FACILITY_STYLE_OPTIONS.map((opt) => {
+                          const current = draftBuilding.style;
+                          const normalized: FacilityStyle =
+                            current === 'teras' || current === 'taman' || current === 'lengkap'
+                              ? current
+                              : 'standar';
+                          const active = normalized === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setDraftBuilding((prev) =>
+                                  prev ? { ...prev, style: opt.id } : null
+                                )
+                              }
+                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                                active
+                                  ? 'border-white bg-white text-[#0f172a]'
+                                  : 'border-white/15 bg-white/5 text-white/85'
+                              }`}
+                            >
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                                style={{ backgroundColor: opt.swatch }}
+                              />
+                              <span className="min-w-0 leading-tight">
+                                <span className="block truncate text-[10px] font-bold">
+                                  {opt.label}
+                                </span>
+                                <span
+                                  className={`block truncate text-[9px] ${
+                                    active ? 'text-[#334155]' : 'text-white/55'
+                                  }`}
+                                >
+                                  {opt.hint}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 
@@ -2437,7 +2643,9 @@ export function FullMapModal({
                             ? 'Judul billboard (opsional)'
                             : draftBuilding.kind === 'jembatan'
                               ? 'Nama jembatan (mis. Jembatan Gang 18)'
-                              : draftBuilding.kind === 'keramba_ikan'
+                              : draftBuilding.kind === 'jembatan_penyeberangan'
+                                ? 'Nama JPO (mis. JPO Jl. MT Haryono)'
+                                : draftBuilding.kind === 'keramba_ikan'
                                 ? 'Nama kolam (mis. Ternak Lele / Nila)'
                                 : draftBuilding.kind === 'tanaman_sayur'
                                   ? 'Label (mis. Kebun Sayur PKK)'

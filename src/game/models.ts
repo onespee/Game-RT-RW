@@ -3902,20 +3902,105 @@ export function createRiverTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function addBridgeFlowerPlanter(
+  parent: THREE.Group,
+  x: number,
+  y: number,
+  z: number,
+  len: number,
+  verticalAlongZ: boolean,
+  potColor = 0xfef3c7
+): void {
+  const boxGeo = verticalAlongZ
+    ? new THREE.BoxGeometry(0.32, 0.24, len)
+    : new THREE.BoxGeometry(len, 0.24, 0.32);
+  const potMat = new THREE.MeshStandardMaterial({ color: potColor, roughness: 0.72 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x4b3321, roughness: 0.96 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 });
+  const bloomColors = [0xf43f5e, 0xfbbf24, 0xec4899, 0xa855f7, 0xf97316];
+
+  const box = new THREE.Mesh(boxGeo, potMat);
+  box.position.set(x, y, z);
+  box.castShadow = true;
+  parent.add(box);
+
+  const soilGeo = verticalAlongZ
+    ? new THREE.BoxGeometry(0.24, 0.08, Math.max(0.2, len - 0.1))
+    : new THREE.BoxGeometry(Math.max(0.2, len - 0.1), 0.08, 0.24);
+  const soil = new THREE.Mesh(soilGeo, soilMat);
+  soil.position.set(x, y + 0.11, z);
+  parent.add(soil);
+
+  const count = Math.max(2, Math.floor(len / 0.42));
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+    const offset = t * Math.max(0.1, len - 0.32);
+    const fx = verticalAlongZ ? x : x + offset;
+    const fz = verticalAlongZ ? z + offset : z;
+    const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 0), leafMat);
+    leaf.position.set(fx, y + 0.22, fz);
+    parent.add(leaf);
+    const bloomMat = new THREE.MeshStandardMaterial({
+      color: bloomColors[(i + Math.round(Math.abs(x + z) * 3)) % bloomColors.length],
+      roughness: 0.55,
+    });
+    const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 5), bloomMat);
+    bloom.position.set(fx + (i % 2 === 0 ? 0.04 : -0.04), y + 0.33, fz);
+    parent.add(bloom);
+  }
+}
+
 export function buildJembatan(
   width: number,
   depth: number,
-  label?: string
-): THREE.Group {
+  label?: string,
+  style?: string
+): { group: THREE.Group; lampBulbs: THREE.MeshStandardMaterial[] } {
   const g = new THREE.Group();
+  const lampBulbs: THREE.MeshStandardMaterial[] = [];
   const w = Math.max(3.6, width);
   const d = Math.max(3.0, depth);
   const deckH = 0.42;
+  const st =
+    style === 'lengkung_cantik' || style === 'bambu_taman' || style === 'modern_led'
+      ? style
+      : 'klasik';
 
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.85 });
-  const plankMat = new THREE.MeshStandardMaterial({ color: 0x9c6c42, roughness: 0.88 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.45 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65 });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    color: st === 'modern_led' ? 0xe2e8f0 : st === 'lengkung_cantik' ? 0xf8fafc : 0xcfd6de,
+    roughness: st === 'modern_led' ? 0.58 : 0.85,
+  });
+  const deckColor =
+    st === 'modern_led'
+      ? 0x334155
+      : st === 'lengkung_cantik'
+        ? 0xd6d3d1
+        : st === 'bambu_taman'
+          ? 0xa16207
+          : 0x9c6c42;
+  const plankMat = new THREE.MeshStandardMaterial({ color: deckColor, roughness: 0.86 });
+  const railColor =
+    st === 'lengkung_cantik'
+      ? 0xd4af37
+      : st === 'bambu_taman'
+        ? 0x78350f
+        : st === 'modern_led'
+          ? 0x0f172a
+          : 0x1e293b;
+  const railMat = new THREE.MeshStandardMaterial({
+    color: railColor,
+    metalness: st === 'bambu_taman' ? 0.08 : 0.55,
+    roughness: st === 'bambu_taman' ? 0.78 : 0.38,
+  });
+  const accentColor =
+    st === 'lengkung_cantik'
+      ? 0xf59e0b
+      : st === 'bambu_taman'
+        ? 0x15803d
+        : st === 'modern_led'
+          ? 0x0284c7
+          : 0xef4444;
+  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.52 });
 
   // Main deck slab raised gently above river
   const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), plankMat);
@@ -3923,6 +4008,22 @@ export function buildJembatan(
   deck.castShadow = true;
   deck.receiveShadow = true;
   g.add(deck);
+
+  // Subtle decorative center trim stripes for modern/lengkung
+  if (st === 'modern_led' || st === 'lengkung_cantik') {
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: st === 'modern_led' ? 0x38bdf8 : 0xfef08a,
+      emissive: st === 'modern_led' ? 0x0284c7 : 0xca8a04,
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+    });
+    lampBulbs.push(stripeMat);
+    [-1, 1].forEach((side) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, d - 0.16), stripeMat);
+      strip.position.set(side * (w / 2 - 0.32), deckH + 0.14, 0);
+      g.add(strip);
+    });
+  }
 
   // Ramp slopes on front (+Z) and back (-Z) ends so player walks smoothly onto bridge
   const rampLen = 1.15;
@@ -3950,13 +4051,38 @@ export function buildJembatan(
     for (let i = 0; i < postCount; i++) {
       const pz = -d / 2 + 0.18 + (i / (postCount - 1)) * (d - 0.36);
       const isEnd = i === 0 || i === postCount - 1;
+      const postH = isEnd ? (st === 'lengkung_cantik' ? 1.85 : 1.18) : 1.0;
       const post = new THREE.Mesh(
-        new THREE.BoxGeometry(isEnd ? 0.24 : 0.14, isEnd ? 1.18 : 1.0, isEnd ? 0.24 : 0.14),
+        new THREE.BoxGeometry(isEnd ? 0.24 : 0.14, postH, isEnd ? 0.24 : 0.14),
         isEnd ? accentMat : concreteMat
       );
-      post.position.set(px, deckH + (isEnd ? 0.68 : 0.6), pz);
+      post.position.set(px, deckH + postH / 2 + 0.08, pz);
       post.castShadow = true;
       g.add(post);
+
+      // Decorative lantern globes on beautified styles
+      if (isEnd && (st === 'lengkung_cantik' || st === 'bambu_taman' || st === 'modern_led')) {
+        const bulbColor =
+          st === 'modern_led' ? 0x7dd3fc : st === 'bambu_taman' ? 0xfde68a : 0xffedd5;
+        const bulbEmissive =
+          st === 'modern_led' ? 0x38bdf8 : st === 'bambu_taman' ? 0xf59e0b : 0xfbbf24;
+        const bulbMat = new THREE.MeshStandardMaterial({
+          color: bulbColor,
+          emissive: bulbEmissive,
+          emissiveIntensity: 0.45,
+          roughness: 0.2,
+        });
+        lampBulbs.push(bulbMat);
+        const cap = new THREE.Mesh(
+          new THREE.ConeGeometry(0.2, 0.14, 6),
+          railMat
+        );
+        cap.position.set(px, deckH + postH + 0.36, pz);
+        g.add(cap);
+        const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), bulbMat);
+        lantern.position.set(px, deckH + postH + 0.22, pz);
+        g.add(lantern);
+      }
     }
     const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, d - 0.2), railMat);
     topRail.position.set(px, deckH + 1.02, 0);
@@ -3965,6 +4091,116 @@ export function buildJembatan(
     midRail.position.set(px, deckH + 0.64, 0);
     g.add(midRail);
   });
+
+  // Style-specific beautification features
+  if (st === 'lengkung_cantik') {
+    const archR = Math.max(1.5, d * 0.46);
+    const archMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.35,
+      roughness: 0.28,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      metalness: 0.65,
+      roughness: 0.25,
+    });
+    [-1, 1].forEach((side) => {
+      const px = side * (w / 2 - 0.14);
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(archR, 0.13, 8, 22, Math.PI), archMat);
+      arch.rotation.y = Math.PI / 2;
+      arch.position.set(px, deckH + 0.28, 0);
+      arch.castShadow = true;
+      g.add(arch);
+
+      // Decorative vertical hanger rods from arch to rail
+      for (let i = -2; i <= 2; i++) {
+        const hz = (i / 3) * (d * 0.42);
+        const hLen = Math.max(0.4, Math.sqrt(Math.max(0.1, archR * archR - hz * hz)) - 0.1);
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, hLen, 6), goldMat);
+        rod.position.set(px, deckH + 0.28 + hLen / 2, hz);
+        g.add(rod);
+      }
+
+      // Flower planter boxes along both railings
+      addBridgeFlowerPlanter(g, px + side * 0.24, deckH + 0.88, 0, Math.max(1.8, d - 1.2), true, 0xfef3c7);
+    });
+  } else if (st === 'bambu_taman') {
+    const pergolaH = Math.max(2.9, Math.min(3.8, d * 0.55 + 1.8));
+    const bambooMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.82 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 });
+    const beamCount = Math.max(3, Math.round(d / 1.8) + 1);
+    [-1, 1].forEach((side) => {
+      const px = side * (w / 2 - 0.14);
+      const topBeam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, d), bambooMat);
+      topBeam.position.set(px, deckH + pergolaH, 0);
+      topBeam.castShadow = true;
+      g.add(topBeam);
+      for (let i = 0; i < beamCount; i++) {
+        const pz = -d / 2 + 0.2 + (i / (beamCount - 1)) * (d - 0.4);
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, pergolaH, 7), bambooMat);
+        col.position.set(px, deckH + pergolaH / 2, pz);
+        col.castShadow = true;
+        g.add(col);
+      }
+      addBridgeFlowerPlanter(g, px + side * 0.25, deckH + 0.72, 0, Math.max(1.8, d - 0.9), true, 0x92400e);
+    });
+    for (let i = 0; i < beamCount; i++) {
+      const pz = -d / 2 + 0.2 + (i / (beamCount - 1)) * (d - 0.4);
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.14, 0.14), bambooMat);
+      cross.position.set(0, deckH + pergolaH + 0.12, pz);
+      cross.castShadow = true;
+      g.add(cross);
+      const vine = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.18, 0.42), leafMat);
+      vine.position.set(0, deckH + pergolaH + 0.22, pz);
+      g.add(vine);
+    }
+  } else if (st === 'modern_led') {
+    const mastH = Math.max(3.6, d * 0.72 + 1.8);
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      metalness: 0.65,
+      roughness: 0.25,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.32,
+      roughness: 0.12,
+      metalness: 0.2,
+    });
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
+    [-1, 1].forEach((side) => {
+      const px = side * (w / 2 - 0.14);
+      // Glass side parapet
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, d - 0.3), glassMat);
+      glass.position.set(px, deckH + 0.64, 0);
+      g.add(glass);
+
+      // Center cable-stay pylon mast
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, mastH, 8), steelMat);
+      mast.position.set(px, deckH + mastH / 2, 0);
+      mast.castShadow = true;
+      g.add(mast);
+
+      // Diagonal stay cables to deck ends
+      [-1, 1].forEach((dir) => {
+        const endZ = dir * (d * 0.45);
+        const start = new THREE.Vector3(px, deckH + mastH - 0.25, 0);
+        const end = new THREE.Vector3(px, deckH + 0.55, endZ);
+        const delta = new THREE.Vector3().subVectors(end, start);
+        const len = delta.length();
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 5), cableMat);
+        cable.position.copy(start).addScaledVector(delta, 0.5);
+        cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+        g.add(cable);
+      });
+    });
+    // Cross brace connecting masts near top
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.14), steelMat);
+    brace.position.set(0, deckH + mastH - 0.35, 0);
+    g.add(brace);
+  }
 
   // Support arches/piers underneath sides
   const pierGeo = new THREE.BoxGeometry(w, 0.4, 0.45);
@@ -3975,10 +4211,568 @@ export function buildJembatan(
   });
 
   if (label) {
-    const sprite = buildBuildingLabelSprite(label, '#f87171');
-    sprite.position.set(0, 2.35, 0);
+    const spriteColor =
+      st === 'modern_led'
+        ? '#38bdf8'
+        : st === 'bambu_taman'
+          ? '#4ade80'
+          : st === 'lengkung_cantik'
+            ? '#fbbf24'
+            : '#f87171';
+    const sprite = buildBuildingLabelSprite(label, spriteColor);
+    const labelY =
+      st === 'bambu_taman'
+        ? deckH + Math.max(2.9, Math.min(3.8, d * 0.55 + 1.8)) + 1.4
+        : st === 'modern_led'
+          ? deckH + Math.max(3.6, d * 0.72 + 1.8) + 0.9
+          : 2.65;
+    sprite.position.set(0, labelY, 0);
     sprite.scale.multiplyScalar(0.8);
     g.add(sprite);
+  }
+  return { group: g, lampBulbs };
+}
+
+export function buildJembatanPenyeberangan(
+  width: number,
+  depth: number,
+  height: number,
+  label?: string,
+  style?: string
+): { group: THREE.Group; lampBulbs: THREE.MeshStandardMaterial[] } {
+  const g = new THREE.Group();
+  const lampBulbs: THREE.MeshStandardMaterial[] = [];
+  const spanW = Math.max(7.5, width);
+  const deckD = Math.max(2.2, Math.min(6.0, depth));
+  const deckY = Math.max(3.6, Math.min(7.0, height || 4.6));
+  const clearH = 2.65; // headroom inside covered walkway
+  const st =
+    style === 'lengkung_cantik' || style === 'bambu_taman' || style === 'modern_led'
+      ? style
+      : 'klasik';
+
+  const frameColor =
+    st === 'lengkung_cantik'
+      ? 0xfef9c3
+      : st === 'bambu_taman'
+        ? 0x92400e
+        : st === 'modern_led'
+          ? 0x1e293b
+          : 0x0f172a;
+  const accentColor =
+    st === 'lengkung_cantik'
+      ? 0xd97706
+      : st === 'bambu_taman'
+        ? 0x15803d
+        : st === 'modern_led'
+          ? 0x0ea5e9
+          : 0x2563eb;
+  const roofColor =
+    st === 'lengkung_cantik'
+      ? 0xfefce8
+      : st === 'bambu_taman'
+        ? 0x78350f
+        : st === 'modern_led'
+          ? 0xbae6fd
+          : 0x3b82f6;
+
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd6dce3, roughness: 0.84 });
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: st === 'bambu_taman' ? 0xa16207 : 0x64748b,
+    roughness: 0.8,
+  });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: frameColor,
+    metalness: st === 'bambu_taman' ? 0.1 : 0.52,
+    roughness: st === 'bambu_taman' ? 0.78 : 0.4,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    metalness: 0.25,
+    roughness: 0.45,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: roofColor,
+    transparent: st === 'modern_led',
+    opacity: st === 'modern_led' ? 0.48 : 1,
+    roughness: st === 'modern_led' ? 0.15 : 0.55,
+    side: THREE.DoubleSide,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.28,
+    roughness: 0.15,
+  });
+
+  // Main elevated walkway slab spanning freely over the road/river
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.34, deckD), deckMat);
+  deck.position.y = deckY;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  g.add(deck);
+
+  // Structural steel/concrete fascia beams along front/back of deck
+  [-1, 1].forEach((sideZ) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(spanW + 0.16, 0.42, 0.16), accentMat);
+    beam.position.set(0, deckY + 0.04, sideZ * (deckD / 2));
+    beam.castShadow = true;
+    g.add(beam);
+  });
+
+  // Side railings + vertical cage bars along the elevated span
+  const railPostCount = Math.max(4, Math.round(spanW / 2.2) + 1);
+  [-1, 1].forEach((sideZ) => {
+    const pz = sideZ * (deckD / 2 - 0.08);
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.08, 0.08), frameMat);
+    topRail.position.set(0, deckY + 1.15, pz);
+    g.add(topRail);
+    const midRail = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.06, 0.06), frameMat);
+    midRail.position.set(0, deckY + 0.65, pz);
+    g.add(midRail);
+
+    if (st === 'modern_led') {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(spanW - 0.2, 0.85, 0.05), glassMat);
+      panel.position.set(0, deckY + 0.68, pz);
+      g.add(panel);
+    }
+
+    for (let i = 0; i < railPostCount; i++) {
+      const px = -spanW / 2 + 0.15 + (i / (railPostCount - 1)) * (spanW - 0.3);
+      const isCorner = i === 0 || i === railPostCount - 1;
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(isCorner ? 0.18 : 0.1, clearH, isCorner ? 0.18 : 0.1),
+        frameMat
+      );
+      post.position.set(px, deckY + clearH / 2 + 0.12, pz);
+      post.castShadow = true;
+      g.add(post);
+    }
+
+    // Beautification along span edges
+    if (st === 'lengkung_cantik' || st === 'bambu_taman') {
+      const planterLen = Math.max(2.0, spanW * 0.36);
+      [-spanW * 0.24, spanW * 0.24].forEach((px) => {
+        addBridgeFlowerPlanter(
+          g,
+          px,
+          deckY + 0.56,
+          sideZ * (deckD / 2 + 0.18),
+          planterLen,
+          false,
+          st === 'bambu_taman' ? 0x92400e : 0xfef3c7
+        );
+      });
+    }
+  });
+
+  // Overhead canopy / roof
+  if (st === 'bambu_taman') {
+    const beamN = Math.max(5, Math.round(spanW / 1.4));
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 });
+    for (let i = 0; i < beamN; i++) {
+      const px = -spanW / 2 + 0.15 + (i / (beamN - 1)) * (spanW - 0.3);
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, deckD + 0.65), frameMat);
+      cross.position.set(px, deckY + clearH + 0.16, 0);
+      g.add(cross);
+      if (i % 2 === 0) {
+        const vine = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, deckD + 0.5), leafMat);
+        vine.position.set(px, deckY + clearH + 0.28, 0);
+        g.add(vine);
+      }
+    }
+  } else {
+    // Arched city/modern/gold JPO canopy running along X
+    const archGeo = new THREE.CylinderGeometry(
+      deckD * 0.62,
+      deckD * 0.62,
+      spanW + 0.3,
+      14,
+      1,
+      true,
+      0,
+      Math.PI
+    );
+    const roof = new THREE.Mesh(archGeo, roofMat);
+    roof.rotation.z = Math.PI / 2;
+    roof.rotation.x = -Math.PI / 2;
+    roof.position.set(0, deckY + clearH, 0);
+    roof.castShadow = true;
+    g.add(roof);
+
+    // Decorative roof ribs
+    const ribCount = Math.max(3, Math.round(spanW / 2.8) + 1);
+    for (let i = 0; i < ribCount; i++) {
+      const px = -spanW / 2 + (i / (ribCount - 1)) * spanW;
+      const rib = new THREE.Mesh(
+        new THREE.TorusGeometry(deckD * 0.63, 0.06, 6, 16, Math.PI),
+        accentMat
+      );
+      rib.rotation.y = Math.PI / 2;
+      rib.position.set(px, deckY + clearH, 0);
+      g.add(rib);
+    }
+  }
+
+  // Night lighting strips / lanterns under canopy
+  const bulbColor =
+    st === 'modern_led' ? 0x7dd3fc : st === 'bambu_taman' ? 0xfde68a : 0xffedd5;
+  const bulbEmissive =
+    st === 'modern_led' ? 0x38bdf8 : st === 'bambu_taman' ? 0xf59e0b : 0xfbbf24;
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: bulbColor,
+    emissive: bulbEmissive,
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+  });
+  lampBulbs.push(bulbMat);
+  if (st === 'modern_led') {
+    [-1, 1].forEach((sideZ) => {
+      const ledStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(spanW - 0.3, 0.08, 0.09),
+        bulbMat
+      );
+      ledStrip.position.set(0, deckY - 0.04, sideZ * (deckD / 2 + 0.09));
+      g.add(ledStrip);
+    });
+  }
+  const lampCount = Math.max(2, Math.round(spanW / 3.8));
+  for (let i = 0; i < lampCount; i++) {
+    const px =
+      lampCount === 1
+        ? 0
+        : -spanW * 0.38 + (i / (lampCount - 1)) * (spanW * 0.76);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), bulbMat);
+    bulb.position.set(px, deckY + clearH - 0.06, 0);
+    g.add(bulb);
+  }
+
+  // Support piers & descending stairs at BOTH ends (±X), keeping central span completely clear!
+  const stairRun = Math.max(3.6, deckY * 1.05);
+  const stairW = Math.min(2.0, deckD * 0.68);
+  const stepCount = Math.max(8, Math.round(deckY / 0.38));
+
+  [-1, 1].forEach((dirX) => {
+    const pierX = dirX * (spanW / 2 - 0.36);
+    // Twin support columns + cross cap on each side of the road
+    [-deckD * 0.36, deckD * 0.36].forEach((pz) => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, deckY, 0.42), concreteMat);
+      col.position.set(pierX, deckY / 2, pz);
+      col.castShadow = true;
+      col.receiveShadow = true;
+      g.add(col);
+      // Colored base collar
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.32, 0.54), accentMat);
+      collar.position.set(pierX, 0.16, pz);
+      g.add(collar);
+    });
+
+    // Landing platform extending past main deck
+    const landX = dirX * (spanW / 2 + 0.55);
+    const landing = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, stairW + 0.3), concreteMat);
+    landing.position.set(landX, deckY - 0.03, 0);
+    landing.castShadow = true;
+    landing.receiveShadow = true;
+    g.add(landing);
+
+    // Individual stair treads descending from landing down to ground along ±X
+    const startX = dirX * (spanW / 2 + 1.15);
+    for (let s = 0; s < stepCount; s++) {
+      const t = (s + 0.5) / stepCount;
+      const sx = startX + dirX * t * stairRun;
+      const sy = deckY * (1 - t);
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(stairRun / stepCount + 0.06, 0.16, stairW),
+        concreteMat
+      );
+      step.position.set(sx, sy, 0);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      g.add(step);
+    }
+
+    // Sloped stair stringers & handrails
+    const endX = startX + dirX * stairRun;
+    const slopeLen = Math.hypot(stairRun, deckY);
+    const slopeAngle = Math.atan2(deckY, stairRun);
+    [-1, 1].forEach((sideZ) => {
+      const railZ = sideZ * (stairW / 2);
+      const handrail = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.09, 0.08), frameMat);
+      handrail.position.set((startX + endX) / 2, deckY / 2 + 0.92, railZ);
+      handrail.rotation.z = -dirX * slopeAngle;
+      g.add(handrail);
+
+      const stringer = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.18, 0.1), accentMat);
+      stringer.position.set((startX + endX) / 2, deckY / 2 - 0.06, railZ);
+      stringer.rotation.z = -dirX * slopeAngle;
+      g.add(stringer);
+    });
+
+    // End stair footing post
+    const footX = startX + dirX * (stairRun - 0.12);
+    [-1, 1].forEach((sideZ) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), frameMat);
+      post.position.set(footX, 0.52, sideZ * (stairW / 2));
+      g.add(post);
+    });
+  });
+
+  // Overhead JPO sign board facing both directions
+  const signText = (label && label.trim()) || 'JPO PENYEBERANGAN';
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 96;
+  const ctx = signCanvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle =
+      st === 'modern_led'
+        ? '#0f172a'
+        : st === 'bambu_taman'
+          ? '#14532d'
+          : st === 'lengkung_cantik'
+            ? '#78350f'
+            : '#1d4ed8';
+    ctx.fillRect(0, 0, signCanvas.width, signCanvas.height);
+    ctx.strokeStyle = st === 'lengkung_cantik' ? '#fcd34d' : '#f8fafc';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, signCanvas.width - 8, signCanvas.height - 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(signText.slice(0, 26), signCanvas.width / 2, signCanvas.height / 2);
+  }
+  const signTex = new THREE.CanvasTexture(signCanvas);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    roughness: 0.4,
+    emissive: st === 'modern_led' ? 0x0ea5e9 : 0x000000,
+    emissiveMap: st === 'modern_led' ? signTex : null,
+    emissiveIntensity: st === 'modern_led' ? 0.3 : 0,
+  });
+  const signW = Math.min(spanW * 0.72, 6.4);
+  [-1, 1].forEach((sideZ) => {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(signW, 0.92, 0.14), signMat);
+    board.position.set(0, deckY + 0.56, sideZ * (deckD / 2 + 0.14));
+    g.add(board);
+  });
+
+  if (label) {
+    const sprite = buildBuildingLabelSprite(
+      label,
+      st === 'modern_led'
+        ? '#38bdf8'
+        : st === 'bambu_taman'
+          ? '#4ade80'
+          : st === 'lengkung_cantik'
+            ? '#fbbf24'
+            : '#60a5fa'
+    );
+    sprite.position.set(0, deckY + clearH + deckD * 0.65 + 1.25, 0);
+    sprite.scale.multiplyScalar(0.9);
+    g.add(sprite);
+  }
+
+  return { group: g, lampBulbs };
+}
+
+export function buildFacilityBeautification(
+  width: number,
+  depth: number,
+  style?: string
+): { group: THREE.Group; lampBulbs: THREE.MeshStandardMaterial[] } {
+  const g = new THREE.Group();
+  const lampBulbs: THREE.MeshStandardMaterial[] = [];
+  if (style !== 'teras' && style !== 'taman' && style !== 'lengkap') {
+    return { group: g, lampBulbs };
+  }
+  const w = Math.max(4.0, Math.min(36, width));
+  const d = Math.max(3.6, Math.min(32, depth));
+  const hasTeras = style === 'teras' || style === 'lengkap';
+  const hasTaman = style === 'taman' || style === 'lengkap';
+
+  if (hasTeras) {
+    const porchD = Math.min(3.0, Math.max(1.8, d * 0.28));
+    const porchW = Math.min(w * 0.96, Math.max(3.8, w - 0.3));
+    const porchZ = d / 2 + porchD / 2 - 0.08;
+    const roofH = 2.65;
+
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xe7dfd1, roughness: 0.78 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.8 });
+
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(porchW, 0.22, porchD), tileMat);
+    floor.position.set(0, 0.11, porchZ);
+    floor.receiveShadow = true;
+    g.add(floor);
+
+    const step = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.6, porchW * 0.45), 0.1, 0.42), tileMat);
+    step.position.set(0, 0.05, porchZ + porchD / 2 + 0.18);
+    step.receiveShadow = true;
+    g.add(step);
+
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(porchW + 0.4, 0.14, porchD + 0.45),
+      roofMat
+    );
+    roof.position.set(0, roofH + 0.12, porchZ + 0.06);
+    roof.rotation.x = 0.14;
+    roof.castShadow = true;
+    g.add(roof);
+
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(porchW + 0.42, 0.16, 0.1), trimMat);
+    fascia.position.set(0, roofH - 0.05, porchZ + porchD / 2 + 0.24);
+    g.add(fascia);
+
+    const pCount = porchW > 10 ? 4 : porchW > 6.2 ? 3 : 2;
+    for (let i = 0; i < pCount; i++) {
+      const px = -porchW / 2 + 0.28 + (i / (pCount - 1)) * (porchW - 0.56);
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, roofH, 0.16), pillarMat);
+      col.position.set(px, roofH / 2 + 0.12, porchZ + porchD / 2 - 0.18);
+      col.castShadow = true;
+      g.add(col);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), trimMat);
+      plinth.position.set(px, 0.28, porchZ + porchD / 2 - 0.18);
+      g.add(plinth);
+    }
+
+    const benchX = porchW * 0.28;
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.5, porchW * 0.26), 0.1, 0.45), woodMat);
+    bench.position.set(benchX, 0.52, porchZ - porchD * 0.12);
+    g.add(bench);
+    [-0.45, 0.45].forEach((lx) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.4, 0.36), pillarMat);
+      leg.position.set(benchX + lx * Math.min(1, porchW * 0.2), 0.3, porchZ - porchD * 0.12);
+      g.add(leg);
+    });
+
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xffedd5,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.45,
+      roughness: 0.2,
+    });
+    lampBulbs.push(bulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), bulbMat);
+    bulb.position.set(0, roofH - 0.18, porchZ + 0.1);
+    g.add(bulb);
+  }
+
+  if (hasTaman) {
+    const flankZ = hasTeras ? d / 2 + 1.15 : d / 2 + 0.45;
+    const sideLen = Math.max(2.0, Math.min(7.5, d * 0.65));
+    [-1, 1].forEach((side) => {
+      addBridgeFlowerPlanter(g, side * (w / 2 + 0.42), 0.16, 0, sideLen, true, 0xfef3c7);
+      addBridgeFlowerPlanter(
+        g,
+        side * Math.max(1.5, w * 0.3),
+        0.16,
+        flankZ + 0.55,
+        Math.min(2.2, w * 0.28),
+        false,
+        0xfde68a
+      );
+    });
+    const potMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+    [-1, 1].forEach((side) => {
+      const cx = side * (w / 2 + 0.35);
+      const cz = flankZ + 0.65;
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.36, 7), potMat);
+      pot.position.set(cx, 0.18, cz);
+      pot.castShadow = true;
+      g.add(pot);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), bushMat);
+      bush.position.set(cx, 0.56, cz);
+      bush.castShadow = true;
+      g.add(bush);
+    });
+  }
+
+  return { group: g, lampBulbs };
+}
+
+export function buildSidewalkFlowerBox(): THREE.Group {
+  const g = new THREE.Group();
+  addBridgeFlowerPlanter(g, 0, 0.18, 0, 1.35, true, 0xfef3c7);
+  return g;
+}
+
+export function buildSidewalkBench(): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.45 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 1.35), woodMat);
+  seat.position.y = 0.44;
+  seat.castShadow = true;
+  g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.38, 1.35), woodMat);
+  back.position.set(-0.2, 0.72, 0);
+  back.rotation.z = -0.18;
+  g.add(back);
+  [-0.5, 0.5].forEach((lz) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.42, 0.08), ironMat);
+    leg.position.set(0, 0.21, lz);
+    g.add(leg);
+  });
+  return g;
+}
+
+export function buildSidewalkBollard(): {
+  group: THREE.Group;
+  bulbMat: THREE.MeshStandardMaterial;
+} {
+  const g = new THREE.Group();
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.38 });
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffedd5,
+    emissive: 0xfbbf24,
+    emissiveIntensity: 0.5,
+    roughness: 0.2,
+  });
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 1.05, 8), postMat);
+  post.position.y = 0.525;
+  post.castShadow = true;
+  g.add(post);
+  const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 8), bulbMat);
+  bulb.position.y = 1.08;
+  g.add(bulb);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 8), postMat);
+  cap.position.y = 1.22;
+  g.add(cap);
+  return { group: g, bulbMat };
+}
+
+export function buildRiverStiltsFoundation(
+  width: number,
+  depth: number,
+  elevateY: number
+): THREE.Group {
+  const g = new THREE.Group();
+  const w = Math.max(3.6, width);
+  const d = Math.max(3.6, depth);
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
+  const darkColMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92 });
+
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.28, d + 0.35), concreteMat);
+  slab.position.y = elevateY - 0.14;
+  slab.castShadow = true;
+  slab.receiveShadow = true;
+  g.add(slab);
+
+  const colH = elevateY + 0.35;
+  const xs = w > 11 ? [-w * 0.44, 0, w * 0.44] : [-w * 0.42, w * 0.42];
+  const zs = d > 11 ? [-d * 0.44, 0, d * 0.44] : [-d * 0.42, d * 0.42];
+  for (const px of xs) {
+    for (const pz of zs) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, colH, 0.42), darkColMat);
+      col.position.set(px, elevateY - colH / 2 - 0.1, pz);
+      col.castShadow = true;
+      g.add(col);
+    }
   }
   return g;
 }

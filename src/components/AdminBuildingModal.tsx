@@ -44,6 +44,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'minimarket', label: 'Indomaret', note: 'Minimarket kanopi merah-biru-kuning' },
   { id: 'billboard', label: 'Billboard Jalan', note: 'Reklame tiang bisa pasang gambar' },
   { id: 'jembatan', label: 'Jembatan Sungai', note: 'Bisa dilewati melintasi sungai' },
+  { id: 'jembatan_penyeberangan', label: 'JPO (Penyeberangan)', note: 'Melintas di atas jalan/sungai' },
   { id: 'keramba_ikan', label: 'Ternak Ikan', note: 'Keramba jaring apung di sungai' },
   { id: 'tanaman_sayur', label: 'Tanaman Sayur', note: 'Bedengan kangkung, sawi & tomat' },
   { id: 'tanaman_hias', label: 'Tanaman Hias', note: 'Pot bunga & taman hias' },

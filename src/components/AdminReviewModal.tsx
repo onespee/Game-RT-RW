@@ -69,6 +69,7 @@ const KIND_LABEL: Record<string, string> = {
   minimarket: 'Indomaret / Minimarket',
   billboard: 'Billboard Jalan',
   jembatan: 'Jembatan Sungai',
+  jembatan_penyeberangan: 'Jembatan Penyeberangan (JPO)',
   keramba_ikan: 'Ternak Ikan (Keramba)',
   tanaman_sayur: 'Tanaman Sayur',
   tanaman_hias: 'Tanaman Hias',

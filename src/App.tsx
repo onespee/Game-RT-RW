@@ -433,6 +433,13 @@ export default function App() {
   const [day, setDay] = useState(1);
   const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
   const [weather, setWeather] = useState<WeatherInfo>(FALLBACK_WEATHER);
+  const [floodStatus, setFloodStatus] = useState<{
+    raining: boolean;
+    flooded: boolean;
+    hasRiver: boolean;
+    totalDrains: number;
+    connectedDrains: number;
+  }>({ raining: false, flooded: false, hasRiver: false, totalDrains: 0, connectedDrains: 0 });
   const [prayerSchedule, setPrayerSchedule] = useState<PrayerSchedule>(FALLBACK_PRAYER_SCHEDULE);
   const [adzanBanner, setAdzanBanner] = useState<{ name: PrayerName; timeStr: string } | null>(null);
   const [damagedFacilities, setDamagedFacilities] = useState<FacilityDamage[]>(() => loadSavedDamages());
@@ -1215,6 +1222,7 @@ export default function App() {
           onContextLost: setContextLost,
           onThreatEvent: (ev) => onThreatEventRef.current(ev),
           onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
+          onFloodChange: setFloodStatus,
         }
       );
       createdEngine = engine;
@@ -2754,6 +2762,7 @@ export default function App() {
       name: string;
       kind?: CustomRoadKind;
       width?: number;
+      style?: string;
       points: Array<{ lat: number; lon: number }>;
     }): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
@@ -2808,6 +2817,7 @@ export default function App() {
       rotDeg: number;
       polygon?: Array<{ lat: number; lon: number }>;
       imageUrl?: string;
+      style?: string;
     }): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await createCustomBuilding(input, code);
@@ -4281,6 +4291,22 @@ export default function App() {
                   <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[92px]">
                     {weather.label} {weather.tempC}°
                   </span>
+                  {floodStatus.raining && (
+                    <span
+                      className={`ml-0.5 rounded-full px-1.5 py-[1px] text-[9.5px] font-bold whitespace-nowrap ${
+                        floodStatus.flooded
+                          ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50'
+                          : 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
+                      }`}
+                      title={
+                        floodStatus.flooded
+                          ? 'Buat Saluran Air mengarah ke Sungai di Peta agar bebas banjir saat hujan.'
+                          : 'Saluran air terhubung ke sungai — wilayah aman dari banjir.'
+                      }
+                    >
+                      {floodStatus.flooded ? 'Banjir · Butuh Got' : 'Bebas Banjir'}
+                    </span>
+                  )}
                   {adminStatus.authenticated && adminToken && (
                     <button
                       type="button"

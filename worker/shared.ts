@@ -61,6 +61,7 @@ export const ALLOWED_KINDS = new Set([
   'minimarket',
   'billboard',
   'jembatan',
+  'jembatan_penyeberangan',
   'tanaman_sayur',
   'tanaman_hias',
   'pju',
@@ -73,6 +74,7 @@ export const ALLOWED_ROAD_KINDS = new Set([
   'gang_kecil',
   'trotoar',
   'sungai',
+  'saluran_air',
 ]);
 
 export const ALLOWED_ROLES = new Set([
@@ -118,6 +120,7 @@ export type StoredCustomRoad = {
   name: string;
   kind?: string;
   width: number;
+  style?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 };
@@ -134,6 +137,7 @@ export type StoredCustomBuilding = {
   rotDeg: number;
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
+  style?: string;
   createdAt: number;
 };
 
@@ -377,6 +381,7 @@ const BUILDING_REWARD_MAP: Record<string, number> = {
   billboard: 20000,
   ruko: 75000,
   jembatan: 35000,
+  jembatan_penyeberangan: 45000,
   keramba_ikan: 30000,
   tanaman_sayur: 15000,
   tanaman_hias: 12000,
@@ -389,6 +394,7 @@ const ROAD_REWARD_MAP: Record<string, number> = {
   gang_kecil: 12000,
   trotoar: 12000,
   sungai: 20000,
+  saluran_air: 14000,
 };
 
 export function getBuildingCommission(kind: string): number {
@@ -513,6 +519,38 @@ export function sanitizeBillboardImageUrl(raw: unknown): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   return BILLBOARD_URL_RE.test(trimmed) ? trimmed : undefined;
+}
+
+const ALLOWED_BRIDGE_STYLES = new Set([
+  'klasik',
+  'lengkung_cantik',
+  'bambu_taman',
+  'modern_led',
+  'standar',
+  'teras',
+  'taman',
+  'lengkap',
+]);
+
+export function sanitizeBridgeStyle(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return ALLOWED_BRIDGE_STYLES.has(trimmed) ? trimmed : undefined;
+}
+
+const ALLOWED_ROAD_STYLES = new Set([
+  'standar',
+  'bunga',
+  'lampu_bangku',
+  'lengkap',
+]);
+
+export function sanitizeRoadStyle(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return ALLOWED_ROAD_STYLES.has(trimmed) ? trimmed : undefined;
 }
 
 export function detectImageExtension(

@@ -347,7 +347,8 @@ export function mergeCustomRoadsIntoMap(
       id: cr.id,
       name: cr.name,
       kind: cr.kind ?? 'gang_sedang',
-      width: Math.min(14, Math.max(1.5, cr.width || 5.2)),
+      width: Math.min(14, Math.max(cr.kind === 'saluran_air' ? 0.8 : 1.5, cr.width || 5.2)),
+      ...(cr.style ? { style: cr.style } : {}),
       points: pts,
     });
   }
@@ -371,6 +372,7 @@ export function deriveOverridesFromCustomBuildings(
       label: cb.label,
       kind: cb.kind,
       ...(cb.imageUrl ? { imageUrl: cb.imageUrl } : {}),
+      ...(cb.style ? { style: cb.style } : {}),
     };
   }
   return map;
@@ -788,6 +790,7 @@ export async function createCustomRoad(
     name: string;
     kind?: CustomRoadKind;
     width?: number;
+    style?: string;
     points: Array<{ lat: number; lon: number }>;
   },
   room?: string
@@ -888,6 +891,7 @@ export async function createCustomBuilding(
     rotDeg?: number;
     polygon?: Array<{ lat: number; lon: number }>;
     imageUrl?: string;
+    style?: string;
   },
   room?: string
 ): Promise<

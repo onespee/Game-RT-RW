@@ -472,6 +472,13 @@ export const BUILDING_REWARDS: Record<
     sender: 'Pak RW 05',
     guyub: 15,
   },
+  jembatan_penyeberangan: {
+    reward: 45000,
+    label: 'Jembatan Penyeberangan (JPO)',
+    shortLabel: 'JPO',
+    sender: 'Pak RW 05',
+    guyub: 18,
+  },
   keramba_ikan: {
     reward: 30000,
     label: 'Ternak Ikan (Keramba)',
@@ -564,6 +571,16 @@ export const ROAD_KIND_META: Record<
     reward: 20000,
     guyub: 8,
     placeholder: 'Nama sungai (mis. Kali Brantas / Selokan RT)',
+  },
+  saluran_air: {
+    label: 'Saluran Air / Got',
+    shortLabel: 'Saluran Air',
+    defaultWidth: 1.4,
+    color: '#06b6d4',
+    note: 'Arahkan ke sungai agar bebas banjir saat hujan',
+    reward: 14000,
+    guyub: 8,
+    placeholder: 'Nama saluran (mis. Got Gang 18 ke Sungai)',
   },
 };
 

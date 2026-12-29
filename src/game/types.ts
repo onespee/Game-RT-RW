@@ -33,6 +33,7 @@ export interface MapRoad {
   name: string;
   kind: string;
   width: number;
+  style?: string;
   points: Vec2[];
 }
 
@@ -41,13 +42,15 @@ export type CustomRoadKind =
   | 'gang_sedang'
   | 'gang_kecil'
   | 'trotoar'
-  | 'sungai';
+  | 'sungai'
+  | 'saluran_air';
 
 export interface CustomRoad {
   id: string;
   name: string;
   kind?: CustomRoadKind;
   width: number;
+  style?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 }
@@ -64,6 +67,7 @@ export interface CustomBuilding {
   rotDeg: number;
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
+  style?: string;
   createdAt: number;
 }
 
@@ -79,10 +83,55 @@ export type BuildingKind =
   | 'minimarket'
   | 'billboard'
   | 'jembatan'
+  | 'jembatan_penyeberangan'
   | 'tanaman_sayur'
   | 'tanaman_hias'
   | 'pju'
   | 'keramba_ikan';
+
+export type BridgeStyle = 'klasik' | 'lengkung_cantik' | 'bambu_taman' | 'modern_led';
+
+export interface BridgeStyleOption {
+  id: BridgeStyle;
+  label: string;
+  hint: string;
+  swatch: string;
+}
+
+export const BRIDGE_STYLE_OPTIONS: BridgeStyleOption[] = [
+  { id: 'klasik', label: 'Klasik', hint: 'Kayu / besi', swatch: '#f87171' },
+  { id: 'lengkung_cantik', label: 'Lengkung Bunga', hint: 'Putih emas + lentera', swatch: '#fbbf24' },
+  { id: 'bambu_taman', label: 'Pergola Taman', hint: 'Kayu asri + bunga', swatch: '#4ade80' },
+  { id: 'modern_led', label: 'Modern LED', hint: 'Kabel + lampu LED', swatch: '#38bdf8' },
+];
+
+export type FacilityStyle = 'standar' | 'teras' | 'taman' | 'lengkap';
+
+export const FACILITY_STYLE_OPTIONS: Array<{
+  id: FacilityStyle;
+  label: string;
+  hint: string;
+  swatch: string;
+}> = [
+  { id: 'standar', label: 'Standar', hint: 'Bangunan normal', swatch: '#94a3b8' },
+  { id: 'teras', label: 'Teras / Serambi', hint: 'Kanopi, tiang & bangku', swatch: '#f59e0b' },
+  { id: 'taman', label: 'Taman Bunga', hint: 'Pot & bedengan bunga', swatch: '#4ade80' },
+  { id: 'lengkap', label: 'Teras + Taman', hint: 'Serambi, lampu & bunga', swatch: '#ec4899' },
+];
+
+export type TrotoarStyle = 'standar' | 'bunga' | 'lampu_bangku' | 'lengkap';
+
+export const TROTOAR_STYLE_OPTIONS: Array<{
+  id: TrotoarStyle;
+  label: string;
+  hint: string;
+  swatch: string;
+}> = [
+  { id: 'standar', label: 'Standar', hint: 'Paving beton rapi', swatch: '#cbd5e1' },
+  { id: 'bunga', label: 'Taman Bunga', hint: 'Pot bunga di pinggir', swatch: '#f472b6' },
+  { id: 'lampu_bangku', label: 'Bangku & Lampu', hint: 'Lampu taman & kursi', swatch: '#facc15' },
+  { id: 'lengkap', label: 'Lengkap', hint: 'Bunga, lampu & kursi', swatch: '#34d399' },
+];
 
 export type PjuPower = 'kecil' | 'sedang' | 'besar';
 
@@ -151,6 +200,7 @@ export interface BuildingOverride {
   label: string;
   kind: BuildingKind;
   imageUrl?: string;
+  style?: string;
   demolished?: boolean;
 }
 

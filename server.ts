@@ -53,6 +53,7 @@ const ALLOWED_KINDS = new Set([
   'minimarket',
   'billboard',
   'jembatan',
+  'jembatan_penyeberangan',
   'tanaman_sayur',
   'tanaman_hias',
   'pju',
@@ -65,6 +66,7 @@ const ALLOWED_ROAD_KINDS = new Set([
   'gang_kecil',
   'trotoar',
   'sungai',
+  'saluran_air',
 ]);
 
 const ALLOWED_ROLES = new Set([
@@ -104,6 +106,7 @@ type StoredCustomRoad = {
   name: string;
   kind?: string;
   width: number;
+  style?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 };
@@ -119,6 +122,7 @@ type StoredCustomBuilding = {
   rotDeg: number;
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
+  style?: string;
   createdAt: number;
 };
 type FacilityLevels = {
@@ -300,6 +304,7 @@ const BUILDING_REWARD_SERVER: Record<string, number> = {
   billboard: 20000,
   ruko: 75000,
   jembatan: 35000,
+  jembatan_penyeberangan: 45000,
   keramba_ikan: 30000,
   tanaman_sayur: 15000,
   tanaman_hias: 12000,
@@ -312,6 +317,7 @@ const ROAD_REWARD_SERVER: Record<string, number> = {
   gang_kecil: 12000,
   trotoar: 12000,
   sungai: 20000,
+  saluran_air: 14000,
 };
 
 function getBuildingCommissionServer(kind: string): number {
@@ -1009,6 +1015,38 @@ function sanitizeBillboardImageUrl(raw: unknown): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   return BILLBOARD_URL_RE.test(trimmed) ? trimmed : undefined;
+}
+
+const ALLOWED_BRIDGE_STYLES = new Set([
+  'klasik',
+  'lengkung_cantik',
+  'bambu_taman',
+  'modern_led',
+  'standar',
+  'teras',
+  'taman',
+  'lengkap',
+]);
+
+function sanitizeBridgeStyle(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return ALLOWED_BRIDGE_STYLES.has(trimmed) ? trimmed : undefined;
+}
+
+const ALLOWED_ROAD_STYLES = new Set([
+  'standar',
+  'bunga',
+  'lampu_bangku',
+  'lengkap',
+]);
+
+function sanitizeRoadStyle(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return ALLOWED_ROAD_STYLES.has(trimmed) ? trimmed : undefined;
 }
 
 function safeUploadFile(filename: string): string {
@@ -2534,11 +2572,13 @@ async function startServer() {
     const rawKind = String(body.kind ?? 'gang_sedang').trim();
     const kind = ALLOWED_ROAD_KINDS.has(rawKind) ? rawKind : 'gang_sedang';
     const rawWidth = Number(body.width ?? 5.2);
-    const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(1.5, rawWidth)) : 5.2;
+    const minW = kind === 'saluran_air' ? 0.8 : 1.5;
+    const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(minW, rawWidth)) : 5.2;
+    const style = sanitizeRoadStyle(body.style);
     const rawPoints = body.points;
 
     if (!name) {
-      res.status(400).json({ error: 'Isi nama jalur terlebih dahulu (mis. Jl. Dinoyo, Trotoar, Sungai).' });
+      res.status(400).json({ error: 'Isi nama jalur terlebih dahulu (mis. Jl. Dinoyo, Trotoar, Sungai, Saluran Air).' });
       return;
     }
     if (!Array.isArray(rawPoints) || rawPoints.length < 2 || rawPoints.length > 30) {
@@ -2570,6 +2610,7 @@ async function startServer() {
       name,
       kind,
       width: Math.round(width * 10) / 10,
+      ...(style ? { style } : {}),
       points,
       createdAt: Date.now(),
     };
@@ -2663,6 +2704,7 @@ async function startServer() {
     const height = Number.isFinite(rawH) ? Math.min(30, Math.max(0.5, rawH)) : 4.2;
     const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
     const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
+    const style = sanitizeBridgeStyle(body.style);
     let polygon: Array<{ lat: number; lon: number }> | undefined;
     if (Array.isArray(body.polygon)) {
       const pts: Array<{ lat: number; lon: number }> = [];
@@ -2693,6 +2735,7 @@ async function startServer() {
       rotDeg: Math.round(rotDeg),
       ...(polygon ? { polygon } : {}),
       ...(imageUrl ? { imageUrl } : {}),
+      ...(style ? { style } : {}),
       createdAt: Date.now(),
     };
 
@@ -2779,6 +2822,12 @@ async function startServer() {
           ? undefined
           : sanitizeBillboardImageUrl(body.imageUrl)
         : prev.imageUrl;
+    const nextStyle =
+      body.style !== undefined
+        ? body.style === null || body.style === ''
+          ? undefined
+          : sanitizeBridgeStyle(body.style)
+        : prev.style;
 
     let nextPolygon = prev.polygon;
     if (body.polygon === null) {
@@ -2812,6 +2861,7 @@ async function startServer() {
       rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
       polygon: nextPolygon,
       imageUrl: nextImageUrl,
+      ...(nextStyle ? { style: nextStyle } : { style: undefined }),
     };
     if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
       res.status(400).json({
