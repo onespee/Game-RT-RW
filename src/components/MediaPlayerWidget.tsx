@@ -54,9 +54,27 @@ const QUICK_RADIO_QUERIES = ['malang', 'jawa', 'dangdut', 'pop', 'jazz', 'lofi']
 const SAVED_YT_KEY = 'oyiker_saved_youtube_v1';
 const RADIO_VOL_KEY = 'oyiker_radio_volume_v1';
 const GAME_VOL_KEY = 'oyiker_game_volume_v1';
+const YT_VOL_KEY = 'oyiker_yt_volume_v1';
+const YT_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
 
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const YT_LIST_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+function ensureYoutubeJsApi(embedUrl: string): string {
+  try {
+    const parsed = new URL(embedUrl);
+    if (parsed.origin !== YT_EMBED_ORIGIN || !parsed.pathname.startsWith('/embed/')) {
+      return embedUrl;
+    }
+    parsed.searchParams.set('enablejsapi', '1');
+    if (typeof window !== 'undefined' && window.location.origin.startsWith('http')) {
+      parsed.searchParams.set('origin', window.location.origin);
+    }
+    return parsed.toString();
+  } catch {
+    return embedUrl;
+  }
+}
 
 function isSafeHttpsUrl(raw: string): string | null {
   const trimmed = raw.trim();
@@ -146,6 +164,7 @@ interface RadioBrowserStation {
 
 interface MediaPlayerWidgetProps {
   open: boolean;
+  onOpen?: () => void;
   onClose: () => void;
   gameMuted: boolean;
   onToggleGameMute: () => void;
@@ -154,6 +173,7 @@ interface MediaPlayerWidgetProps {
 
 export function MediaPlayerWidget({
   open,
+  onOpen,
   onClose,
   gameMuted,
   onToggleGameMute,
@@ -192,11 +212,24 @@ export function MediaPlayerWidget({
   });
 
   // YouTube state
+  const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytSyncTimersRef = useRef<number[]>([]);
   const [ytInput, setYtInput] = useState('');
   const [ytTitleInput, setYtTitleInput] = useState('');
   const [ytError, setYtError] = useState<string | null>(null);
   const [activeYt, setActiveYt] = useState<SavedYoutubeItem | null>(null);
   const [ytMinimized, setYtMinimized] = useState(false);
+  const [ytVolume, setYtVolume] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(YT_VOL_KEY));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 0.7;
+  });
+  const ytVolumeRef = useRef(ytVolume);
+  ytVolumeRef.current = ytVolume;
   const [savedYt, setSavedYt] = useState<SavedYoutubeItem[]>(() => {
     try {
       const raw = localStorage.getItem(SAVED_YT_KEY);
@@ -215,6 +248,63 @@ export function MediaPlayerWidget({
     }
   });
 
+  const postYtCommand = (func: string, args: unknown[] = []) => {
+    const win = ytIframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(JSON.stringify({ event: 'command', func, args }), YT_EMBED_ORIGIN);
+  };
+
+  const applyYtVolume = (vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    postYtCommand('setVolume', [Math.round(clamped * 100)]);
+    postYtCommand(clamped <= 0 ? 'mute' : 'unMute');
+  };
+
+  const clearYtSyncTimers = () => {
+    for (const id of ytSyncTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    ytSyncTimersRef.current = [];
+  };
+
+  const handleYtIframeLoad = () => {
+    clearYtSyncTimers();
+    const win = ytIframeRef.current?.contentWindow;
+    if (win) {
+      win.postMessage(
+        JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+        YT_EMBED_ORIGIN
+      );
+    }
+    // Retry briefly so volume applies even if YouTube player initializes after iframe load
+    ytSyncTimersRef.current = [
+      window.setTimeout(() => applyYtVolume(ytVolumeRef.current), 350),
+      window.setTimeout(() => applyYtVolume(ytVolumeRef.current), 1100),
+      window.setTimeout(() => applyYtVolume(ytVolumeRef.current), 2200),
+    ];
+  };
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== YT_EMBED_ORIGIN) return;
+      if (!ytIframeRef.current || e.source !== ytIframeRef.current.contentWindow) return;
+      if (typeof e.data !== 'string') return;
+      try {
+        const msg = JSON.parse(e.data) as { event?: string };
+        if (msg.event === 'onReady') {
+          applyYtVolume(ytVolumeRef.current);
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      clearYtSyncTimers();
+      window.removeEventListener('message', onMessage);
+    };
+  }, []);
+
   // Apply persisted game volume on mount
   useEffect(() => {
     audio.setVolume(gameVolume);
@@ -231,6 +321,16 @@ export function MediaPlayerWidget({
       // ignore
     }
   }, [radioVolume]);
+
+  // Apply and persist YouTube volume
+  useEffect(() => {
+    applyYtVolume(ytVolume);
+    try {
+      localStorage.setItem(YT_VOL_KEY, String(ytVolume));
+    } catch {
+      // ignore
+    }
+  }, [ytVolume]);
 
   // Report current playing label to HUD button
   useEffect(() => {
@@ -418,7 +518,14 @@ export function MediaPlayerWidget({
     }
   };
 
-  const showFloatingYt = useMemo(() => Boolean(activeYt) && (!open || ytMinimized), [activeYt, open, ytMinimized]);
+  const showFloatingYt = useMemo(
+    () => Boolean(activeYt) && (!open || ytMinimized || tab !== 'youtube'),
+    [activeYt, open, ytMinimized, tab]
+  );
+  const activeYtEmbedUrl = useMemo(
+    () => (activeYt ? ensureYoutubeJsApi(activeYt.embedUrl) : ''),
+    [activeYt]
+  );
 
   return (
     <>
@@ -436,19 +543,28 @@ export function MediaPlayerWidget({
         }}
       />
 
-      {/* Compact corner YouTube player stays visible & keeps playing while you roam Dinoyo */}
+      {/* Compact YouTube player tucked neatly below the minimap so it never covers mobile buttons */}
       {showFloatingYt && activeYt && (
-        <div className="pointer-events-auto absolute right-3 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+88px)] z-35 w-[212px] overflow-hidden rounded-xl border border-white/20 bg-[#151b23]/95 shadow-2xl">
-          <div className="flex items-center justify-between gap-1 bg-black/50 px-2 py-1 text-[10px] text-white/90">
+        <div
+          className="pointer-events-auto absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.5rem,env(safe-area-inset-top))+88px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+96px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] lg:left-[max(1.25rem,env(safe-area-inset-left))] lg:top-[calc(max(1rem,env(safe-area-inset-top))+114px)] z-[25] w-[144px] sm:w-[164px] landscape-short:w-[132px] lg:w-[200px] overflow-hidden rounded-xl border border-white/20 bg-[#151b23]/95 shadow-xl"
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-1 bg-black/55 px-1.5 py-0.5 text-[9px] text-white/90">
             <span className="truncate font-semibold">{activeYt.label}</span>
             <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
-                onClick={() => setYtMinimized(false)}
+                onClick={() => {
+                  setTab('youtube');
+                  setYtMinimized(false);
+                  if (!open) onOpen?.();
+                }}
                 className="rounded p-0.5 text-white/75 hover:bg-white/10"
                 aria-label="Perbesar YouTube"
               >
-                <Maximize2 className="h-3 w-3" />
+                <Maximize2 className="h-2.5 w-2.5" />
               </button>
               <button
                 type="button"
@@ -456,15 +572,17 @@ export function MediaPlayerWidget({
                 className="rounded p-0.5 text-white/75 hover:bg-white/10"
                 aria-label="Tutup YouTube"
               >
-                <X className="h-3 w-3" />
+                <X className="h-2.5 w-2.5" />
               </button>
             </div>
           </div>
           <div className="aspect-video w-full bg-black">
             <iframe
-              key={activeYt.embedUrl}
-              src={activeYt.embedUrl}
+              ref={ytIframeRef}
+              key={activeYtEmbedUrl}
+              src={activeYtEmbedUrl}
               title={activeYt.label}
+              onLoad={handleYtIframeLoad}
               className="h-full w-full border-0"
               allow="autoplay; encrypted-media; picture-in-picture"
               allowFullScreen
@@ -503,7 +621,7 @@ export function MediaPlayerWidget({
               [
                 { id: 'radio', label: 'Radio' },
                 { id: 'youtube', label: 'YouTube' },
-                { id: 'suara', label: 'Suara Game' },
+                { id: 'suara', label: 'Suara' },
               ] as const
             ).map((t) => (
               <button
@@ -735,9 +853,11 @@ export function MediaPlayerWidget({
                     </div>
                     <div className="aspect-video w-full">
                       <iframe
-                        key={activeYt.embedUrl}
-                        src={activeYt.embedUrl}
+                        ref={ytIframeRef}
+                        key={activeYtEmbedUrl}
+                        src={activeYtEmbedUrl}
                         title={activeYt.label}
+                        onLoad={handleYtIframeLoad}
                         className="h-full w-full border-0"
                         allow="autoplay; encrypted-media; picture-in-picture"
                         allowFullScreen
@@ -781,9 +901,25 @@ export function MediaPlayerWidget({
                   </div>
                 )}
 
+                <label className="flex items-center gap-2 pt-1 text-[10px] text-white/70">
+                  <span className="w-16 shrink-0">Vol YouTube</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={ytVolume}
+                    onChange={(e) => setYtVolume(Number(e.target.value))}
+                    className="h-1.5 flex-1 accent-rose-400"
+                  />
+                  <span className="w-7 text-right font-mono tabular-nums">
+                    {Math.round(ytVolume * 100)}%
+                  </span>
+                </label>
+
                 <p className="text-[9px] leading-relaxed text-white/45">
-                  Tutup panel ini untuk lanjut main — video YouTube otomatis mengecil di pojok dan
-                  tetap berputar.
+                  Tutup panel ini untuk lanjut main — video YouTube otomatis mengecil di bawah peta
+                  dan tetap berputar.
                 </p>
               </>
             )}
@@ -846,6 +982,22 @@ export function MediaPlayerWidget({
                     value={radioVolume}
                     onChange={(e) => setRadioVolume(Number(e.target.value))}
                     className="h-1.5 w-full accent-[#fcd34d]"
+                  />
+                </label>
+
+                <label className="block space-y-1 text-[10px] text-white/75">
+                  <div className="flex justify-between">
+                    <span>Volume YouTube</span>
+                    <span className="font-mono tabular-nums">{Math.round(ytVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={ytVolume}
+                    onChange={(e) => setYtVolume(Number(e.target.value))}
+                    className="h-1.5 w-full accent-rose-400"
                   />
                 </label>
               </div>

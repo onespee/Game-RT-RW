@@ -4739,6 +4739,7 @@ export default function App() {
               <Suspense fallback={null}>
                 <MediaPlayerWidget
                   open={mediaOpen}
+                  onOpen={() => setMediaOpen(true)}
                   onClose={() => setMediaOpen(false)}
                   gameMuted={muted}
                   onToggleGameMute={toggleMute}
