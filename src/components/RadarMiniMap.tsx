@@ -53,13 +53,17 @@ export function RadarMiniMap({
   const [tileTick, setTileTick] = useState(0);
   const [pulsePhase, setPulsePhase] = useState(0);
 
-  // Smooth pulsing ring only while a maling/preman is active (zero idle overhead)
+  // Smooth pulsing ring only while a maling/preman is active (throttled ~16fps to stay light on mobile)
   useEffect(() => {
     if (!activeThreat) return;
     let raf = 0;
     const start = performance.now();
+    let lastEmit = 0;
     const step = (now: number) => {
-      setPulsePhase(((now - start) / 900) % 1);
+      if (now - lastEmit >= 60) {
+        lastEmit = now;
+        setPulsePhase(((now - start) / 900) % 1);
+      }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -367,7 +371,7 @@ export function RadarMiniMap({
         e.stopPropagation();
         onOpenFullMap();
       }}
-      className="pointer-events-auto relative h-[80px] w-[80px] landscape-short:h-[62px] landscape-short:w-[62px] lg:h-[104px] lg:w-[104px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
+      className="pointer-events-auto relative h-[68px] w-[68px] sm:h-[80px] sm:w-[80px] landscape-short:h-[60px] landscape-short:w-[60px] lg:h-[104px] lg:w-[104px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
       aria-label={
         activeThreat
           ? `Peringatan ${isMaling ? 'Maling' : 'Preman'} ${threatDist} meter - Buka Peta Lengkap`
@@ -389,7 +393,7 @@ export function RadarMiniMap({
       )}
       <canvas ref={canvasRef} className="pointer-events-none relative block h-full w-full rounded-full" />
       <span
-        className={`pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border px-1.5 text-[9px] font-bold tracking-wide ${
+        className={`pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border px-1.5 text-[8.5px] sm:text-[9px] font-bold tracking-wide ${
           activeThreat
             ? isMaling
               ? 'border-red-300/60 bg-red-600 text-white shadow-[0_0_8px_rgba(239,68,68,0.8)]'

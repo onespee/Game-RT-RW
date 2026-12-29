@@ -300,6 +300,7 @@ export class KampungEngine {
     frameIdx: number;
   }> = [];
   private isSoftwareGl: boolean;
+  private isMobileDevice: boolean;
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
@@ -529,6 +530,9 @@ export class KampungEngine {
   private callbacks: EngineCallbacks;
   private lastPromptKey = '';
   private telemetryTimer = 0;
+  private lastTelemetryKey = '';
+  private occlusionTimer = 0;
+  private lastCenterBlocked = false;
 
   constructor(
     container: HTMLElement,
@@ -552,18 +556,26 @@ export class KampungEngine {
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
+    this.isMobileDevice = (() => {
+      const coarse =
+        typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      const smallViewport = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820;
+      return coarse || smallViewport;
+    })();
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isMobileDevice,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
-    );
+    const maxPixelRatio = this.isSoftwareGl ? 1 : this.isMobileDevice ? 1.15 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobileDevice
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || 390, container.clientHeight || 720);
     container.appendChild(this.renderer.domElement);
 
@@ -596,10 +608,13 @@ export class KampungEngine {
     // Procedural HDRI-like Sky Dome + atmospheric particles
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
-    this.atmosphereParticles = createAtmosphereParticles(24);
+    this.atmosphereParticles = createAtmosphereParticles(this.isMobileDevice ? 12 : 24);
     this.scene.add(this.atmosphereParticles.points);
 
-    this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.textures = createProceduralTextures(
+      this.isMobileDevice ? Math.min(4, maxAniso) : maxAniso
+    );
 
     // Lighting rig (warm sun key + cool hemisphere fill)
     this.hemiLight = new THREE.HemisphereLight(0xaad8f5, 0x5c5342, 0.85);
@@ -609,9 +624,10 @@ export class KampungEngine {
     this.sunLight.position.set(22, 32, 18);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.width = 1024;
-      this.sunLight.shadow.mapSize.height = 1024;
-      this.sunLight.shadow.radius = 2.6;
+      const shadowRes = this.isMobileDevice ? 512 : 1024;
+      this.sunLight.shadow.mapSize.width = shadowRes;
+      this.sunLight.shadow.mapSize.height = shadowRes;
+      this.sunLight.shadow.radius = this.isMobileDevice ? 1.5 : 2.6;
       const d = 38;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
@@ -630,7 +646,7 @@ export class KampungEngine {
       const cw = container.clientWidth || 390;
       const ch = container.clientHeight || 720;
       const composer = new EffectComposer(this.renderer);
-      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
       composer.setSize(cw, ch);
       composer.addPass(new RenderPass(this.scene, this.camera));
 
@@ -3438,7 +3454,7 @@ export class KampungEngine {
   }
 
   private initRainSystem() {
-    const count = 420;
+    const count = this.isMobileDevice ? 200 : 420;
     const positions = new Float32Array(count * 2 * 3);
     for (let i = 0; i < count; i++) {
       const rx = (Math.random() - 0.5) * 44;
@@ -4123,41 +4139,53 @@ export class KampungEngine {
   }
 
   private updateBuildingOcclusion(dt: number, active: boolean): boolean {
-    this.blockedSet.clear();
-    let centerBlocked = false;
+    let centerBlocked = this.lastCenterBlocked;
 
     if (active && this.occlusionMeshes.length > 0) {
-      this.rayOrigin.set(this.playerX, 1.35, this.playerZ);
-      this.rayDir.copy(this.camera.position).sub(this.rayOrigin);
-      const dist = this.rayDir.length();
+      this.occlusionTimer += dt;
+      const interval = this.isMobileDevice ? 0.09 : 0.04;
+      if (this.occlusionTimer >= interval) {
+        this.occlusionTimer = 0;
+        this.blockedSet.clear();
+        centerBlocked = false;
+        this.rayOrigin.set(this.playerX, 1.35, this.playerZ);
+        this.rayDir.copy(this.camera.position).sub(this.rayOrigin);
+        const dist = this.rayDir.length();
 
-      if (dist > 1.2) {
-        this.rayDir.divideScalar(dist);
-        this.raySide.crossVectors(this.rayDir, this.rayUp).normalize();
-        const maxDist = Math.max(0.5, dist - 0.35);
+        if (dist > 1.2) {
+          this.rayDir.divideScalar(dist);
+          this.raySide.crossVectors(this.rayDir, this.rayUp).normalize();
+          const maxDist = Math.max(0.5, dist - 0.35);
 
-        this.raycaster.camera = this.camera;
-        const offsets = [0, -0.55, 0.55];
-        for (let i = 0; i < offsets.length; i++) {
-          const orig =
-            i === 0
-              ? this.rayOrigin
-              : _vCamTarget.copy(this.rayOrigin).addScaledVector(this.raySide, offsets[i]);
-          this.raycaster.set(orig, this.rayDir);
-          this.raycaster.near = 0.25;
-          this.raycaster.far = maxDist;
-          const hits = this.raycaster.intersectObjects(this.occlusionMeshes, false);
-          for (let h = 0; h < hits.length; h++) {
-            const root = this.findBuildingRoot(hits[h].object);
-            if (root) {
-              this.blockedSet.add(root);
-              if (i === 0) centerBlocked = true;
+          this.raycaster.camera = this.camera;
+          const offsets = [0, -0.55, 0.55];
+          for (let i = 0; i < offsets.length; i++) {
+            const orig =
+              i === 0
+                ? this.rayOrigin
+                : _vCamTarget.copy(this.rayOrigin).addScaledVector(this.raySide, offsets[i]);
+            this.raycaster.set(orig, this.rayDir);
+            this.raycaster.near = 0.25;
+            this.raycaster.far = maxDist;
+            const hits = this.raycaster.intersectObjects(this.occlusionMeshes, false);
+            for (let h = 0; h < hits.length; h++) {
+              const root = this.findBuildingRoot(hits[h].object);
+              if (root) {
+                this.blockedSet.add(root);
+                if (i === 0) centerBlocked = true;
+              }
             }
           }
+          this.raycaster.near = 0;
+          this.raycaster.far = Infinity;
         }
-        this.raycaster.near = 0;
-        this.raycaster.far = Infinity;
+        this.lastCenterBlocked = centerBlocked;
       }
+    } else {
+      this.blockedSet.clear();
+      centerBlocked = false;
+      this.lastCenterBlocked = false;
+      this.occlusionTimer = 1;
     }
 
     for (let i = 0; i < this.occluders.length; i++) {
@@ -4591,18 +4619,17 @@ export class KampungEngine {
     }
 
     // Dynamic wet-road sheen & sky Fresnel reflection during rain (SSR-style wet asphalt)
-    this.roadWetness = THREE.MathUtils.lerp(
-      this.roadWetness,
-      isRain ? (cond === 'deras' ? 1.0 : 0.82) : 0.0,
-      Math.min(1, dt * 0.9)
-    );
-    for (let i = 0; i < this.wetRoadMats.length; i++) {
-      const m = this.wetRoadMats[i];
-      const baseR = this.wetRoadBaseRoughness[i];
-      m.roughness = THREE.MathUtils.lerp(baseR, 0.34, this.roadWetness);
-      m.clearcoat = THREE.MathUtils.lerp(0.04, 0.92, this.roadWetness);
-      m.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.08, this.roadWetness);
-      m.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.05, this.roadWetness);
+    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.82) : 0.0;
+    if (Math.abs(targetWet - this.roadWetness) > 0.002) {
+      this.roadWetness = THREE.MathUtils.lerp(this.roadWetness, targetWet, Math.min(1, dt * 0.9));
+      for (let i = 0; i < this.wetRoadMats.length; i++) {
+        const m = this.wetRoadMats[i];
+        const baseR = this.wetRoadBaseRoughness[i];
+        m.roughness = THREE.MathUtils.lerp(baseR, 0.34, this.roadWetness);
+        m.clearcoat = THREE.MathUtils.lerp(0.04, 0.92, this.roadWetness);
+        m.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.08, this.roadWetness);
+        m.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.05, this.roadWetness);
+      }
     }
     if (this.riverWaterMat) {
       this.riverWaterMat.envMapIntensity = isRain ? 1.25 : 1.75;
@@ -5227,21 +5254,30 @@ export class KampungEngine {
     }
 
     this.telemetryTimer += dt;
-    if (this.telemetryTimer >= 0.08) {
+    const telemetryInterval = this.isMobileDevice ? 0.12 : 0.08;
+    if (this.telemetryTimer >= telemetryInterval) {
       this.telemetryTimer = 0;
-      this.callbacks.onTelemetry({
-        x: this.playerX / this.worldScale,
-        z: this.playerZ / this.worldScale,
-        yaw: this.playerYaw,
-        sprinting: isSprinting && moving,
-        activeThreat: this.activeThreat
-          ? {
-              kind: this.activeThreat.kind,
-              x: this.activeThreat.x / this.worldScale,
-              z: this.activeThreat.z / this.worldScale,
-            }
-          : null,
-      });
+      const tx = this.playerX / this.worldScale;
+      const tz = this.playerZ / this.worldScale;
+      const threat = this.activeThreat
+        ? {
+            kind: this.activeThreat.kind,
+            x: this.activeThreat.x / this.worldScale,
+            z: this.activeThreat.z / this.worldScale,
+          }
+        : null;
+      const sprintingNow = isSprinting && moving;
+      const nextKey = `${tx.toFixed(1)}_${tz.toFixed(1)}_${this.playerYaw.toFixed(2)}_${sprintingNow ? 1 : 0}_${threat ? `${threat.kind}_${threat.x.toFixed(1)}_${threat.z.toFixed(1)}` : ''}`;
+      if (nextKey !== this.lastTelemetryKey) {
+        this.lastTelemetryKey = nextKey;
+        this.callbacks.onTelemetry({
+          x: tx,
+          z: tz,
+          yaw: this.playerYaw,
+          sprinting: sprintingNow,
+          activeThreat: threat,
+        });
+      }
     }
 
       if (this.bokehPass && this.bokehPass.enabled) {
@@ -5252,7 +5288,11 @@ export class KampungEngine {
         if (bu.aperture) bu.aperture.value = this.state.charPreview ? 0.00032 : 0.00018;
       }
 
-      if (this.composer && !this.isSoftwareGl) {
+      const useComposer =
+        this.composer &&
+        !this.isSoftwareGl &&
+        (!this.isMobileDevice || Boolean(this.bokehPass?.enabled));
+      if (useComposer && this.composer) {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);

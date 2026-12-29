@@ -4317,12 +4317,12 @@ export default function App() {
                     )}
                   </div>
                 )}
-                <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2.5 py-1.5 text-[11px]">
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10.5px] sm:text-[11px]">
                   <span className="font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
                     {formatClock(minutes)} WIB
                   </span>
                   <span className="text-white/35" aria-hidden="true">·</span>
-                  <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[92px]">
+                  <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[82px] sm:max-w-[92px]">
                     {weather.label} {weather.tempC}°
                   </span>
                   {floodStatus.raining && (
@@ -4480,7 +4480,7 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2.5 py-1 text-[10px] font-mono tabular-nums">
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 rounded-2xl border border-white/12 bg-[#151b23]/84 px-2 py-1 sm:px-2.5 text-[9.5px] sm:text-[10px] font-mono tabular-nums">
                   <span className="text-[#fde68a] whitespace-nowrap">
                     {nextAdzan.name} {nextAdzan.timeStr}
                   </span>
@@ -4491,7 +4491,7 @@ export default function App() {
                 </div>
 
                 {/* Stamina slim bar + tappable security/damage status */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
                   {hasSecurityAlert && (
                     <button
                       type="button"
@@ -4543,7 +4543,7 @@ export default function App() {
                       {trafficInfo.label}
                     </span>
                   )}
-                  <div className="w-28 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">
+                  <div className="w-20 sm:w-28 h-1.5 overflow-hidden rounded-full bg-black/50 border border-white/10">
                     <div
                       className="h-full bg-[#38bdf8] origin-left transition-transform duration-150"
                       style={{ transform: `scaleX(${stamina / 100})` }}
@@ -4567,7 +4567,7 @@ export default function App() {
 
             {/* Live Adzan Banner */}
             {adzanBanner && (
-              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[460px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[460px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+118px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+100px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
                 <div>
                   <p className="text-xs font-bold text-emerald-300">
                     Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
@@ -4595,7 +4595,7 @@ export default function App() {
                   if (toast.tone === 'wa') handleOpenPhone();
                   setToast(null);
                 }}
-                className={`pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
+                className={`pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+118px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+100px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
                   toast.tone === 'wa'
                     ? 'border-[#25a366]/65 bg-[#13291f]/95 text-white'
                     : toast.tone === 'good'
@@ -4625,7 +4625,7 @@ export default function App() {
               !editingBuilding &&
               !demolishTarget &&
               !showSecurityInfo && (
-                <div className="pointer-events-auto absolute left-3 pl-safe top-[102px] landscape-short:top-[76px] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
+                <div className="pointer-events-auto absolute left-3 pl-safe top-[calc(max(0.5rem,env(safe-area-inset-top))+88px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+96px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
                   <span className="font-semibold">Label: ketuk bangunan 3D</span>
                   <button
                     type="button"
@@ -4650,7 +4650,7 @@ export default function App() {
               !demolishTarget &&
               !showSecurityInfo && (
                 <div
-                  className="pointer-events-auto absolute left-3 pl-safe top-[102px] landscape-short:top-[76px] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-red-400/70 bg-[#261114]/95 px-3 py-1.5 text-[11px] text-red-100 shadow-lg"
+                  className="pointer-events-auto absolute left-3 pl-safe top-[calc(max(0.5rem,env(safe-area-inset-top))+88px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+96px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-red-400/70 bg-[#261114]/95 px-3 py-1.5 text-[11px] text-red-100 shadow-lg"
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-300" />
@@ -4671,7 +4671,7 @@ export default function App() {
             {/* Right-edge Zoom In/Out, Label, Hancurkan & Admin Review Controls */}
             {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div
-                className="pointer-events-auto absolute right-3 pr-safe top-[120px] landscape-short:top-[76px] lg:right-5 lg:top-[128px] z-20 flex flex-col landscape-short:flex-row landscape-short:flex-wrap landscape-short:justify-end gap-1.5 landscape-short:gap-1"
+                className="pointer-events-auto absolute right-3 pr-safe top-[calc(max(0.5rem,env(safe-area-inset-top))+142px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+120px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+76px)] lg:right-5 lg:top-[128px] z-20 flex flex-col landscape-short:flex-row landscape-short:flex-wrap landscape-short:justify-end gap-1.5 landscape-short:gap-1"
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <button
@@ -4952,7 +4952,7 @@ export default function App() {
 
             {/* Incoming Balai RT Game Invite banner (outside modal) */}
             {incomingGameInvite && !balaiOpen && !activeBoardGame && (
-              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+118px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+100px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
                 <p className="text-xs font-bold text-[#fde047]">
                   Tantangan {incomingGameInvite.game === 'karambol' ? 'Karambol' : 'Catur'} dari{' '}
                   {incomingGameInvite.fromName}

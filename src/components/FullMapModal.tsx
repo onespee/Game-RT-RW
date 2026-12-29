@@ -1688,7 +1688,7 @@ export function FullMapModal({
         </div>
 
         {/* Interactive OpenStreetMap / Satellite (Leaflet) */}
-        <div className="relative flex-1 min-h-[250px] bg-[#1b2420]">
+        <div className="relative isolate overflow-hidden flex-1 min-h-[250px] bg-[#1b2420]">
           <div ref={mapElRef} className="h-full w-full z-0" />
 
           {/* Right Floating Builder Controls */}
