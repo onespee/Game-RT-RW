@@ -90,6 +90,7 @@ import {
   AuthConfig,
   AuthUser,
   fetchAuthConfig,
+  fetchCloudSessionStatus,
   loginWithGoogleCredential,
   logoutCloudSession,
   saveCloudProfile,
@@ -315,6 +316,30 @@ function writeSave(data: SavedProgress) {
   }
 }
 
+const AUTH_TOKEN_STORAGE_KEY = 'warga_dinoyo_auth_token_v1';
+const ADMIN_TOKEN_STORAGE_KEY = 'warga_dinoyo_admin_token_v1';
+
+function readStoredToken(key: string): string | null {
+  try {
+    const raw = localStorage.getItem(key)?.trim();
+    return raw ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(key: string, token: string | null) {
+  try {
+    if (token) {
+      localStorage.setItem(key, token);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
@@ -340,6 +365,12 @@ export default function App() {
   const engineRef = useRef<KampungEngine | null>(null);
   const [engineWanted, setEngineWanted] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const pendingReloadPosRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
+  const screenRef = useRef<'title' | 'playing' | 'summary'>('title');
+  const playerNameRef = useRef<string>('');
+  const roleRef = useRef<RoleId>('bapak');
+  const appearanceRef = useRef<CharacterAppearance>(loadSavedAppearance('bapak'));
   const [charPreviewMode, setCharPreviewMode] = useState(false);
   const [mediaMounted, setMediaMounted] = useState(false);
   const facilityLevelsRef = useRef<FacilityLevels>({ ...DEFAULT_FACILITY_LEVELS });
@@ -351,10 +382,10 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfig>({ configured: false, clientId: null });
   const [authConfigLoading, setAuthConfigLoading] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(() => readStoredToken(AUTH_TOKEN_STORAGE_KEY));
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const authTokenRef = useRef<string | null>(null);
+  const authTokenRef = useRef<string | null>(authToken);
   const cloudSyncTimerRef = useRef<number | null>(null);
   const [roomCode, setRoomCode] = useState<string>('');
   const [rooms, setRooms] = useState<RoomListItem[]>([]);
@@ -532,9 +563,10 @@ export default function App() {
   const [editingBuilding, setEditingBuilding] = useState<MapBuilding | null>(null);
   const [proposals, setProposals] = useState<BuildingProposal[]>([]);
   const [submittingProposal, setSubmittingProposal] = useState(false);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(() => readStoredToken(ADMIN_TOKEN_STORAGE_KEY));
   useEffect(() => {
     adminTokenRef.current = adminToken;
+    writeStoredToken(ADMIN_TOKEN_STORAGE_KEY, adminToken);
   }, [adminToken]);
   const [adminStatus, setAdminStatus] = useState<AdminStatus>({
     configured: false,
@@ -601,7 +633,85 @@ export default function App() {
   useEffect(() => {
     authTokenRef.current = authToken;
     setApiAuthToken(authToken);
+    writeStoredToken(AUTH_TOKEN_STORAGE_KEY, authToken);
   }, [authToken]);
+
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+  useEffect(() => {
+    playerNameRef.current = playerName;
+  }, [playerName]);
+  useEffect(() => {
+    roleRef.current = role;
+  }, [role]);
+  useEffect(() => {
+    appearanceRef.current = appearance;
+  }, [appearance]);
+
+  // Restore persisted Google & Pak Wali sessions on initial mount so reloads never log users out
+  useEffect(() => {
+    let active = true;
+    const savedAuth = readStoredToken(AUTH_TOKEN_STORAGE_KEY);
+    if (savedAuth) {
+      setApiAuthToken(savedAuth);
+      authTokenRef.current = savedAuth;
+      fetchCloudSessionStatus(savedAuth).then((res) => {
+        if (!active) return;
+        if (res.status === 'ok') {
+          setAuthUser(res.user);
+          if (res.progress) {
+            const safeRole: RoleId =
+              res.progress.role && res.progress.role in ROLES_BY_ID
+                ? res.progress.role === 'pak_rt'
+                  ? 'bapak'
+                  : res.progress.role
+                : 'bapak';
+            const safeApp = res.progress.appearance
+              ? sanitizeAppearance(res.progress.appearance, safeRole)
+              : getDefaultAppearanceForRole(safeRole);
+            const hydrated: SavedProgress = {
+              ...res.progress,
+              role: safeRole,
+              appearance: safeApp,
+            };
+            setSaved((prev) => prev ?? hydrated);
+            if (!playerNameRef.current.trim()) {
+              setPlayerName(hydrated.playerName.trim() || res.user.name.trim());
+            }
+          } else if (!playerNameRef.current.trim() && res.user.name.trim()) {
+            setPlayerName(res.user.name.trim());
+          }
+        } else if (res.status === 'unauthorized') {
+          authTokenRef.current = null;
+          setApiAuthToken(null);
+          setAuthToken(null);
+          setAuthUser(null);
+        }
+      });
+    }
+
+    const savedAdmin = readStoredToken(ADMIN_TOKEN_STORAGE_KEY);
+    if (savedAdmin) {
+      adminTokenRef.current = savedAdmin;
+      fetchAdminStatus(savedAdmin).then((st) => {
+        if (!active) return;
+        setAdminStatus(st);
+        if (st.authenticated) {
+          fetchBuildingProposals(savedAdmin).then((all) => {
+            if (active) setProposals(all);
+          });
+        } else {
+          adminTokenRef.current = null;
+          setAdminToken(null);
+        }
+      });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const toastTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
@@ -791,7 +901,7 @@ export default function App() {
       loadRealRoadsBase(rawMapDataRef.current.center),
       loadBuildingOverrides(),
       fetchBuildingProposals(),
-      fetchAdminStatus(null),
+      fetchAdminStatus(adminTokenRef.current ?? readStoredToken(ADMIN_TOKEN_STORAGE_KEY)),
       fetchRooms(),
       fetchRoomDeleteRequests(),
       fetchAnnouncements(),
@@ -1308,6 +1418,23 @@ export default function App() {
         customBuildingsRef.current,
         overridesRef.current
       );
+      const restorePos = pendingReloadPosRef.current;
+      pendingReloadPosRef.current = null;
+      if (restorePos) {
+        engine.setPlayerTransform(restorePos.x, restorePos.z, restorePos.yaw);
+      }
+      if (screenRef.current === 'playing' && roomCodeRef.current) {
+        mp.joinRoom({
+          room: sanitizeRoomCode(roomCodeRef.current),
+          clientId: clientIdRef.current,
+          name: playerNameRef.current.trim() || 'Warga',
+          role: roleRef.current,
+          appearance: appearanceRef.current,
+          x: restorePos?.x ?? 0,
+          z: restorePos?.z ?? 4.5,
+          yaw: restorePos?.yaw ?? Math.PI,
+        });
+      }
       setEngineReady(true);
     });
 
@@ -1322,7 +1449,7 @@ export default function App() {
       setEngineReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engineWanted]);
+  }, [engineWanted, reloadNonce]);
 
   // Push live remote player positions into Three.js engine
   useEffect(() => {
@@ -4314,7 +4441,48 @@ export default function App() {
     } catch {
       // ignore storage error
     }
-    window.location.reload();
+    // Only do a full browser reload if WebGL context actually crashed
+    if (contextLost) {
+      window.location.reload();
+      return;
+    }
+    pendingReloadPosRef.current = {
+      x: telemetry.x,
+      z: telemetry.z,
+      yaw: telemetry.yaw,
+    };
+    setReloadNonce((n) => n + 1);
+    void Promise.all([
+      loadBuildingOverrides(),
+      fetchBuildingProposals(adminTokenRef.current),
+      fetchRooms(),
+      fetchAnnouncements(),
+    ]).then(([loadedOverrides, loadedProposals, loadedRooms, loadedAnnouncements]) => {
+      overridesRef.current = loadedOverrides;
+      setOverrides(loadedOverrides);
+      setProposals(loadedProposals);
+      setRooms(loadedRooms);
+      setAnnouncements(loadedAnnouncements);
+      if (engineRef.current) {
+        const mergedOv = {
+          ...loadedOverrides,
+          ...deriveOverridesFromCustomBuildings(customBuildingsRef.current),
+        };
+        const merged = mergeCustomBuildingsIntoMap(
+          mergeCustomRoadsIntoMap(rawMapDataRef.current, customRoadsRef.current),
+          customBuildingsRef.current
+        );
+        engineRef.current.updateMap(
+          { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
+          mergedOv
+        );
+      }
+    });
+    showToast({
+      title: 'Game dimuat ulang',
+      body: 'Tampilan 3D & koneksi diperbarui tanpa keluar atau login ulang.',
+      tone: 'good',
+    });
   };
 
   const roleProfile = ROLES_BY_ID[role];
@@ -4640,7 +4808,7 @@ export default function App() {
                     }}
                     className="pointer-events-auto ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-[#fde68a] active:scale-95"
                     aria-label="Muat ulang game"
-                    title="Muat ulang game (jika nge-bug atau layar hitam)"
+                    title="Muat ulang tampilan 3D (tanpa keluar atau login ulang)"
                   >
                     <RotateCw className="h-3.5 w-3.5" />
                   </button>

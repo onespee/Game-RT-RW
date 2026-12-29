@@ -77,19 +77,25 @@ export async function loginWithGoogleCredential(credential: string): Promise<Aut
   };
 }
 
-export async function fetchCloudSession(token: string): Promise<{
-  user: AuthUser;
-  progress: SavedProgress | null;
-} | null> {
+export type CloudSessionResult =
+  | { status: 'ok'; user: AuthUser; progress: SavedProgress | null }
+  | { status: 'unauthorized' }
+  | { status: 'error' };
+
+export async function fetchCloudSessionStatus(token: string): Promise<CloudSessionResult> {
   try {
     const res = await fetch('/api/auth/me', {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
-    if (!res.ok) return null;
+    if (res.status === 401 || res.status === 403) {
+      return { status: 'unauthorized' };
+    }
+    if (!res.ok) return { status: 'error' };
     const data = (await res.json()) as { user?: AuthUser; progress?: SavedProgress | null };
-    if (!data.user) return null;
+    if (!data.user) return { status: 'unauthorized' };
     return {
+      status: 'ok',
       user: {
         ...data.user,
         picture: isSafeGoogleAvatarUrl(data.user.picture),
@@ -97,8 +103,17 @@ export async function fetchCloudSession(token: string): Promise<{
       progress: data.progress ?? null,
     };
   } catch {
-    return null;
+    return { status: 'error' };
   }
+}
+
+export async function fetchCloudSession(token: string): Promise<{
+  user: AuthUser;
+  progress: SavedProgress | null;
+} | null> {
+  const result = await fetchCloudSessionStatus(token);
+  if (result.status !== 'ok') return null;
+  return { user: result.user, progress: result.progress };
 }
 
 export async function saveCloudProfile(

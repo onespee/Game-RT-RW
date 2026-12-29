@@ -1414,6 +1414,17 @@ export class KampungEngine {
     }
   }
 
+  public setPlayerTransform(x: number, z: number, yaw: number) {
+    if (Number.isFinite(x)) this.playerX = x;
+    if (Number.isFinite(z)) this.playerZ = z;
+    if (Number.isFinite(yaw)) this.playerYaw = yaw;
+    this.ensurePlayerUnstuck(true);
+    if (this.playerRig) {
+      this.playerRig.root.position.set(this.playerX, 0, this.playerZ);
+      this.playerRig.root.rotation.y = this.playerYaw;
+    }
+  }
+
   private clearGroup(g: THREE.Group) {
     while (g.children.length > 0) {
       g.remove(g.children[0]);
