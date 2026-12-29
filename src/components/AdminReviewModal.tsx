@@ -75,6 +75,7 @@ const KIND_LABEL: Record<string, string> = {
   tanaman_sayur: 'Tanaman Sayur',
   tanaman_hias: 'Tanaman Hias',
   pju: 'Lampu Jalan (PJU)',
+  aset_3d: 'Katalog Aset 3D',
 };
 
 function formatTimeShort(ts: number): string {

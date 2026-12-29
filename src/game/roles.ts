@@ -514,6 +514,13 @@ export const BUILDING_REWARDS: Record<
     sender: 'Pak RT 01',
     guyub: 11,
   },
+  aset_3d: {
+    reward: 25000,
+    label: 'Katalog 3D',
+    shortLabel: 'Katalog 3D',
+    sender: 'Pak RW 05',
+    guyub: 12,
+  },
 };
 
 export const ROAD_KIND_META: Record<

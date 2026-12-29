@@ -32,7 +32,8 @@ import {
 import { latLonToLocalMeters, MIN_BOUNDARY_POINTS } from './territory';
 import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
-import { ASIA_MODEL_URLS, createAsiaPropGroup } from './asiaAssets';
+import { ASIA_MODEL_URLS, createAsiaPropGroup, createCatalogModelGroup } from './asiaAssets';
+import { getCatalogModel } from './modelCatalog';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
@@ -2495,6 +2496,53 @@ export class KampungEngine {
         this.nightLightScales.set(pjuLight, pju.spec.intensityScale);
         obj = pju.group;
         badgeColor = '#facc15';
+      } else if (ov?.kind === 'aset_3d') {
+        const rawStyle = typeof ov.style === 'string' ? ov.style.trim() : '';
+        const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
+        const spec = getCatalogModel(modelId);
+        const p1 = b.polygon[1];
+        const p2 = b.polygon[2];
+        const edgeW = poly0 && p1 ? Math.hypot(p1.x - poly0.x, p1.z - poly0.z) : bw;
+        const edgeD = p1 && p2 ? Math.hypot(p2.x - p1.x, p2.z - p1.z) : bd;
+        if (spec) {
+          const targetH = Math.max(0.22, b.height || spec.height);
+          const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
+          isWalkableZone = Boolean(spec.walkable);
+          obj = createCatalogModelGroup(
+            spec.url,
+            Math.max(0.6, edgeW || spec.width),
+            Math.max(0.6, edgeD || spec.depth),
+            targetH,
+            {
+              fallbackColor: fallbackHex,
+              fitMode: spec.fitMode ?? 'contain',
+              walkable: spec.walkable,
+            }
+          );
+          if (
+            spec.id === 'k_road_lamp' ||
+            spec.id === 'traffic_light' ||
+            spec.id === 'fuel_station' ||
+            spec.id === 'pecel_lele_tent' ||
+            spec.id === 'coffee_shop_glass'
+          ) {
+            const cLight = new THREE.PointLight(
+              spec.id === 'traffic_light' ? 0xffe8a3 : 0xfff0cc,
+              0,
+              spec.id === 'fuel_station' ? 24 : 16,
+              1.45
+            );
+            cLight.position.set(0, Math.min(targetH * 0.9, 5.5), 0);
+            obj.add(cLight);
+            this.nightLights.push(cLight);
+          }
+          obj.position.set(b.cx, isWalkableZone ? 0.03 : 0, b.cz);
+          obj.rotation.y = buildingRotY;
+          badgeColor = spec.color;
+        } else {
+          obj = buildExtrudedHouse(b, this.textures, this.windowMats);
+          isWorldOriginMesh = true;
+        }
       } else {
         obj = buildExtrudedHouse(b, this.textures, this.windowMats);
         isWorldOriginMesh = true;
@@ -2553,7 +2601,9 @@ export class KampungEngine {
                           ? 'Gapura'
                           : effectiveKind === 'balai_rt'
                             ? 'Balai RT'
-                            : b.id;
+                            : effectiveKind === 'aset_3d'
+                              ? getCatalogModel(ov?.style?.replace(/^glb:/, ''))?.label || 'Aset 3D'
+                              : b.id;
       // Render custom polygon foundation plaza when user drew an irregular footprint (>4 vertices) for a public facility
       if (
         b.polygon.length > 4 &&
@@ -2667,7 +2717,12 @@ export class KampungEngine {
         ov?.color && /^#[0-9a-fA-F]{6}$/.test(ov.color.trim()) ? ov.color.trim() : null;
       if (validCustomHex) {
         badgeColor = validCustomHex;
-        if (effectiveKind !== 'musala' && effectiveKind !== 'warung_madura' && !isWalkableZone) {
+        if (
+          effectiveKind !== 'musala' &&
+          effectiveKind !== 'warung_madura' &&
+          effectiveKind !== 'aset_3d' &&
+          !isWalkableZone
+        ) {
           const targetCol = new THREE.Color(validCustomHex);
           const clonedMap = new Map<THREE.Material, THREE.Material>();
           obj.traverse((child) => {

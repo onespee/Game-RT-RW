@@ -60,6 +60,12 @@ import {
 } from '../game/territory';
 import { BUILDING_REWARDS, ROAD_KIND_META } from '../game/roles';
 import { uploadBillboardImage } from '../game/dinoyoMap';
+import {
+  CATALOG_CATEGORIES,
+  CatalogCategoryId,
+  getCatalogModel,
+  MODEL_CATALOG,
+} from '../game/modelCatalog';
 
 interface FullMapModalProps {
   map: MapDataset;
@@ -155,6 +161,7 @@ const KIND_COLOR: Record<string, string> = {
   tanaman_sayur: '#22c55e',
   tanaman_hias: '#ec4899',
   pju: '#facc15',
+  aset_3d: '#a855f7',
   house: '#94a3b8',
 };
 
@@ -175,6 +182,7 @@ const KIND_BADGE: Record<string, string> = {
   tanaman_sayur: 'S',
   tanaman_hias: 'F',
   pju: 'U',
+  aset_3d: '3D',
   house: 'H',
 };
 
@@ -196,6 +204,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'tanaman_sayur', label: 'Sayuran', defaultH: 1.0 },
   { id: 'tanaman_hias', label: 'Tmn. Hias', defaultH: 1.4 },
   { id: 'pju', label: 'PJU', defaultH: 6.2 },
+  { id: 'aset_3d', label: 'Katalog 3D', defaultH: 5.5 },
 ];
 
 const ROAD_KIND_ORDER: CustomRoadKind[] = [
@@ -265,7 +274,7 @@ interface DraftBuilding {
   rotDeg: number;
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
-  style?: BridgeStyle | FacilityStyle;
+  style?: BridgeStyle | FacilityStyle | string;
   color?: string;
 }
 
@@ -570,6 +579,19 @@ export function FullMapModal({
     }
     return 'house';
   });
+  const [catalogCategory, setCatalogCategory] = useState<'semua' | CatalogCategoryId>('semua');
+  const [selectedCatalogId, setSelectedCatalogId] = useState<string>(() => {
+    const raw = initialEditTarget?.style;
+    if (initialEditTarget?.kind === 'aset_3d' && raw) {
+      return raw.startsWith('glb:') ? raw.slice(4) : raw;
+    }
+    return MODEL_CATALOG[0]?.id ?? 'joglo';
+  });
+  const selectedCatalogSpec = getCatalogModel(selectedCatalogId) ?? MODEL_CATALOG[0];
+  const filteredCatalogItems =
+    catalogCategory === 'semua'
+      ? MODEL_CATALOG
+      : MODEL_CATALOG.filter((m) => m.category === catalogCategory);
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -681,18 +703,28 @@ export function FullMapModal({
                 };
               }
               const opt = KIND_OPTIONS.find((k) => k.id === lastKind) ?? KIND_OPTIONS[0];
-              const size = getDefaultSizeForKind(lastKind);
+              const catSpec = lastKind === 'aset_3d' ? selectedCatalogSpec : undefined;
+              const size = catSpec
+                ? { width: catSpec.width, depth: catSpec.depth }
+                : getDefaultSizeForKind(lastKind);
               return {
                 editingId: null,
                 lat: metrics.lat,
                 lon: metrics.lon,
-                label: lastKind === 'minimarket' ? 'Indomaret' : lastKind === 'rumah_pemain' ? 'Rumah Anda' : '',
+                label:
+                  catSpec?.label ??
+                  (lastKind === 'minimarket'
+                    ? 'Indomaret'
+                    : lastKind === 'rumah_pemain'
+                      ? 'Rumah Anda'
+                      : ''),
                 kind: lastKind,
                 width: nextPts.length >= 2 ? metrics.width : size.width,
                 depth: nextPts.length >= 2 ? metrics.depth : size.depth,
-                height: opt.defaultH,
+                height: catSpec ? catSpec.height : opt.defaultH,
                 rotDeg: 0,
                 polygon: nextPts.length >= 3 ? nextPts : undefined,
+                ...(catSpec ? { style: `glb:${catSpec.id}` } : {}),
               };
             });
           }
@@ -705,17 +737,27 @@ export function FullMapModal({
           return { ...prev, lat, lon };
         }
         const opt = KIND_OPTIONS.find((k) => k.id === lastKind) ?? KIND_OPTIONS[0];
-        const size = getDefaultSizeForKind(lastKind);
+        const catSpec = lastKind === 'aset_3d' ? selectedCatalogSpec : undefined;
+        const size = catSpec
+          ? { width: catSpec.width, depth: catSpec.depth }
+          : getDefaultSizeForKind(lastKind);
         return {
           editingId: null,
           lat,
           lon,
-          label: lastKind === 'minimarket' ? 'Indomaret' : lastKind === 'rumah_pemain' ? 'Rumah Anda' : '',
+          label:
+            catSpec?.label ??
+            (lastKind === 'minimarket'
+              ? 'Indomaret'
+              : lastKind === 'rumah_pemain'
+                ? 'Rumah Anda'
+                : ''),
           kind: lastKind,
           width: size.width,
           depth: size.depth,
-          height: opt.defaultH,
+          height: catSpec ? catSpec.height : opt.defaultH,
           rotDeg: 0,
+          ...(catSpec ? { style: `glb:${catSpec.id}` } : {}),
         };
       });
     }
@@ -1561,11 +1603,14 @@ export function FullMapModal({
             polygon: activePoly ?? null as unknown as undefined,
             imageUrl: draftBuilding.kind === 'billboard' ? draftBuilding.imageUrl ?? '' : undefined,
             style:
-              draftBuilding.kind === 'jembatan' || draftBuilding.kind === 'jembatan_penyeberangan'
-                ? draftBuilding.style ?? 'klasik'
-                : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind)
-                  ? draftBuilding.style ?? 'standar'
-                  : undefined,
+              draftBuilding.kind === 'aset_3d'
+                ? draftBuilding.style || `glb:${selectedCatalogSpec.id}`
+                : draftBuilding.kind === 'jembatan' ||
+                    draftBuilding.kind === 'jembatan_penyeberangan'
+                  ? draftBuilding.style ?? 'klasik'
+                  : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind)
+                    ? draftBuilding.style ?? 'standar'
+                    : undefined,
             color:
               FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) || draftBuilding.kind === 'gapura'
                 ? draftBuilding.color ?? ''
@@ -1584,14 +1629,16 @@ export function FullMapModal({
             ...(draftBuilding.kind === 'billboard' && draftBuilding.imageUrl
               ? { imageUrl: draftBuilding.imageUrl }
               : {}),
-            ...(draftBuilding.kind === 'jembatan' ||
-            draftBuilding.kind === 'jembatan_penyeberangan'
-              ? { style: draftBuilding.style ?? 'klasik' }
-              : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
-                  draftBuilding.style &&
-                  draftBuilding.style !== 'standar'
-                ? { style: draftBuilding.style }
-                : {}),
+            ...(draftBuilding.kind === 'aset_3d'
+              ? { style: draftBuilding.style || `glb:${selectedCatalogSpec.id}` }
+              : draftBuilding.kind === 'jembatan' ||
+                  draftBuilding.kind === 'jembatan_penyeberangan'
+                ? { style: draftBuilding.style ?? 'klasik' }
+                : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
+                    draftBuilding.style &&
+                    draftBuilding.style !== 'standar'
+                  ? { style: draftBuilding.style }
+                  : {}),
             ...(draftBuilding.color &&
             (FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) || draftBuilding.kind === 'gapura')
               ? { color: draftBuilding.color }
@@ -2067,11 +2114,65 @@ export function FullMapModal({
                       Gambar Garis (Sudut)
                     </button>
                   </div>
+                  {lastKind === 'aset_3d' && (
+                    <div className="space-y-1.5 rounded-xl border border-[#a855f7]/35 bg-[#120e1c]/90 p-2">
+                      <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                        {CATALOG_CATEGORIES.map((cat) => {
+                          const active = catalogCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setCatalogCategory(cat.id)}
+                              className={`shrink-0 rounded-md border px-2 py-0.5 text-[9.5px] font-bold transition-colors ${
+                                active
+                                  ? 'border-[#c084fc] bg-[#a855f7] text-white'
+                                  : 'border-white/15 bg-white/5 text-white/75'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="thin-scroll grid max-h-[140px] grid-cols-2 sm:grid-cols-3 gap-1 overflow-y-auto pr-0.5">
+                        {filteredCatalogItems.map((item) => {
+                          const active = selectedCatalogId === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setSelectedCatalogId(item.id)}
+                              className={`flex flex-col items-start rounded-lg border px-2 py-1 text-left transition-colors ${
+                                active
+                                  ? 'border-[#e9d5ff] bg-[#a855f7]/30 text-white'
+                                  : 'border-white/12 bg-white/5 text-white/80'
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-1">
+                                <span className="truncate text-[10px] font-bold">
+                                  {item.shortLabel}
+                                </span>
+                                <span className="shrink-0 rounded bg-black/35 px-1 py-px text-[8px] font-bold text-[#e9d5ff]">
+                                  {item.source === 'asia3d' ? 'ID' : 'CC0'}
+                                </span>
+                              </div>
+                              <span className="truncate text-[8.5px] text-white/55">
+                                {item.width}×{item.depth}m · +{formatRupiah(item.reward)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <p className="rounded-xl border border-[#4ade80]/40 bg-[#4ade80]/10 px-2.5 py-2 text-[11px] font-semibold text-[#dcfce7]">
-                    {buildingShapeMode === 'polygon'
-                      ? `Ketuk minimal 3 titik sudut di peta untuk membentuk garis ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`
-                      : `Ketuk posisi di peta untuk menaruh ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`}{' '}
-                    · Upah +{formatRupiah(BUILDING_REWARDS[lastKind]?.reward ?? 0)}
+                    {lastKind === 'aset_3d' && selectedCatalogSpec
+                      ? `Ketuk posisi di peta untuk menaruh ${selectedCatalogSpec.label} (${selectedCatalogSpec.width}×${selectedCatalogSpec.depth}m) · ${selectedCatalogSpec.note}`
+                      : buildingShapeMode === 'polygon'
+                        ? `Ketuk minimal 3 titik sudut di peta untuk membentuk garis ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`
+                        : `Ketuk posisi di peta untuk menaruh ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`}{' '}
+                    · Upah +{formatRupiah(lastKind === 'aset_3d' ? selectedCatalogSpec?.reward ?? 25000 : BUILDING_REWARDS[lastKind]?.reward ?? 0)}
                   </p>
                 </div>
               ) : (
@@ -2086,17 +2187,29 @@ export function FullMapModal({
                           onClick={() =>
                             setDraftBuilding((prev) => {
                               if (!prev) return null;
-                              const nextSize = getDefaultSizeForKind(opt.id);
+                              const nextSize =
+                                opt.id === 'aset_3d'
+                                  ? {
+                                      width: selectedCatalogSpec.width,
+                                      depth: selectedCatalogSpec.depth,
+                                    }
+                                  : getDefaultSizeForKind(opt.id);
                               return {
                                 ...prev,
                                 kind: opt.id,
-                                height: opt.defaultH,
+                                height: opt.id === 'aset_3d' ? selectedCatalogSpec.height : opt.defaultH,
+                                style:
+                                  opt.id === 'aset_3d'
+                                    ? `glb:${selectedCatalogSpec.id}`
+                                    : prev.style,
                                 label:
-                                  !prev.label.trim() && opt.id === 'minimarket'
-                                    ? 'Indomaret'
-                                    : !prev.label.trim() && opt.id === 'warung_madura'
-                                      ? 'Warung Madura 24 Jam'
-                                      : prev.label,
+                                  opt.id === 'aset_3d'
+                                    ? selectedCatalogSpec.label
+                                    : !prev.label.trim() && opt.id === 'minimarket'
+                                      ? 'Indomaret'
+                                      : !prev.label.trim() && opt.id === 'warung_madura'
+                                        ? 'Warung Madura 24 Jam'
+                                        : prev.label,
                                 ...nextSize,
                               };
                             })
@@ -2112,6 +2225,74 @@ export function FullMapModal({
                       );
                     })}
                   </div>
+                  {draftBuilding.kind === 'aset_3d' && (
+                    <div className="space-y-1.5 rounded-xl border border-[#a855f7]/35 bg-[#120e1c]/90 p-2">
+                      <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                        {CATALOG_CATEGORIES.map((cat) => {
+                          const active = catalogCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setCatalogCategory(cat.id)}
+                              className={`shrink-0 rounded-md border px-2 py-0.5 text-[9.5px] font-bold transition-colors ${
+                                active
+                                  ? 'border-[#c084fc] bg-[#a855f7] text-white'
+                                  : 'border-white/15 bg-white/5 text-white/75'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="thin-scroll grid max-h-[120px] grid-cols-2 sm:grid-cols-3 gap-1 overflow-y-auto pr-0.5">
+                        {filteredCatalogItems.map((item) => {
+                          const activeId = (draftBuilding.style ?? '').replace(/^glb:/, '');
+                          const active = activeId === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCatalogId(item.id);
+                                setDraftBuilding((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        kind: 'aset_3d',
+                                        label: item.label,
+                                        width: item.width,
+                                        depth: item.depth,
+                                        height: item.height,
+                                        style: `glb:${item.id}`,
+                                      }
+                                    : null
+                                );
+                              }}
+                              className={`flex flex-col items-start rounded-lg border px-2 py-1 text-left transition-colors ${
+                                active
+                                  ? 'border-[#e9d5ff] bg-[#a855f7]/30 text-white'
+                                  : 'border-white/12 bg-white/5 text-white/80'
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-1">
+                                <span className="truncate text-[10px] font-bold">
+                                  {item.shortLabel}
+                                </span>
+                                <span className="shrink-0 rounded bg-black/35 px-1 py-px text-[8px] font-bold text-[#e9d5ff]">
+                                  {item.source === 'asia3d' ? 'ID' : 'CC0'}
+                                </span>
+                              </div>
+                              <span className="truncate text-[8.5px] text-white/55">
+                                {item.width}×{item.depth}m
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {draftBuilding.kind === 'billboard' && (
                     <div className="flex items-center gap-2 rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-2">

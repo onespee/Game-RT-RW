@@ -92,7 +92,8 @@ export type BuildingKind =
   | 'tanaman_sayur'
   | 'tanaman_hias'
   | 'pju'
-  | 'keramba_ikan';
+  | 'keramba_ikan'
+  | 'aset_3d';
 
 export type BridgeStyle = 'klasik' | 'lengkung_cantik' | 'bambu_taman' | 'modern_led';
 

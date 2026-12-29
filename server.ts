@@ -59,6 +59,7 @@ const ALLOWED_KINDS = new Set([
   'tanaman_hias',
   'pju',
   'keramba_ikan',
+  'aset_3d',
 ]);
 
 const ALLOWED_ROAD_KINDS = new Set([
@@ -313,6 +314,7 @@ const BUILDING_REWARD_SERVER: Record<string, number> = {
   tanaman_sayur: 15000,
   tanaman_hias: 12000,
   pju: 18000,
+  aset_3d: 25000,
 };
 
 const ROAD_REWARD_SERVER: Record<string, number> = {
@@ -1042,10 +1044,13 @@ const ALLOWED_BRIDGE_STYLES = new Set([
   'lengkap',
 ]);
 
+const GLB_CATALOG_STYLE_RE = /^glb:[a-z0-9_]{2,40}$/;
+
 function sanitizeBridgeStyle(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  if (GLB_CATALOG_STYLE_RE.test(trimmed)) return trimmed;
   return ALLOWED_BRIDGE_STYLES.has(trimmed) ? trimmed : undefined;
 }
 

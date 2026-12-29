@@ -50,6 +50,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'tanaman_sayur', label: 'Tanaman Sayur', note: 'Bedengan kangkung, sawi & tomat' },
   { id: 'tanaman_hias', label: 'Tanaman Hias', note: 'Pot bunga & taman hias' },
   { id: 'pju', label: 'Lampu Jalan (PJU)', note: 'Otomatis menyala malam hari' },
+  { id: 'aset_3d', label: 'Katalog Aset 3D', note: 'Model 3D rumah, ruko, gedung, jalan & pohon' },
 ];
 
 export function AdminBuildingModal({
