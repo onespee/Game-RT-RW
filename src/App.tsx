@@ -153,7 +153,11 @@ import {
   updateRoomCenter,
   postRoomAnnouncement,
   claimFounderCommission,
+  setApiAuthToken,
 } from './game/dinoyoMap';
+
+const GUEST_BUILD_LOCK_MSG =
+  'Mode Tamu hanya bisa berkeliling & mengobrol. Silakan masuk dengan akun Google dari menu awal untuk membangun atau menghancurkan bangunan.';
 import { FOUNDER_STARTER_BONUS_RP } from './game/territory';
 import {
   BUILDING_REWARDS,
@@ -570,6 +574,7 @@ export default function App() {
   }, [overrides]);
   useEffect(() => {
     authTokenRef.current = authToken;
+    setApiAuthToken(authToken);
   }, [authToken]);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -2179,6 +2184,7 @@ export default function App() {
       try {
         const session = await loginWithGoogleCredential(credential);
         authTokenRef.current = session.token;
+        setApiAuthToken(session.token);
         setAuthToken(session.token);
         setAuthUser(session.user);
         if (session.progress) {
@@ -2237,9 +2243,14 @@ export default function App() {
   const handleLogoutGoogle = useCallback(() => {
     const token = authTokenRef.current;
     authTokenRef.current = null;
+    setApiAuthToken(null);
     setAuthToken(null);
     setAuthUser(null);
     setAuthError(null);
+    setProposeMode(false);
+    setDemolishMode(false);
+    setEditingBuilding(null);
+    setDemolishTarget(null);
     if (cloudSyncTimerRef.current) {
       window.clearTimeout(cloudSyncTimerRef.current);
       cloudSyncTimerRef.current = null;
@@ -2622,6 +2633,14 @@ export default function App() {
   const handleToggleProposeMode = useCallback(() => {
     audio.unlock();
     audio.playTap();
+    if (!authTokenRef.current && !adminTokenRef.current) {
+      showToast({
+        title: 'Masuk Google diperlukan',
+        body: GUEST_BUILD_LOCK_MSG,
+        tone: 'warn',
+      });
+      return;
+    }
     setDemolishMode(false);
     setProposeMode((prev) => {
       const next = !prev;
@@ -2639,6 +2658,14 @@ export default function App() {
   const handleToggleDemolishMode = useCallback(() => {
     audio.unlock();
     audio.playTap();
+    if (!authTokenRef.current && !adminTokenRef.current) {
+      showToast({
+        title: 'Masuk Google diperlukan',
+        body: GUEST_BUILD_LOCK_MSG,
+        tone: 'warn',
+      });
+      return;
+    }
     setProposeMode(false);
     setDemolishMode((prev) => {
       const next = !prev;
@@ -2713,6 +2740,9 @@ export default function App() {
       label: string;
       kind: BuildingKind;
     }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       setSubmittingProposal(true);
       try {
         // Custom player-built buildings store their name & kind in customBuildings
@@ -2777,6 +2807,9 @@ export default function App() {
       color?: string;
       points: Array<{ lat: number; lon: number }>;
     }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await createCustomRoad(input, code);
       if (!res.ok) return res.error;
@@ -2801,6 +2834,9 @@ export default function App() {
       id: string,
       input: { color?: string | null; style?: string | null }
     ): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await updateCustomRoad(id, input, code);
       if (!res.ok) return res.error;
@@ -2815,6 +2851,10 @@ export default function App() {
 
   const handleDeleteCustomRoad = useCallback(
     async (id: string) => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
+        return;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await deleteCustomRoad(id, code, adminTokenRef.current ?? undefined);
       if (!res.ok) {
@@ -2849,6 +2889,9 @@ export default function App() {
       style?: string;
       color?: string;
     }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await createCustomBuilding(input, code);
       if (!res.ok) return res.error;
@@ -2873,6 +2916,9 @@ export default function App() {
       id: string,
       input: Partial<Omit<CustomBuilding, 'id' | 'createdAt'>>
     ): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await updateCustomBuilding(id, input, code);
       if (!res.ok) return res.error;
@@ -2894,6 +2940,10 @@ export default function App() {
 
   const handleDeleteCustomBuilding = useCallback(
     async (id: string): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
+        return GUEST_BUILD_LOCK_MSG;
+      }
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await deleteCustomBuilding(id, code, adminTokenRef.current ?? undefined);
       if (!res.ok) {
@@ -2920,6 +2970,10 @@ export default function App() {
   );
 
   const handleResetWorld = useCallback(async () => {
+    if (!authTokenRef.current && !adminTokenRef.current) {
+      showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
+      return;
+    }
     const code = sanitizeRoomCode(roomCodeRef.current);
     const res = await resetCustomWorld(code, adminTokenRef.current ?? undefined);
     if (!res.ok) {
@@ -2949,6 +3003,9 @@ export default function App() {
       reason?: string;
       submittedBy: string;
     }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       setSubmittingProposal(true);
       try {
         const res = await submitBuildingProposal(input, adminTokenRef.current ?? adminToken);
@@ -2977,6 +3034,9 @@ export default function App() {
       reason: string;
       submittedBy: string;
     }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        return GUEST_BUILD_LOCK_MSG;
+      }
       setSubmittingProposal(true);
       try {
         const res = await submitBuildingProposal(
@@ -3011,6 +3071,10 @@ export default function App() {
 
   const handleDirectDemolishTarget = useCallback(
     async (target: { id: string; label: string; kind: BuildingKind }): Promise<string | null> => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
+        return GUEST_BUILD_LOCK_MSG;
+      }
       if (customBuildingsRef.current.some((cb) => cb.id === target.id)) {
         return handleDeleteCustomBuilding(target.id);
       }
@@ -3362,6 +3426,10 @@ export default function App() {
 
   const handleUpgradeFacility = useCallback(
     async (key: FacilityKey) => {
+      if (!authTokenRef.current && !adminTokenRef.current) {
+        showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
+        return;
+      }
       const info = FACILITY_UPGRADES.find((f) => f.key === key);
       if (!info) return;
       const curLv = Math.max(1, Math.min(3, facilityLevels[key] ?? DEFAULT_FACILITY_LEVELS[key]));
@@ -3411,10 +3479,18 @@ export default function App() {
   const handleOpenBuildTargetFromPhone = useCallback((target: BuildStartChoice) => {
     audio.unlock();
     audio.playTap();
+    if (!authTokenRef.current && !adminTokenRef.current) {
+      showToast({
+        title: 'Masuk Google diperlukan',
+        body: GUEST_BUILD_LOCK_MSG,
+        tone: 'warn',
+      });
+      return;
+    }
     setPhoneOpen(false);
     setMapInitialTarget(target);
     setFullMapOpen(true);
-  }, []);
+  }, [showToast]);
 
   const completeMissionById = useCallback(
     (missionId: string) => {
@@ -4305,15 +4381,34 @@ export default function App() {
               />
 
               <div className="flex flex-1 flex-col items-end gap-1 min-w-0">
-                {activeRoomDisplayName && (
-                  <div className="flex max-w-full items-center gap-1 rounded-xl border border-[#f2b705]/30 bg-[#151b23]/86 px-2 py-0.5 text-[10px] font-semibold text-[#fcd34d]">
-                    <MapPin className="h-2.5 w-2.5 shrink-0" />
-                    <span className="truncate">{activeRoomDisplayName}</span>
+                {(activeRoomDisplayName || (!authUser && !adminStatus.authenticated)) && (
+                  <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-[#f2b705]/30 bg-[#151b23]/86 px-2 py-0.5 text-[10px] font-semibold text-[#fcd34d]">
+                    {activeRoomDisplayName && (
+                      <>
+                        <MapPin className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate max-w-[140px] sm:max-w-[200px]">
+                          {activeRoomDisplayName}
+                        </span>
+                      </>
+                    )}
                     {roomFounder.id && roomFounder.id === clientIdRef.current && (
                       <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[#f2b705]/60 bg-[#f2b705]/25 px-1.5 py-[0.5px] text-[8.5px] font-bold text-[#fef08a]">
                         <Award className="h-2.5 w-2.5" />
                         Pendiri
                       </span>
+                    )}
+                    {!authUser && !adminStatus.authenticated && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playTap();
+                          setScreen('title');
+                        }}
+                        className="pointer-events-auto inline-flex shrink-0 items-center rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-[0.5px] text-[8.5px] font-bold text-amber-100 hover:bg-amber-500/30"
+                        title="Mode Tamu — ketuk untuk kembali ke layar awal dan masuk dengan akun Google"
+                      >
+                        Mode Tamu
+                      </button>
                     )}
                   </div>
                 )}
@@ -4720,11 +4815,17 @@ export default function App() {
                   type="button"
                   onClick={handleToggleProposeMode}
                   aria-label="Ubah nama & papan bangunan"
-                  title="Ubah nama & papan Masjid / Fasilitas Umum di 3D"
+                  title={
+                    !authUser && !adminStatus.authenticated
+                      ? 'Masuk dengan akun Google untuk mengubah bangunan'
+                      : 'Ubah nama & papan Masjid / Fasilitas Umum di 3D'
+                  }
                   className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    proposeMode
-                      ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg shadow-[#f2b705]/30'
-                      : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
+                    !authUser && !adminStatus.authenticated
+                      ? 'border-white/15 bg-[#151b23]/60 text-white/40 opacity-65'
+                      : proposeMode
+                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg shadow-[#f2b705]/30'
+                        : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
                   }`}
                 >
                   <Tag className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
@@ -4733,11 +4834,17 @@ export default function App() {
                   type="button"
                   onClick={handleToggleDemolishMode}
                   aria-label="Hancurkan objek di permainan"
-                  title="Hancurkan bangunan, lampu jalan, atau pohon"
+                  title={
+                    !authUser && !adminStatus.authenticated
+                      ? 'Masuk dengan akun Google untuk menghancurkan bangunan'
+                      : 'Hancurkan bangunan, lampu jalan, atau pohon'
+                  }
                   className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
-                    demolishMode
-                      ? 'border-red-400 bg-red-500 text-white shadow-lg shadow-red-500/30'
-                      : 'border-red-400/45 bg-[#151b23]/88 text-red-300'
+                    !authUser && !adminStatus.authenticated
+                      ? 'border-white/15 bg-[#151b23]/60 text-white/40 opacity-65'
+                      : demolishMode
+                        ? 'border-red-400 bg-red-500 text-white shadow-lg shadow-red-500/30'
+                        : 'border-red-400/45 bg-[#151b23]/88 text-red-300'
                   }`}
                 >
                   <Trash2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
@@ -5179,6 +5286,7 @@ export default function App() {
                 initialBuildTarget={mapInitialTarget}
                 initialEditBuildingId={mapInitialEditId}
                 isAdmin={adminStatus.authenticated}
+                isGuest={!authUser && !adminStatus.authenticated}
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
                 pendingCount={pendingProposals.length}
                 onRequestDemolish={handleRequestDemolish}

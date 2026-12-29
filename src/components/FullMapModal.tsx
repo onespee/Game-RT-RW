@@ -122,6 +122,7 @@ interface FullMapModalProps {
   initialBuildTarget?: BuildStartChoice | null;
   initialEditBuildingId?: string | null;
   isAdmin?: boolean;
+  isGuest?: boolean;
   defaultSubmittedBy?: string;
   pendingCount?: number;
   onRequestDemolish?: (input: {
@@ -481,6 +482,7 @@ export function FullMapModal({
   initialBuildTarget,
   initialEditBuildingId,
   isAdmin = false,
+  isGuest = false,
   defaultSubmittedBy = 'Warga Dinoyo',
   pendingCount = 0,
   onRequestDemolish,
@@ -587,6 +589,12 @@ export function FullMapModal({
   onChangeCenterRef.current = onChangeCenter;
 
   const openEditBuilding = (cb: CustomBuilding) => {
+    if (isGuest) {
+      setFormError(
+        'Mode Tamu hanya bisa melihat peta & keliling. Masuk dengan akun Google untuk mengubah atau menghancurkan bangunan.'
+      );
+      return;
+    }
     setFormError(null);
     setConfirmReset(false);
     setDraftPoints([]);
@@ -1379,6 +1387,12 @@ export function FullMapModal({
   };
 
   const toggleMode = (target: BuilderMode) => {
+    if (isGuest) {
+      setFormError(
+        'Mode Tamu hanya bisa melihat peta & keliling. Masuk dengan akun Google untuk membangun atau mengubah wilayah.'
+      );
+      return;
+    }
     clearDrafts();
     setMode((prev) => {
       const next = prev === target ? 'none' : target;
@@ -1639,7 +1653,7 @@ export function FullMapModal({
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
           <div className="min-w-0">
             <h2 className="font-display text-base font-bold leading-tight truncate">
-              Bangun di OpenStreetMap
+              {isGuest ? 'Peta Wilayah (Mode Tamu)' : 'Bangun di OpenStreetMap'}
             </h2>
             <p className="flex items-center gap-1 text-[10px] text-white/65 truncate">
               <span>
@@ -1709,7 +1723,7 @@ export function FullMapModal({
             >
               <LocateFixed className="h-4 w-4" />
             </button>
-            {canManageRoom && (
+            {!isGuest && canManageRoom && (
               <button
                 type="button"
                 disabled={loadingOsm}
@@ -1724,7 +1738,7 @@ export function FullMapModal({
                 {mode === 'pick_center' ? 'Batal' : 'Titik RT'}
               </button>
             )}
-            {canManageRoom && onUpdateBoundary && (
+            {!isGuest && canManageRoom && onUpdateBoundary && (
               <button
                 type="button"
                 onClick={() => toggleMode('edit_boundary')}
@@ -1738,31 +1752,40 @@ export function FullMapModal({
                 {mode === 'edit_boundary' ? 'Batal' : 'Batas'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => toggleMode('draw_road')}
-              className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 ${
-                mode === 'draw_road'
-                  ? 'border-[#cbd5e1] bg-[#e2e8f0] text-[#0f172a]'
-                  : 'border-white/20 bg-[#151b23]/92 text-[#e2e8f0]'
-              }`}
-            >
-              <Route className="h-3.5 w-3.5" />
-              {mode === 'draw_road' ? 'Batal' : '+ Jalur'}
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleMode('place_building')}
-              className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 ${
-                mode === 'place_building'
-                  ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
-                  : 'border-white/20 bg-[#151b23]/92 text-[#86efac]'
-              }`}
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              {mode === 'place_building' ? 'Batal' : '+ Bangunan'}
-            </button>
+            {!isGuest && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => toggleMode('draw_road')}
+                  className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 ${
+                    mode === 'draw_road'
+                      ? 'border-[#cbd5e1] bg-[#e2e8f0] text-[#0f172a]'
+                      : 'border-white/20 bg-[#151b23]/92 text-[#e2e8f0]'
+                  }`}
+                >
+                  <Route className="h-3.5 w-3.5" />
+                  {mode === 'draw_road' ? 'Batal' : '+ Jalur'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMode('place_building')}
+                  className={`flex h-9 items-center gap-1 self-end rounded-xl border px-2.5 text-[11px] font-bold shadow-lg active:scale-95 ${
+                    mode === 'place_building'
+                      ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
+                      : 'border-white/20 bg-[#151b23]/92 text-[#86efac]'
+                  }`}
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  {mode === 'place_building' ? 'Batal' : '+ Bangunan'}
+                </button>
+              </>
+            )}
           </div>
+          {isGuest && (
+            <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[500] rounded-xl border border-amber-400/50 bg-[#1f190d]/92 px-3 py-2 text-[10.5px] font-medium text-amber-100 shadow-lg">
+              Mode Tamu: hanya bisa melihat peta, berkeliling, & mengobrol. Masuk dengan akun Google untuk membangun atau menghancurkan bangunan.
+            </div>
+          )}
         </div>
 
         {/* Bottom Contextual Builder Panel */}
@@ -3025,7 +3048,8 @@ export function FullMapModal({
                       {showAnnouncementForm ? 'Tutup Info' : 'Info Warga'}
                     </button>
                   )}
-                  {canManageRoom &&
+                  {!isGuest &&
+                    canManageRoom &&
                     hasAnyItem &&
                     (confirmReset ? (
                       <span className="flex shrink-0 items-center gap-1">

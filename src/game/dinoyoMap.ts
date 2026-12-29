@@ -20,6 +20,12 @@ import { getOrCreatePlayerId } from './multiplayer';
 import { DINOYO_REAL_ROADS_SNAPSHOT } from './dinoyoRoadsSnapshot';
 import { DINOYO_REAL_BUILDINGS_SNAPSHOT } from './dinoyoPlacesSnapshot';
 
+let activeAuthToken: string | null = null;
+
+export function setApiAuthToken(token: string | null): void {
+  activeAuthToken = token && token.trim() ? token.trim() : null;
+}
+
 function buildActorHeaders(extra?: Record<string, string>, adminToken?: string): Record<string, string> {
   const headers: Record<string, string> = { ...(extra ?? {}) };
   try {
@@ -28,8 +34,9 @@ function buildActorHeaders(extra?: Record<string, string>, adminToken?: string):
   } catch {
     // ignore
   }
-  if (adminToken) {
-    headers.Authorization = `Bearer ${adminToken}`;
+  const bearer = adminToken || activeAuthToken;
+  if (bearer) {
+    headers.Authorization = `Bearer ${bearer}`;
   }
   return headers;
 }
@@ -1586,7 +1593,7 @@ export async function uploadBillboardImage(
   try {
     const res = await fetch('/api/uploads/billboard', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ dataUrl }),
     });
     const json = (await res.json()) as { ok?: boolean; imageUrl?: string; error?: string };

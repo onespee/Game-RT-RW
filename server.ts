@@ -1329,6 +1329,22 @@ function requireAdmin(req: express.Request, res: express.Response, next: express
   next();
 }
 
+function requireGoogleOrAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const token = extractBearerToken(req);
+  if (isTokenValid(token) || getAuthenticatedUserProfile(token)) {
+    next();
+    return;
+  }
+  res.status(401).json({
+    error:
+      'Mode Tamu hanya bisa berkeliling & mengobrol. Silakan masuk dengan akun Google untuk membangun atau menghancurkan bangunan.',
+  });
+}
+
 function sortProposals(list: StoredProposal[]): StoredProposal[] {
   const rank = { pending: 0, approved: 1, rejected: 2 };
   return [...list].sort((a, b) => {
@@ -1606,8 +1622,8 @@ async function startServer() {
     res.json({ ok: true, overrides: clean });
   });
 
-  // Public (temporary open mode): Save a single building label & 3D kind immediately without admin approval
-  app.put('/api/osm/overrides/:buildingId', (req, res) => {
+  // Requires Google login or Admin: Save a single building label & 3D kind
+  app.put('/api/osm/overrides/:buildingId', requireGoogleOrAdmin, (req, res) => {
     const buildingId = String(req.params.buildingId ?? '').trim().slice(0, 64);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const kind = String(body.kind ?? 'house').trim();
@@ -1642,8 +1658,8 @@ async function startServer() {
     res.json({ ok: true, override: current[buildingId], overrides: current });
   });
 
-  // Public (temporary open mode): Reset a single building override back to default OpenStreetMap
-  app.delete('/api/osm/overrides/:buildingId', (req, res) => {
+  // Requires Google login or Admin: Reset a single building override back to default OpenStreetMap
+  app.delete('/api/osm/overrides/:buildingId', requireGoogleOrAdmin, (req, res) => {
     const buildingId = String(req.params.buildingId ?? '').trim().slice(0, 64);
     if (!buildingId || !/^[a-zA-Z0-9_-]{1,64}$/.test(buildingId)) {
       res.status(400).json({ error: 'ID bangunan tidak valid.' });
@@ -1659,8 +1675,8 @@ async function startServer() {
     res.json({ ok: true, overrides: current });
   });
 
-  // Public: Upload a billboard image securely (PNG/JPEG/WEBP, magic-byte checked, max 1.5MB)
-  app.post('/api/uploads/billboard', express.json({ limit: '2.5mb' }), (req, res) => {
+  // Requires Google login or Admin: Upload a billboard image securely (PNG/JPEG/WEBP, magic-byte checked, max 1.5MB)
+  app.post('/api/uploads/billboard', requireGoogleOrAdmin, express.json({ limit: '2.5mb' }), (req, res) => {
     const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
     const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     if (!match) {
@@ -2577,8 +2593,8 @@ async function startServer() {
     res.json({ room: code, center: data.center, roads: data.roads });
   });
 
-  // Public: Create a custom-drawn road/alley immediately and broadcast to room
-  app.post('/api/osm/custom-roads', (req, res) => {
+  // Requires Google login or Admin: Create a custom-drawn road/alley immediately and broadcast to room
+  app.post('/api/osm/custom-roads', requireGoogleOrAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = String(body.name ?? '').trim().slice(0, 40);
     const rawKind = String(body.kind ?? 'gang_sedang').trim();
@@ -2663,8 +2679,8 @@ async function startServer() {
     res.status(201).json({ ok: true, room: code, road, roads: nextRoads });
   });
 
-  // Update a custom road's color/style
-  app.put('/api/osm/custom-roads/:id', (req, res) => {
+  // Requires Google login or Admin: Update a custom road's color/style
+  app.put('/api/osm/custom-roads/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
       res.status(400).json({ error: 'ID jalan tidak valid.' });
@@ -2702,8 +2718,8 @@ async function startServer() {
     res.json({ ok: true, room: code, road: updated, roads: current });
   });
 
-  // Delete a custom-drawn road/alley in a room (Founder or Admin)
-  app.delete('/api/osm/custom-roads/:id', (req, res) => {
+  // Requires Google login or Admin: Delete a custom-drawn road/alley in a room (Founder or Admin)
+  app.delete('/api/osm/custom-roads/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
       res.status(400).json({ error: 'ID jalan tidak valid.' });
@@ -2731,8 +2747,8 @@ async function startServer() {
     res.json({ room: code, center: data.center, buildings: data.buildings });
   });
 
-  // Public: Place a new custom building directly on the map and broadcast to room
-  app.post('/api/osm/custom-buildings', (req, res) => {
+  // Requires Google login or Admin: Place a new custom building directly on the map and broadcast to room
+  app.post('/api/osm/custom-buildings', requireGoogleOrAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const label = String(body.label ?? '').trim().slice(0, 48);
     const kind = String(body.kind ?? 'house').trim();
@@ -2837,8 +2853,8 @@ async function startServer() {
     res.status(201).json({ ok: true, room: code, building, buildings: nextBuildings });
   });
 
-  // Public: Update an existing custom building in a room
-  app.put('/api/osm/custom-buildings/:id', (req, res) => {
+  // Requires Google login or Admin: Update an existing custom building in a room
+  app.put('/api/osm/custom-buildings/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
       res.status(400).json({ error: 'ID bangunan tidak valid.' });
@@ -2946,8 +2962,8 @@ async function startServer() {
     res.json({ ok: true, room: code, building: updated, buildings: current });
   });
 
-  // Delete a custom building in a room (Founder or Admin)
-  app.delete('/api/osm/custom-buildings/:id', (req, res) => {
+  // Requires Google login or Admin: Delete a custom building in a room (Founder or Admin)
+  app.delete('/api/osm/custom-buildings/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
       res.status(400).json({ error: 'ID bangunan tidak valid.' });
@@ -2969,8 +2985,8 @@ async function startServer() {
     res.json({ ok: true, room: code, buildings: nextBuildings });
   });
 
-  // Reset custom world back to clean empty land for a room (Founder or Admin)
-  app.post('/api/osm/reset-world', (req, res) => {
+  // Requires Google login or Admin: Reset custom world back to clean empty land for a room (Founder or Admin)
+  app.post('/api/osm/reset-world', requireGoogleOrAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const { code, data } = readRoomData(body.room ?? req.query.room);
     const isAdmin = isTokenValid(extractBearerToken(req));
@@ -2992,8 +3008,8 @@ async function startServer() {
     });
   });
 
-  // Public: Update public facility upgrade levels for a room and broadcast live
-  app.put('/api/osm/facility-levels', (req, res) => {
+  // Requires Google login or Admin: Update public facility upgrade levels for a room and broadcast live
+  app.put('/api/osm/facility-levels', requireGoogleOrAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const { code, data } = readRoomData(body.room ?? req.query.room);
     const nextLevels = sanitizeFacilityLevels(body.facilityLevels ?? body);
@@ -3023,8 +3039,8 @@ async function startServer() {
     });
   });
 
-  // Public: ANY citizen can submit a building change or demolish proposal for Admin approval
-  app.post('/api/osm/proposals', (req, res) => {
+  // Requires Google login or Admin: Submit a building change or demolish proposal for Admin approval
+  app.post('/api/osm/proposals', requireGoogleOrAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const isAdmin = isTokenValid(extractBearerToken(req));
     const actorId =
