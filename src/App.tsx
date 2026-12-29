@@ -103,7 +103,9 @@ import {
   getDinoyoNow,
   getMatchingAdzan,
   getNextAdzan,
+  getTimeZoneLabel,
   getTrafficScheduleInfo,
+  inferTimeZoneFromCoords,
 } from './game/dinoyoEnv';
 import {
   applyOverridesToAnchors,
@@ -438,6 +440,16 @@ export default function App() {
   const [day, setDay] = useState(1);
   const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
   const [weather, setWeather] = useState<WeatherInfo>(FALLBACK_WEATHER);
+  const regionLat = rawMapData.center.lat;
+  const regionLon = rawMapData.center.lon;
+  const regionKeyLat = Number(regionLat.toFixed(2));
+  const regionKeyLon = Number(regionLon.toFixed(2));
+  const activeTimeZone = weather.timezone || inferTimeZoneFromCoords(regionLat, regionLon);
+  const activeTzLabel = weather.tzLabel || getTimeZoneLabel(activeTimeZone);
+  const activeTimeZoneRef = useRef(activeTimeZone);
+  useEffect(() => {
+    activeTimeZoneRef.current = activeTimeZone;
+  }, [activeTimeZone]);
   const [floodStatus, setFloodStatus] = useState<{
     raining: boolean;
     flooded: boolean;
@@ -1137,7 +1149,7 @@ export default function App() {
                   sender: 'Pak Wali (Walikota)',
                   senderRole: incoming.priority === 'darurat' ? 'DARURAT' : 'PENGUMUMAN',
                   channel: 'grup_rt',
-                  timeText: formatClock(getDinoyoNow().minutes),
+                  timeText: formatClock(getDinoyoNow(Date.now(), activeTimeZoneRef.current).minutes),
                   text: `📢 ${incoming.title}\n${incoming.body}`,
                   unread: true,
                 },
@@ -1521,40 +1533,40 @@ export default function App() {
     : 0;
   const hasSecurityAlert = isRawan || warungClosed || stolenProps.length > 0;
 
-  // Real Dinoyo (Kota Malang, WIB / Asia/Jakarta) clock, live prayer schedule & weather sync (deferred until setup menu opens)
+  // Real-world local clock, live prayer schedule & weather sync for the selected region coordinates
   useEffect(() => {
     if (!engineWanted) return;
     let active = true;
+    const coords = { lat: regionKeyLat, lon: regionKeyLon };
     const loadEnv = async () => {
-      const [sched, wInfo] = await Promise.all([
-        fetchDinoyoPrayerSchedule(),
-        fetchDinoyoWeather(),
-      ]);
+      const wInfo = await fetchDinoyoWeather(coords);
+      if (!active) return;
+      setWeather(wInfo);
+      const sched = await fetchDinoyoPrayerSchedule(coords, wInfo.timezone);
       if (!active) return;
       setPrayerSchedule(sched);
-      setWeather(wInfo);
     };
     loadEnv();
     const weatherId = window.setInterval(async () => {
-      const wInfo = await fetchDinoyoWeather();
+      const wInfo = await fetchDinoyoWeather(coords);
       if (active) setWeather(wInfo);
     }, 10 * 60 * 1000);
     return () => {
       active = false;
       window.clearInterval(weatherId);
     };
-  }, [engineWanted]);
+  }, [engineWanted, regionKeyLat, regionKeyLon]);
 
-  // Sync audio rain ambience to real Dinoyo weather & mute state
+  // Sync audio rain ambience to real local weather & mute state
   useEffect(() => {
     const isRain = screen === 'playing' && (weather.condition === 'hujan' || weather.condition === 'deras');
     audio.setRainAmbient(isRain && !muted, weather.condition === 'deras');
   }, [screen, weather.condition, muted]);
 
-  // Keep game clock locked 1:1 to real Dinoyo WIB time & trigger Adzan reminders
+  // Keep game clock locked 1:1 to selected region's real local time & trigger Adzan reminders
   useEffect(() => {
     const syncClock = () => {
-      const now = getDinoyoNow();
+      const now = getDinoyoNow(Date.now(), activeTimeZone);
       setMinutes((prev) => (prev === now.minutes ? prev : now.minutes));
       const matched = getMatchingAdzan(now.minutes, prayerSchedule);
       if (matched) {
@@ -1571,10 +1583,10 @@ export default function App() {
               {
                 id: `adzan_${key}_${Date.now()}`,
                 sender: 'Masjid Kampung',
-                senderRole: 'Jadwal Adzan WIB',
+                senderRole: `Jadwal Adzan ${activeTzLabel}`,
                 channel: 'grup_rt',
                 timeText: timeStr,
-                text: `Allahu Akbar... Telah masuk waktu adzan ${matched} (${timeStr} WIB) untuk wilayah ${activeRoomDisplayNameRef.current || 'sekitarmu'}.`,
+                text: `Allahu Akbar... Telah masuk waktu adzan ${matched} (${timeStr} ${activeTzLabel}) untuk wilayah ${activeRoomDisplayNameRef.current || 'sekitarmu'}.`,
                 unread: true,
               },
               ...prev,
@@ -1586,14 +1598,17 @@ export default function App() {
     syncClock();
     const id = window.setInterval(syncClock, 5000);
     return () => window.clearInterval(id);
-  }, [prayerSchedule, screen]);
+  }, [prayerSchedule, screen, activeTimeZone, activeTzLabel]);
 
   const nextAdzan = useMemo(
     () => getNextAdzan(minutes, prayerSchedule),
     [minutes, prayerSchedule]
   );
 
-  const trafficInfo = useMemo(() => getTrafficScheduleInfo(minutes), [minutes]);
+  const trafficInfo = useMemo(
+    () => getTrafficScheduleInfo(minutes, weather.condition),
+    [minutes, weather.condition]
+  );
 
   // Trigger realistic public facility damage helper
   const triggerRandomFacilityDamage = useCallback(
@@ -1671,7 +1686,7 @@ export default function App() {
           repairCost: picked.repairCost,
           damagedAt: Date.now(),
         };
-        const timeStr = formatClock(getDinoyoNow().minutes);
+        const timeStr = formatClock(getDinoyoNow(Date.now(), activeTimeZoneRef.current).minutes);
         audio.playWaNotification();
         showToast({
           title: `Fasilitas rusak: ${picked.label}`,
@@ -2101,7 +2116,7 @@ export default function App() {
       const prof = ROLES_BY_ID[playableRole];
       setRole(playableRole);
       setDay(startDayNum);
-      setMinutes(getDinoyoNow().minutes);
+      setMinutes(getDinoyoNow(Date.now(), activeTimeZoneRef.current).minutes);
       setGuyub(keepProgress ? keepProgress.guyub : 55);
       setGhibah(keepProgress ? keepProgress.ghibah : 15);
       const founderBonus = pendingFounderBonusRef.current;
@@ -3810,7 +3825,7 @@ export default function App() {
           sender: 'Pak RT',
           senderRole: 'Grup Warga',
           channel: 'grup_rt',
-          timeText: formatClock(getDinoyoNow().minutes),
+          timeText: formatClock(getDinoyoNow(Date.now(), activeTimeZoneRef.current).minutes),
           text: `Matur nuwun! ${dmg?.label || 'Fasilitas umum'} sudah selesai diperbaiki dan normal kembali.`,
           unread: true,
         },
@@ -4444,13 +4459,13 @@ export default function App() {
                 )}
                 <div className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 rounded-2xl border border-white/15 bg-[#151b23]/88 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10.5px] sm:text-[11px]">
                   <span className="font-mono font-semibold text-[#fcd34d] tabular-nums whitespace-nowrap">
-                    {formatClock(minutes)} WIB
+                    {formatClock(minutes)} {activeTzLabel}
                   </span>
                   <span className="text-white/35" aria-hidden="true">·</span>
                   <span className="font-medium text-sky-200 whitespace-nowrap truncate max-w-[82px] sm:max-w-[92px]">
                     {weather.label} {weather.tempC}°
                   </span>
-                  {floodStatus.raining && (
+                  {floodStatus.raining && floodStatus.hasRiver && (
                     floodStatus.flooded ? (
                       <button
                         type="button"
@@ -4702,7 +4717,7 @@ export default function App() {
               <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[460px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+118px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+100px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
                 <div>
                   <p className="text-xs font-bold text-emerald-300">
-                    Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
+                    Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} {activeTzLabel}
                   </p>
                   <p className="text-[10px] text-emerald-100/80">
                     Wilayah {activeRoomDisplayName || 'sekitarmu'} ·{' '}

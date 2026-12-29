@@ -686,6 +686,8 @@ export interface WeatherInfo {
   weatherCode: number;
   updatedAt: number;
   live: boolean;
+  timezone?: string;
+  tzLabel?: string;
 }
 
 export type PrayerName = 'Subuh' | 'Dzuhur' | 'Ashar' | 'Maghrib' | 'Isya';

@@ -3555,8 +3555,9 @@ export class KampungEngine {
     this.rainLines.visible = isRain;
 
     // Update dynamic floodwater depending on rain + river-connected drainage
+    // Flooding only appears once a river has been created and lacks connected drains.
     const needsFlood =
-      isRain && (!this.drainageInfo.hasRiver || this.drainageInfo.connectedDrains === 0);
+      isRain && this.drainageInfo.hasRiver && this.drainageInfo.connectedDrains === 0;
     const targetFloodLevel = needsFlood ? (isHeavy ? 0.25 : 0.17) : 0;
     this.floodLevel = THREE.MathUtils.lerp(
       this.floodLevel,
@@ -3766,9 +3767,9 @@ export class KampungEngine {
       !this.state.phoneOpen &&
       !this.state.modalOpen;
     const beamGlow = Math.max(nightFactor * 2.4, isRain ? 1.35 : 0.25);
-    const trafficProfile = getTrafficScheduleInfo(this.state.minutes);
+    const trafficProfile = getTrafficScheduleInfo(this.state.minutes, this.state.weatherCondition);
     const activeCount = Math.max(2, Math.round(this.vehicles.length * trafficProfile.densityRatio));
-    const speedMult = trafficProfile.speedFactor * (isRain ? 0.82 : 1.0);
+    const speedMult = trafficProfile.speedFactor;
 
     for (let vi = 0; vi < this.vehicles.length; vi++) {
       const v = this.vehicles[vi];

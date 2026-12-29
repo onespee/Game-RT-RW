@@ -17,8 +17,13 @@ export const FALLBACK_PRAYER_SCHEDULE: PrayerSchedule = {
   Isya: '18:59',
 };
 
-const PRAYER_CACHE_KEY = 'warga_dinoyo_adzan_cache_v1';
-const WEATHER_CACHE_KEY = 'warga_dinoyo_weather_cache_v1';
+const PRAYER_CACHE_KEY = 'warga_dinoyo_adzan_cache_v2';
+const WEATHER_CACHE_KEY = 'warga_dinoyo_weather_cache_v2';
+
+export interface RegionCoords {
+  lat: number;
+  lon: number;
+}
 
 export interface DinoyoNow {
   minutes: number;
@@ -29,14 +34,68 @@ export interface DinoyoNow {
   timeText: string;
 }
 
+function normalizeCoords(coords?: RegionCoords): RegionCoords {
+  const lat = coords?.lat;
+  const lon = coords?.lon;
+  if (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  ) {
+    return { lat, lon };
+  }
+  return DINOYO_COORDS;
+}
+
+function coordCacheSuffix(coords: RegionCoords): string {
+  return `${coords.lat.toFixed(2)}_${coords.lon.toFixed(2)}`;
+}
+
 /**
- * Returns the exact current local time in Dinoyo, Kota Malang (Asia/Jakarta, WIB / UTC+7),
+ * Infers an IANA timezone from coordinates (WIB/WITA/WIT across Indonesia,
+ * falling back to Asia/Jakarta if unknown).
+ */
+export function inferTimeZoneFromCoords(lat: number, lon: number): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'Asia/Jakarta';
+  // Within approximate Indonesian longitude band
+  if (lat >= -11.5 && lat <= 6.5 && lon >= 94.5 && lon <= 141.5) {
+    if (lon < 114.5) return 'Asia/Jakarta';
+    if (lon < 125.0) return 'Asia/Makassar';
+    return 'Asia/Jayapura';
+  }
+  return 'Asia/Jakarta';
+}
+
+export function getTimeZoneLabel(timeZone?: string, abbreviation?: string): string {
+  if (timeZone === 'Asia/Jakarta') return 'WIB';
+  if (timeZone === 'Asia/Makassar') return 'WITA';
+  if (timeZone === 'Asia/Jayapura') return 'WIT';
+  if (abbreviation && abbreviation.trim()) return abbreviation.trim();
+  return 'WIB';
+}
+
+function resolveSafeTimeZone(timeZone?: string): string {
+  const candidate = timeZone && timeZone.trim() ? timeZone.trim() : 'Asia/Jakarta';
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: candidate });
+    return candidate;
+  } catch {
+    return 'Asia/Jakarta';
+  }
+}
+
+/**
+ * Returns the exact current local time in the selected region's timezone,
  * regardless of the player's browser/device timezone.
  */
-export function getDinoyoNow(nowMs: number = Date.now()): DinoyoNow {
+export function getDinoyoNow(nowMs: number = Date.now(), timeZone?: string): DinoyoNow {
   const date = new Date(nowMs);
+  const safeTz = resolveSafeTimeZone(timeZone);
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Jakarta',
+    timeZone: safeTz,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -102,10 +161,16 @@ function cleanTiming(raw: unknown, fallback: string): string {
   return `${match[1].padStart(2, '0')}:${match[2]}`;
 }
 
-export async function fetchDinoyoPrayerSchedule(): Promise<PrayerSchedule> {
-  const { dateKey } = getDinoyoNow();
+export async function fetchDinoyoPrayerSchedule(
+  coords?: RegionCoords,
+  timeZone?: string
+): Promise<PrayerSchedule> {
+  const target = normalizeCoords(coords);
+  const tz = timeZone || inferTimeZoneFromCoords(target.lat, target.lon);
+  const { dateKey } = getDinoyoNow(Date.now(), tz);
+  const cacheKey = `${PRAYER_CACHE_KEY}_${coordCacheSuffix(target)}`;
   try {
-    const rawCache = localStorage.getItem(PRAYER_CACHE_KEY);
+    const rawCache = localStorage.getItem(cacheKey);
     if (rawCache) {
       const parsed = JSON.parse(rawCache) as { dateKey?: string; schedule?: PrayerSchedule };
       if (parsed.dateKey === dateKey && parsed.schedule?.Subuh && parsed.schedule?.Maghrib) {
@@ -117,7 +182,7 @@ export async function fetchDinoyoPrayerSchedule(): Promise<PrayerSchedule> {
   }
 
   try {
-    const url = `https://api.aladhan.com/v1/timings?latitude=${DINOYO_COORDS.lat}&longitude=${DINOYO_COORDS.lon}&method=20`;
+    const url = `https://api.aladhan.com/v1/timings?latitude=${target.lat}&longitude=${target.lon}&method=20`;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 7000);
     const res = await fetch(url, { signal: controller.signal });
@@ -134,7 +199,7 @@ export async function fetchDinoyoPrayerSchedule(): Promise<PrayerSchedule> {
       Isya: cleanTiming(t.Isha, FALLBACK_PRAYER_SCHEDULE.Isya),
     };
     try {
-      localStorage.setItem(PRAYER_CACHE_KEY, JSON.stringify({ dateKey, schedule }));
+      localStorage.setItem(cacheKey, JSON.stringify({ dateKey, schedule }));
     } catch {
       // ignore
     }
@@ -180,11 +245,15 @@ export const FALLBACK_WEATHER: WeatherInfo = {
   weatherCode: 1,
   updatedAt: 0,
   live: false,
+  timezone: 'Asia/Jakarta',
+  tzLabel: 'WIB',
 };
 
-export async function fetchDinoyoWeather(): Promise<WeatherInfo> {
+export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<WeatherInfo> {
+  const target = normalizeCoords(coords);
+  const cacheKey = `${WEATHER_CACHE_KEY}_${coordCacheSuffix(target)}`;
   try {
-    const rawCache = localStorage.getItem(WEATHER_CACHE_KEY);
+    const rawCache = localStorage.getItem(cacheKey);
     if (rawCache) {
       const cached = JSON.parse(rawCache) as WeatherInfo;
       if (cached && typeof cached.updatedAt === 'number' && Date.now() - cached.updatedAt < 5 * 60 * 1000) {
@@ -195,17 +264,20 @@ export async function fetchDinoyoWeather(): Promise<WeatherInfo> {
     // ignore
   }
 
+  const fallbackTz = inferTimeZoneFromCoords(target.lat, target.lon);
   try {
     const url =
-      `https://api.open-meteo.com/v1/forecast?latitude=${DINOYO_COORDS.lat}&longitude=${DINOYO_COORDS.lon}` +
+      `https://api.open-meteo.com/v1/forecast?latitude=${target.lat}&longitude=${target.lon}` +
       `&current=temperature_2m,relative_humidity_2m,weather_code,precipitation,rain,cloud_cover,wind_speed_10m` +
-      `&timezone=Asia%2FJakarta`;
+      `&timezone=auto`;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 7000);
     const res = await fetch(url, { signal: controller.signal });
     window.clearTimeout(timer);
     if (!res.ok) throw new Error('weather fetch failed');
     const json = (await res.json()) as {
+      timezone?: string;
+      timezone_abbreviation?: string;
       current?: {
         temperature_2m?: number;
         relative_humidity_2m?: number;
@@ -224,6 +296,8 @@ export async function fetchDinoyoWeather(): Promise<WeatherInfo> {
     const precipitationMm = Number(cur.precipitation ?? 0);
     const cloudCover = Number(cur.cloud_cover ?? 0);
     const { condition, label } = classifyWmoWeather(weatherCode, rainMm, precipitationMm, cloudCover);
+    const timezone = resolveSafeTimeZone(json.timezone || fallbackTz);
+    const tzLabel = getTimeZoneLabel(timezone, json.timezone_abbreviation);
 
     const info: WeatherInfo = {
       condition,
@@ -236,16 +310,23 @@ export async function fetchDinoyoWeather(): Promise<WeatherInfo> {
       weatherCode,
       updatedAt: Date.now(),
       live: true,
+      timezone,
+      tzLabel,
     };
 
     try {
-      localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(info));
+      localStorage.setItem(cacheKey, JSON.stringify(info));
     } catch {
       // ignore
     }
     return info;
   } catch {
-    return { ...FALLBACK_WEATHER, updatedAt: Date.now() };
+    return {
+      ...FALLBACK_WEATHER,
+      timezone: fallbackTz,
+      tzLabel: getTimeZoneLabel(fallbackTz),
+      updatedAt: Date.now(),
+    };
   }
 }
 
@@ -257,30 +338,45 @@ export interface TrafficScheduleInfo {
 }
 
 /**
- * Indonesian urban highway traffic pattern based on WIB time of day:
+ * Indonesian urban highway traffic estimation based on the chosen region's local time of day
+ * and real-world weather condition:
  * - 06:30–08:30: Rush hour pagi (berangkat sekolah/kuliah/kerja) -> padat merayap
  * - 12:00–13:30: Jam makan siang -> ramai
  * - 16:00–18:30: Rush hour sore (pulang kerja/kuliah) -> padat merayap
  * - 19:00–22:00: Malam santai -> sedang
  * - 22:00–05:30: Larut malam / subuh -> sepi & lancar
  */
-export function getTrafficScheduleInfo(minutes: number): TrafficScheduleInfo {
+export function getTrafficScheduleInfo(
+  minutes: number,
+  weatherCondition?: WeatherCondition
+): TrafficScheduleInfo {
   const m = ((Math.floor(minutes) % 1440) + 1440) % 1440;
+  const isRain = weatherCondition === 'hujan' || weatherCondition === 'deras';
+  const weatherSlow = weatherCondition === 'deras' ? 0.78 : weatherCondition === 'hujan' ? 0.88 : 1.0;
+
+  let base: TrafficScheduleInfo;
   if (m >= 390 && m <= 510) {
-    return { level: 'padat', label: 'Macet Pagi', densityRatio: 1.0, speedFactor: 0.68 };
+    base = { level: 'padat', label: isRain ? 'Padat · Hujan' : 'Macet Pagi', densityRatio: 1.0, speedFactor: 0.68 };
+  } else if (m >= 960 && m <= 1110) {
+    base = { level: 'padat', label: isRain ? 'Padat · Hujan' : 'Macet Sore', densityRatio: 1.0, speedFactor: 0.65 };
+  } else if (m >= 720 && m <= 810) {
+    base = {
+      level: isRain ? 'padat' : 'ramai',
+      label: isRain ? 'Ramai · Hujan' : 'Ramai Siang',
+      densityRatio: isRain ? 0.88 : 0.72,
+      speedFactor: 0.85,
+    };
+  } else if (m >= 1140 && m <= 1320) {
+    base = { level: 'lancar', label: 'Malam Ramai', densityRatio: 0.58, speedFactor: 0.95 };
+  } else if (m >= 1320 || m < 330) {
+    base = { level: 'sepi', label: 'Jalan Sepi', densityRatio: 0.28, speedFactor: 1.18 };
+  } else {
+    base = { level: 'lancar', label: isRain ? 'Lancar · Licin' : 'Lancar', densityRatio: 0.5, speedFactor: 1.0 };
   }
-  if (m >= 960 && m <= 1110) {
-    return { level: 'padat', label: 'Macet Sore', densityRatio: 1.0, speedFactor: 0.65 };
-  }
-  if (m >= 720 && m <= 810) {
-    return { level: 'ramai', label: 'Ramai Siang', densityRatio: 0.72, speedFactor: 0.85 };
-  }
-  if (m >= 1140 && m <= 1320) {
-    return { level: 'lancar', label: 'Malam Ramai', densityRatio: 0.58, speedFactor: 0.95 };
-  }
-  if (m >= 1320 || m < 330) {
-    return { level: 'sepi', label: 'Jalan Sepi', densityRatio: 0.28, speedFactor: 1.18 };
-  }
-  return { level: 'lancar', label: 'Lancar', densityRatio: 0.5, speedFactor: 1.0 };
+
+  return {
+    ...base,
+    speedFactor: Number((base.speedFactor * weatherSlow).toFixed(2)),
+  };
 }
 
