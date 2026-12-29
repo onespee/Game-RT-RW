@@ -26,6 +26,27 @@ loader.setDRACOLoader(dracoLoader);
 
 const templateCache = new Map<string, Promise<THREE.Group | null>>();
 
+function configureGlbShadowsAndMaterials(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const isTransparentOverlay =
+      mats.length > 0 && mats.every((m) => m.transparent && m.opacity < 0.85);
+    obj.castShadow = !isTransparentOverlay;
+    obj.receiveShadow = !isTransparentOverlay;
+    for (const m of mats) {
+      if (m instanceof THREE.MeshStandardMaterial) {
+        if (m.map) {
+          m.map.colorSpace = THREE.SRGBColorSpace;
+        }
+        if (Number.isFinite(m.envMapIntensity)) {
+          m.envMapIntensity = 0.9;
+        }
+      }
+    }
+  });
+}
+
 function normalizeTemplate(raw: THREE.Group, targetHeight: number): THREE.Group {
   const container = new THREE.Group();
   container.add(raw);
@@ -49,12 +70,7 @@ function normalizeTemplate(raw: THREE.Group, targetHeight: number): THREE.Group 
   raw.position.z -= center.z;
   raw.position.y -= box.min.y;
 
-  raw.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
+  configureGlbShadowsAndMaterials(raw);
 
   return container;
 }
@@ -106,18 +122,7 @@ function normalizeToFootprint(
   raw.position.z -= center.z;
   raw.position.y -= box.min.y;
 
-  raw.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial && m.map) {
-          m.map.colorSpace = THREE.SRGBColorSpace;
-        }
-      }
-    }
-  });
+  configureGlbShadowsAndMaterials(raw);
 
   return container;
 }

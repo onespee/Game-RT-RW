@@ -233,7 +233,7 @@ const _cloudShadowNight = new THREE.Color('#0d1524');
 const _cloudTmp = new THREE.Color();
 const _cloudShadowTmp = new THREE.Color();
 
-const _sunWarm = new THREE.Color('#fff2d1');
+const _sunWarm = new THREE.Color('#fff4e0');
 const _sunEvening = new THREE.Color('#ffad66');
 const _sunNight = new THREE.Color('#7d9fd4');
 const _sunTmp = new THREE.Color();
@@ -247,16 +247,16 @@ const _gradeShadowDay = new THREE.Color('#132234');
 const _gradeShadowNight = new THREE.Color('#0b2238');
 const _gradeShadowTmp = new THREE.Color();
 
-const _hemiSkyDay = new THREE.Color('#aad8f5');
+const _hemiSkyDay = new THREE.Color('#87ceeb');
 const _hemiSkyRain = new THREE.Color('#8ba3ba');
 const _hemiSkyNight = new THREE.Color('#364d75');
-const _hemiGroundDay = new THREE.Color('#6f5a44');
-const _hemiGroundRain = new THREE.Color('#4a5058');
-const _hemiGroundNight = new THREE.Color('#1d202b');
+const _hemiGroundDay = new THREE.Color('#d2b48c');
+const _hemiGroundRain = new THREE.Color('#5c6066');
+const _hemiGroundNight = new THREE.Color('#232734');
 const _hemiSkyTmp = new THREE.Color();
 const _hemiGroundTmp = new THREE.Color();
 
-const _sunOffsetTmp = new THREE.Vector3(24, 30, 18);
+const _sunOffsetTmp = new THREE.Vector3(28, 34, 22);
 const _sunDirTmp = new THREE.Vector3(0.5, 0.7, 0.4);
 
 export class KampungEngine {
@@ -591,20 +591,18 @@ export class KampungEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
     const maxPixelRatio = this.isSoftwareGl ? 1 : this.isMobileDevice ? 1.15 : 1.5;
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
     this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = this.isMobileDevice
-      ? THREE.PCFShadowMap
-      : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || 390, container.clientHeight || 720);
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#7eb8da');
-    this.scene.fog = new THREE.Fog('#7eb8da', 92, 440);
+    this.scene.background = new THREE.Color('#8ecae6');
+    this.scene.fog = new THREE.Fog('#8ecae6', 105, 480);
 
     const initW = container.clientWidth || window.innerWidth || 390;
     const initH = container.clientHeight || window.innerHeight || 720;
@@ -627,6 +625,7 @@ export class KampungEngine {
       1.6
     );
     this.scene.environment = this.envTarget.texture;
+    this.scene.environmentIntensity = 0.42;
     this.envBucket = 'morning';
 
     // Procedural HDRI-like Sky Dome + atmospheric particles
@@ -640,28 +639,28 @@ export class KampungEngine {
       this.isMobileDevice ? Math.min(4, maxAniso) : maxAniso
     );
 
-    // Lighting rig (warm sun key + cool hemisphere fill)
-    this.hemiLight = new THREE.HemisphereLight(0xaad8f5, 0x5c5342, 0.85);
+    // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
+    this.hemiLight = new THREE.HemisphereLight(0x87ceeb, 0xd2b48c, 0.85);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1cf, 1.85);
-    this.sunLight.position.set(22, 32, 18);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 2.55);
+    this.sunLight.position.set(28, 34, 22);
     if (!this.isSoftwareGl) {
       this.sunLight.castShadow = true;
-      this.shadowMapRes = this.isMobileDevice ? 512 : 1024;
-      this.shadowFrustumHalf = this.isMobileDevice ? 32 : 38;
+      this.shadowMapRes = this.isMobileDevice ? 1024 : 2048;
+      this.shadowFrustumHalf = this.isMobileDevice ? 42 : 56;
       this.sunLight.shadow.mapSize.width = this.shadowMapRes;
       this.sunLight.shadow.mapSize.height = this.shadowMapRes;
-      this.sunLight.shadow.radius = this.isMobileDevice ? 1.5 : 2.6;
+      this.sunLight.shadow.radius = this.isMobileDevice ? 1.8 : 2.6;
       const d = this.shadowFrustumHalf;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
       this.sunLight.shadow.camera.near = 2;
-      this.sunLight.shadow.camera.far = 110;
-      this.sunLight.shadow.bias = -0.00042;
-      this.sunLight.shadow.normalBias = 0.032;
+      this.sunLight.shadow.camera.far = 140;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.03;
     }
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -4613,8 +4612,8 @@ export class KampungEngine {
       _cloudTmp.copy(_cloudDay);
       _cloudShadowTmp.copy(_cloudShadowDay);
       _sunTmp.copy(_sunWarm);
-      this.sunLight.intensity = 1.65 + t * 0.35;
-      _sunOffsetTmp.set(28 - t * 14, 24 + t * 14, 18);
+      this.sunLight.intensity = 2.2 + t * 0.42;
+      _sunOffsetTmp.set(32 - t * 14, 26 + t * 14, 22);
       timeBucket = t > 0.55 ? 'noon' : 'morning';
     } else if (h < 15) {
       const t = THREE.MathUtils.clamp((h - 10) / 5, 0, 1);
@@ -4623,8 +4622,8 @@ export class KampungEngine {
       _cloudTmp.copy(_cloudDay).lerp(_cloudEvening, t * 0.25);
       _cloudShadowTmp.copy(_cloudShadowDay);
       _sunTmp.copy(_sunWarm);
-      this.sunLight.intensity = 2.05;
-      _sunOffsetTmp.set(14 - t * 24, 38 - t * 9, 18);
+      this.sunLight.intensity = 2.62;
+      _sunOffsetTmp.set(18 - t * 26, 40 - t * 10, 22);
       timeBucket = 'noon';
     } else if (h < 18.3) {
       const t = THREE.MathUtils.clamp((h - 15) / 3.3, 0, 1);
@@ -4633,8 +4632,8 @@ export class KampungEngine {
       _cloudTmp.copy(_cloudEvening).lerp(_cloudNight, t);
       _cloudShadowTmp.copy(_cloudShadowDay).lerp(_cloudShadowNight, t);
       _sunTmp.copy(_sunEvening).lerp(_sunNight, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.55, 0.52, t);
-      _sunOffsetTmp.set(-24, THREE.MathUtils.lerp(18, 16, t), 14);
+      this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 0.58, t);
+      _sunOffsetTmp.set(-28, THREE.MathUtils.lerp(20, 16, t), 16);
       nightFactor = t;
       eveningFactor = Math.sin(t * Math.PI);
       timeBucket = t > 0.6 ? 'night' : 'evening';
@@ -4645,7 +4644,7 @@ export class KampungEngine {
       _cloudShadowTmp.copy(_cloudShadowNight);
       _sunTmp.copy(_sunNight);
       this.sunLight.intensity = 0.56;
-      _sunOffsetTmp.set(-20, 24, -18);
+      _sunOffsetTmp.set(-22, 26, -18);
       nightFactor = 1;
       timeBucket = 'night';
     }
@@ -4663,8 +4662,8 @@ export class KampungEngine {
       _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.7);
       this.sunLight.intensity *= cond === 'deras' ? 0.36 : 0.46;
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 42, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 210, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 48, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 230, Math.min(1, dt * 1.5));
       timeBucket = nightFactor > 0.5 ? 'rain_night' : 'rain_day';
     } else if (isOvercast) {
       _skyTmp.copy(_skyOvercastDay).lerp(_skyOvercastNight, nightFactor);
@@ -4673,13 +4672,13 @@ export class KampungEngine {
       _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.5);
       this.sunLight.intensity *= 0.6;
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 68, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 310, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 76, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 340, Math.min(1, dt * 1.5));
       timeBucket = nightFactor > 0.5 ? 'overcast_night' : 'overcast_day';
     } else {
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 92, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 440, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 105, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 480, Math.min(1, dt * 1.5));
     }
 
     (this.scene.background as THREE.Color).lerp(_skyTmp, Math.min(1, dt * 2.5));
@@ -4694,19 +4693,29 @@ export class KampungEngine {
     this.sunLight.position.set(sx + _sunOffsetTmp.x, _sunOffsetTmp.y, sz + _sunOffsetTmp.z);
     this.sunLight.target.updateMatrixWorld();
 
-    // Dynamic sky/ground hemisphere color contrast for richer shaded walls
+    // Dynamic sky/ground hemisphere fill & subtle environment reflections across assets
     _hemiSkyTmp.copy(isRain ? _hemiSkyRain : _hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
     _hemiGroundTmp.copy(isRain ? _hemiGroundRain : _hemiGroundDay).lerp(_hemiGroundNight, nightFactor);
     this.hemiLight.color.lerp(_hemiSkyTmp, Math.min(1, dt * 2.2));
     this.hemiLight.groundColor.lerp(_hemiGroundTmp, Math.min(1, dt * 2.2));
     this.hemiLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.62 : isOvercast ? 0.72 : 0.9,
-      isRain ? 0.36 : 0.46,
+      isRain ? 0.65 : isOvercast ? 0.74 : 0.88,
+      isRain ? 0.36 : 0.45,
       nightFactor
     );
+    const targetEnvIntensity = THREE.MathUtils.lerp(
+      isRain ? 0.32 : 0.42,
+      0.28,
+      nightFactor
+    );
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(
+      this.scene.environmentIntensity,
+      targetEnvIntensity,
+      Math.min(1, dt * 1.6)
+    );
     const targetExposure = isRain
-      ? 1.13
-      : 1.06 + eveningFactor * 0.05 + nightFactor * 0.12;
+      ? 1.08
+      : 1.04 + eveningFactor * 0.03 + nightFactor * 0.06;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
       targetExposure,
