@@ -684,11 +684,30 @@ export class RoomDO extends DurableObject {
         return jsonError('Koordinat bangunan di luar jangkauan.', 400);
       }
 
-      const width = Number.isFinite(rawW) ? Math.min(24, Math.max(0.8, rawW)) : 8.5;
-      const depth = Number.isFinite(rawD) ? Math.min(24, Math.max(0.6, rawD)) : 7;
-      const height = Number.isFinite(rawH) ? Math.min(16, Math.max(0.5, rawH)) : 4.2;
+      const sanitizePolygon = (raw: unknown): Array<{ lat: number; lon: number }> | undefined => {
+        if (!Array.isArray(raw)) return undefined;
+        const pts: Array<{ lat: number; lon: number }> = [];
+        for (const item of raw.slice(0, 24)) {
+          if (!item || typeof item !== 'object') continue;
+          const plat = Number((item as { lat?: unknown }).lat);
+          const plon = Number((item as { lon?: unknown }).lon);
+          if (!Number.isFinite(plat) || plat < -85 || plat > 85 || !Number.isFinite(plon) || plon < -180 || plon > 180) {
+            continue;
+          }
+          pts.push({
+            lat: Math.round(plat * 1000000) / 1000000,
+            lon: Math.round(plon * 1000000) / 1000000,
+          });
+        }
+        return pts.length >= 3 ? pts : undefined;
+      };
+
+      const width = Number.isFinite(rawW) ? Math.min(80, Math.max(0.8, rawW)) : 8.5;
+      const depth = Number.isFinite(rawD) ? Math.min(80, Math.max(0.6, rawD)) : 7;
+      const height = Number.isFinite(rawH) ? Math.min(30, Math.max(0.5, rawH)) : 4.2;
       const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
       const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
+      const polygon = sanitizePolygon(body.polygon);
 
       const building: StoredCustomBuilding = {
         id: `cb_${Date.now()}_${randomHex(3)}`,
@@ -700,6 +719,7 @@ export class RoomDO extends DurableObject {
         depth: Math.round(depth * 10) / 10,
         height: Math.round(height * 10) / 10,
         rotDeg: Math.round(rotDeg),
+        ...(polygon ? { polygon } : {}),
         ...(imageUrl ? { imageUrl } : {}),
         createdAt: Date.now(),
       };
@@ -707,6 +727,12 @@ export class RoomDO extends DurableObject {
       const data = this.readRoomData();
       if (!isPointInsideBoundary({ lat: building.lat, lon: building.lon }, data.boundary)) {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+      }
+      if (building.polygon && data.boundary && data.boundary.length >= 3) {
+        const allInside = building.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
+        if (!allInside) {
+          return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+        }
       }
       const nextBuildings = [building, ...data.buildings].slice(0, 300);
       const actorId =
@@ -777,20 +803,47 @@ export class RoomDO extends DurableObject {
             : sanitizeBillboardImageUrl(body.imageUrl)
           : prev.imageUrl;
 
+      let nextPolygon = prev.polygon;
+      if (body.polygon === null) {
+        nextPolygon = undefined;
+      } else if (Array.isArray(body.polygon)) {
+        const pts: Array<{ lat: number; lon: number }> = [];
+        for (const item of body.polygon.slice(0, 24)) {
+          if (!item || typeof item !== 'object') continue;
+          const plat = Number((item as { lat?: unknown }).lat);
+          const plon = Number((item as { lon?: unknown }).lon);
+          if (!Number.isFinite(plat) || plat < -85 || plat > 85 || !Number.isFinite(plon) || plon < -180 || plon > 180) {
+            continue;
+          }
+          pts.push({
+            lat: Math.round(plat * 1000000) / 1000000,
+            lon: Math.round(plon * 1000000) / 1000000,
+          });
+        }
+        nextPolygon = pts.length >= 3 ? pts : undefined;
+      }
+
       const updated: StoredCustomBuilding = {
         ...prev,
         label,
         kind,
         lat: Math.round(rawLat * 1000000) / 1000000,
         lon: Math.round(rawLon * 1000000) / 1000000,
-        width: Number.isFinite(rawW) ? Math.round(Math.min(24, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
-        depth: Number.isFinite(rawD) ? Math.round(Math.min(24, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-        height: Number.isFinite(rawH) ? Math.round(Math.min(16, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
+        width: Number.isFinite(rawW) ? Math.round(Math.min(80, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
+        depth: Number.isFinite(rawD) ? Math.round(Math.min(80, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
+        height: Number.isFinite(rawH) ? Math.round(Math.min(30, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
         rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
+        polygon: nextPolygon,
         imageUrl: nextImageUrl,
       };
       if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+      }
+      if (updated.polygon && data.boundary && data.boundary.length >= 3) {
+        const allInside = updated.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
+        if (!allInside) {
+          return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+        }
       }
       current[idx] = updated;
       this.writeRoomData({ ...data, buildings: current, updatedAt: Date.now() });

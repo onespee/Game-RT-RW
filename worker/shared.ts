@@ -131,6 +131,7 @@ export type StoredCustomBuilding = {
   depth: number;
   height: number;
   rotDeg: number;
+  polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
   createdAt: number;
 };

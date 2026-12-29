@@ -85,6 +85,7 @@ interface FullMapModalProps {
     depth: number;
     height: number;
     rotDeg: number;
+    polygon?: Array<{ lat: number; lon: number }>;
     imageUrl?: string;
   }) => Promise<string | null>;
   onUpdateCustomBuilding: (
@@ -224,7 +225,35 @@ interface DraftBuilding {
   depth: number;
   height: number;
   rotDeg: number;
+  polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
+}
+
+function computePolygonMetrics(
+  pts: Array<{ lat: number; lon: number }>
+): { lat: number; lon: number; width: number; depth: number } {
+  const avgLat = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
+  const avgLon = pts.reduce((s, p) => s + p.lon, 0) / pts.length;
+  const latScale = 111320;
+  const lonScale = 111320 * Math.cos((avgLat * Math.PI) / 180);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of pts) {
+    const x = (p.lon - avgLon) * lonScale;
+    const z = -(p.lat - avgLat) * latScale;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  return {
+    lat: Math.round(avgLat * 1000000) / 1000000,
+    lon: Math.round(avgLon * 1000000) / 1000000,
+    width: Math.round(Math.min(80, Math.max(0.8, maxX - minX)) * 10) / 10,
+    depth: Math.round(Math.min(80, Math.max(0.6, maxZ - minZ)) * 10) / 10,
+  };
 }
 
 async function compressBillboardFile(file: File): Promise<string> {
@@ -455,6 +484,14 @@ export function FullMapModal({
   const [draftRoadWidth, setDraftRoadWidth] = useState(5.2);
 
   // Building placement/edit state
+  const [buildingShapeMode, setBuildingShapeMode] = useState<'rect' | 'polygon'>(() =>
+    initialEditTarget?.polygon && initialEditTarget.polygon.length >= 3 ? 'polygon' : 'rect'
+  );
+  const [draftPolyPoints, setDraftPolyPoints] = useState<Array<{ lat: number; lon: number }>>(() =>
+    initialEditTarget?.polygon ? initialEditTarget.polygon.map((p) => ({ ...p })) : []
+  );
+  const buildingShapeModeRef = useRef<'rect' | 'polygon'>(buildingShapeMode);
+  buildingShapeModeRef.current = buildingShapeMode;
   const [draftBuilding, setDraftBuilding] = useState<DraftBuilding | null>(() =>
     initialEditTarget
       ? {
@@ -467,6 +504,7 @@ export function FullMapModal({
           depth: initialEditTarget.depth,
           height: initialEditTarget.height,
           rotDeg: initialEditTarget.rotDeg,
+          polygon: initialEditTarget.polygon?.map((p) => ({ ...p })),
           imageUrl: initialEditTarget.imageUrl,
         }
       : null
@@ -503,6 +541,9 @@ export function FullMapModal({
     setConfirmReset(false);
     setDraftPoints([]);
     setDraftRoadName('');
+    const hasPoly = Array.isArray(cb.polygon) && cb.polygon.length >= 3;
+    setBuildingShapeMode(hasPoly ? 'polygon' : 'rect');
+    setDraftPolyPoints(hasPoly ? cb.polygon!.map((p) => ({ ...p })) : []);
     setDraftBuilding({
       editingId: cb.id,
       lat: cb.lat,
@@ -513,6 +554,7 @@ export function FullMapModal({
       depth: cb.depth,
       height: cb.height,
       rotDeg: cb.rotDeg,
+      polygon: hasPoly ? cb.polygon!.map((p) => ({ ...p })) : undefined,
       imageUrl: cb.imageUrl,
     });
     setMode('place_building');
@@ -556,6 +598,46 @@ export function FullMapModal({
       return;
     }
     if (modeRef.current === 'place_building') {
+      if (buildingShapeModeRef.current === 'polygon') {
+        setDraftPolyPoints((prev) => {
+          if (prev.length >= 24) {
+            setFormError('Maksimal 24 titik sudut untuk garis bangunan.');
+            return prev;
+          }
+          const nextPts = [...prev, { lat, lon }];
+          if (nextPts.length >= 1) {
+            const metrics = computePolygonMetrics(nextPts);
+            setDraftBuilding((cur) => {
+              if (cur) {
+                return {
+                  ...cur,
+                  lat: metrics.lat,
+                  lon: metrics.lon,
+                  width: nextPts.length >= 2 ? metrics.width : cur.width,
+                  depth: nextPts.length >= 2 ? metrics.depth : cur.depth,
+                  polygon: nextPts.length >= 3 ? nextPts : undefined,
+                };
+              }
+              const opt = KIND_OPTIONS.find((k) => k.id === lastKind) ?? KIND_OPTIONS[0];
+              const size = getDefaultSizeForKind(lastKind);
+              return {
+                editingId: null,
+                lat: metrics.lat,
+                lon: metrics.lon,
+                label: lastKind === 'minimarket' ? 'Indomaret' : lastKind === 'rumah_pemain' ? 'Rumah Anda' : '',
+                kind: lastKind,
+                width: nextPts.length >= 2 ? metrics.width : size.width,
+                depth: nextPts.length >= 2 ? metrics.depth : size.depth,
+                height: opt.defaultH,
+                rotDeg: 0,
+                polygon: nextPts.length >= 3 ? nextPts : undefined,
+              };
+            });
+          }
+          return nextPts;
+        });
+        return;
+      }
       setDraftBuilding((prev) => {
         if (prev) {
           return { ...prev, lat, lon };
@@ -920,7 +1002,7 @@ export function FullMapModal({
       draftFrontBadgeRef.current?.setLatLng(frontEdgeMid);
     };
 
-    if (!draftBuilding) {
+    if (!draftBuilding && !(mode === 'place_building' && buildingShapeMode === 'polygon' && draftPolyPoints.length > 0)) {
       draftGroup.clearLayers();
       draftPolyRef.current = null;
       draftGuideLineRef.current = null;
@@ -930,6 +1012,81 @@ export function FullMapModal({
       return;
     }
 
+    if (mode === 'place_building' && buildingShapeMode === 'polygon') {
+      draftGroup.clearLayers();
+      draftPolyRef.current = null;
+      draftGuideLineRef.current = null;
+      draftMoveMarkerRef.current = null;
+      draftRotateMarkerRef.current = null;
+      draftFrontBadgeRef.current = null;
+      const color = KIND_COLOR[draftBuilding?.kind ?? lastKind] ?? '#4ade80';
+      if (draftPolyPoints.length >= 3) {
+        L.polygon(
+          draftPolyPoints.map((p) => [p.lat, p.lon] as [number, number]),
+          {
+            color: '#4ade80',
+            weight: 3,
+            dashArray: '6,4',
+            fillColor: color,
+            fillOpacity: 0.45,
+            interactive: false,
+          }
+        ).addTo(draftGroup);
+      } else if (draftPolyPoints.length === 2) {
+        L.polyline(
+          draftPolyPoints.map((p) => [p.lat, p.lon] as [number, number]),
+          { color: '#4ade80', weight: 3, dashArray: '6,4', interactive: false }
+        ).addTo(draftGroup);
+      }
+      draftPolyPoints.forEach((pt, idx) => {
+        const vm = L.marker([pt.lat, pt.lon], {
+          icon: makeBadgeIcon(String(idx + 1), '#4ade80', 22),
+          draggable: true,
+          zIndexOffset: 1280,
+        }).addTo(draftGroup);
+        vm.on('dragend', () => {
+          const ll = vm.getLatLng();
+          const nLat = Math.round(ll.lat * 1000000) / 1000000;
+          const nLon = Math.round(ll.lng * 1000000) / 1000000;
+          const activeBounds = boundaryRef.current;
+          if (
+            activeBounds &&
+            activeBounds.length >= MIN_BOUNDARY_POINTS &&
+            !isPointInsideBoundary({ lat: nLat, lon: nLon }, activeBounds)
+          ) {
+            setFormError('Titik sudut bangunan tidak boleh keluar dari batas wilayah.');
+            vm.setLatLng([pt.lat, pt.lon]);
+            return;
+          }
+          setFormError(null);
+          setDraftPolyPoints((prev) => {
+            const nextPts = prev.map((item, i) => (i === idx ? { lat: nLat, lon: nLon } : item));
+            if (nextPts.length >= 2) {
+              const metrics = computePolygonMetrics(nextPts);
+              setDraftBuilding((cur) =>
+                cur
+                  ? {
+                      ...cur,
+                      lat: metrics.lat,
+                      lon: metrics.lon,
+                      width: metrics.width,
+                      depth: metrics.depth,
+                      polygon: nextPts.length >= 3 ? nextPts : undefined,
+                    }
+                  : null
+              );
+            }
+            return nextPts;
+          });
+        });
+        vm.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+        });
+      });
+      return;
+    }
+
+    if (!draftBuilding) return;
     if (isDraggingDraftRef.current) return;
 
     const color = KIND_COLOR[draftBuilding.kind] ?? '#f2b705';
@@ -1079,7 +1236,7 @@ export function FullMapModal({
       draftMoveMarkerRef.current?.setLatLng([draftBuilding.lat, draftBuilding.lon]);
       draftRotateMarkerRef.current?.setLatLng(handleLatLng);
     }
-  }, [draftBuilding]);
+  }, [draftBuilding, mode, buildingShapeMode, draftPolyPoints, lastKind]);
 
   useEffect(() => {
     const lmap = leafletRef.current;
@@ -1149,6 +1306,8 @@ export function FullMapModal({
 
   const clearDrafts = () => {
     setDraftPoints([]);
+    setDraftPolyPoints([]);
+    setBuildingShapeMode('rect');
     setDraftRoadName('');
     setDraftBuilding(null);
     setFormError(null);
@@ -1281,31 +1440,55 @@ export function FullMapModal({
       );
       return;
     }
+    if (buildingShapeMode === 'polygon' && draftPolyPoints.length < 3) {
+      setFormError('Mode Gambar Garis butuh minimal 3 titik sudut di peta.');
+      return;
+    }
+    const activePoly =
+      buildingShapeMode === 'polygon' && draftPolyPoints.length >= 3
+        ? draftPolyPoints
+        : undefined;
+    if (
+      activePoly &&
+      boundary &&
+      boundary.length >= MIN_BOUNDARY_POINTS &&
+      !arePointsInsideBoundary(activePoly, boundary)
+    ) {
+      setFormError('Semua titik garis bangunan harus berada di dalam garis batas wilayah.');
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
       const cleanLabel = draftBuilding.label.trim();
+      const metrics = activePoly ? computePolygonMetrics(activePoly) : null;
+      const saveLat = metrics ? metrics.lat : draftBuilding.lat;
+      const saveLon = metrics ? metrics.lon : draftBuilding.lon;
+      const saveW = metrics ? metrics.width : draftBuilding.width;
+      const saveD = metrics ? metrics.depth : draftBuilding.depth;
       const err = draftBuilding.editingId
         ? await onUpdateCustomBuilding(draftBuilding.editingId, {
             label: cleanLabel,
             kind: draftBuilding.kind,
-            lat: draftBuilding.lat,
-            lon: draftBuilding.lon,
-            width: draftBuilding.width,
-            depth: draftBuilding.depth,
+            lat: saveLat,
+            lon: saveLon,
+            width: saveW,
+            depth: saveD,
             height: draftBuilding.height,
             rotDeg: draftBuilding.rotDeg,
+            polygon: activePoly ?? null as unknown as undefined,
             imageUrl: draftBuilding.kind === 'billboard' ? draftBuilding.imageUrl ?? '' : undefined,
           })
         : await onCreateCustomBuilding({
             label: cleanLabel,
             kind: draftBuilding.kind,
-            lat: draftBuilding.lat,
-            lon: draftBuilding.lon,
-            width: draftBuilding.width,
-            depth: draftBuilding.depth,
+            lat: saveLat,
+            lon: saveLon,
+            width: saveW,
+            depth: saveD,
             height: draftBuilding.height,
             rotDeg: draftBuilding.rotDeg,
+            ...(activePoly ? { polygon: activePoly } : {}),
             ...(draftBuilding.kind === 'billboard' && draftBuilding.imageUrl
               ? { imageUrl: draftBuilding.imageUrl }
               : {}),
@@ -1659,11 +1842,37 @@ export function FullMapModal({
                       );
                     })}
                   </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBuildingShapeMode('rect');
+                        setDraftPolyPoints([]);
+                      }}
+                      className={`flex-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition-colors ${
+                        buildingShapeMode === 'rect'
+                          ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                          : 'border-white/15 bg-white/5 text-white/80'
+                      }`}
+                    >
+                      Ukuran Kotak (Custom)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBuildingShapeMode('polygon')}
+                      className={`flex-1 rounded-lg border px-2 py-1.5 text-[10px] font-bold transition-colors ${
+                        buildingShapeMode === 'polygon'
+                          ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
+                          : 'border-white/15 bg-white/5 text-white/80'
+                      }`}
+                    >
+                      Gambar Garis (Sudut)
+                    </button>
+                  </div>
                   <p className="rounded-xl border border-[#4ade80]/40 bg-[#4ade80]/10 px-2.5 py-2 text-[11px] font-semibold text-[#dcfce7]">
-                    Ketuk posisi di peta untuk menaruh{' '}
-                    <span className="text-white">
-                      {BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}
-                    </span>{' '}
+                    {buildingShapeMode === 'polygon'
+                      ? `Ketuk minimal 3 titik sudut di peta untuk membentuk garis ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`
+                      : `Ketuk posisi di peta untuk menaruh ${BUILDING_REWARDS[lastKind]?.label ?? 'Bangunan'}`}{' '}
                     · Upah +{formatRupiah(BUILDING_REWARDS[lastKind]?.reward ?? 0)}
                   </p>
                 </div>
@@ -1810,33 +2019,80 @@ export function FullMapModal({
                         })}
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1">
-                        {SIZE_PRESETS.map((sp) => {
-                          const base = getDefaultSizeForKind(draftBuilding.kind);
-                          const mult = sp.id === 'sm' ? 0.78 : sp.id === 'md' ? 1.0 : 1.32;
-                          const targetW = Math.round(base.width * mult * 10) / 10;
-                          const targetD =
-                            draftBuilding.kind === 'gapura' || draftBuilding.kind === 'billboard'
-                              ? base.depth
-                              : Math.round(base.depth * mult * 10) / 10;
-                          const active = Math.abs(draftBuilding.width - targetW) < 0.6;
-                          return (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              onClick={() =>
-                                setDraftBuilding((prev) =>
-                                  prev ? { ...prev, width: targetW, depth: targetD } : null
-                                )
-                              }
-                              className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
-                                active ? 'bg-white text-[#12161c]' : 'bg-white/10 text-white/80'
-                              }`}
-                            >
-                              {sp.label}
-                            </button>
-                          );
-                        })}
+                      <div className="flex flex-1 flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBuildingShapeMode('rect');
+                            setDraftPolyPoints([]);
+                            setDraftBuilding((prev) =>
+                              prev ? { ...prev, polygon: undefined } : null
+                            );
+                          }}
+                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                            buildingShapeMode === 'rect'
+                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                              : 'border-white/15 bg-white/5 text-white/75'
+                          }`}
+                        >
+                          Kotak
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBuildingShapeMode('polygon');
+                            if (draftPolyPoints.length < 3) {
+                              const seeded = buildRotatedLatLonPoly(
+                                draftBuilding.lat,
+                                draftBuilding.lon,
+                                draftBuilding.width,
+                                draftBuilding.depth,
+                                draftBuilding.rotDeg
+                              ).map((c) => ({
+                                lat: Math.round(c.lat * 1000000) / 1000000,
+                                lon: Math.round(c.lng * 1000000) / 1000000,
+                              }));
+                              setDraftPolyPoints(seeded);
+                              setDraftBuilding((prev) =>
+                                prev ? { ...prev, polygon: seeded } : null
+                              );
+                            }
+                          }}
+                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                            buildingShapeMode === 'polygon'
+                              ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
+                              : 'border-white/15 bg-white/5 text-white/75'
+                          }`}
+                        >
+                          Gambar Garis
+                        </button>
+                        {buildingShapeMode === 'rect' &&
+                          SIZE_PRESETS.map((sp) => {
+                            const base = getDefaultSizeForKind(draftBuilding.kind);
+                            const mult = sp.id === 'sm' ? 0.78 : sp.id === 'md' ? 1.0 : 1.32;
+                            const targetW = Math.round(base.width * mult * 10) / 10;
+                            const targetD =
+                              draftBuilding.kind === 'gapura' || draftBuilding.kind === 'billboard'
+                                ? base.depth
+                                : Math.round(base.depth * mult * 10) / 10;
+                            const active = Math.abs(draftBuilding.width - targetW) < 0.6;
+                            return (
+                              <button
+                                key={sp.id}
+                                type="button"
+                                onClick={() =>
+                                  setDraftBuilding((prev) =>
+                                    prev ? { ...prev, width: targetW, depth: targetD } : null
+                                  )
+                                }
+                                className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                                  active ? 'bg-white text-[#12161c]' : 'bg-white/10 text-white/80'
+                                }`}
+                              >
+                                {sp.label}
+                              </button>
+                            );
+                          })}
                       </div>
                     )}
                     <div className="flex items-center gap-1 shrink-0">
@@ -1846,6 +2102,176 @@ export function FullMapModal({
                       </span>
                     </div>
                   </div>
+
+                  {/* Custom Size Controls or Polygon Vertex Controls */}
+                  {draftBuilding.kind !== 'pju' && buildingShapeMode === 'polygon' && (
+                    <div className="rounded-xl border border-[#4ade80]/35 bg-[#0f1a14]/90 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="font-bold text-[#86efac]">
+                          Garis Bangunan: {draftPolyPoints.length} titik ({draftBuilding.width}×{draftBuilding.depth} m)
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={draftPolyPoints.length === 0}
+                            onClick={() => {
+                              setDraftPolyPoints((prev) => {
+                                const nextPts = prev.slice(0, -1);
+                                setDraftBuilding((cur) =>
+                                  cur
+                                    ? {
+                                        ...cur,
+                                        polygon: nextPts.length >= 3 ? nextPts : undefined,
+                                      }
+                                    : null
+                                );
+                                return nextPts;
+                              });
+                            }}
+                            className="flex h-6 items-center gap-0.5 rounded-md border border-white/15 bg-white/10 px-1.5 text-[9.5px] font-bold text-white disabled:opacity-35"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            Undo
+                          </button>
+                          <button
+                            type="button"
+                            disabled={draftPolyPoints.length === 0}
+                            onClick={() => {
+                              setDraftPolyPoints([]);
+                              setDraftBuilding((cur) =>
+                                cur ? { ...cur, polygon: undefined } : null
+                              );
+                            }}
+                            className="flex h-6 items-center rounded-md border border-rose-400/35 bg-rose-500/15 px-1.5 text-[9.5px] font-bold text-rose-200 disabled:opacity-35"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-white/65">
+                        Ketuk peta untuk menambah sudut (maks 24) atau geser titik hijau bernomor untuk membentuk garis sesuai lahan.
+                      </p>
+                      <label className="flex items-center gap-2 text-[10px] text-white/80">
+                        <span className="w-16 shrink-0 font-semibold">Tinggi (m)</span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          value={Math.min(30, Math.max(0.5, draftBuilding.height))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
+                          }}
+                          className="h-1.5 flex-1 accent-[#4ade80]"
+                        />
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          value={draftBuilding.height}
+                          onChange={(e) => {
+                            const val = Math.min(30, Math.max(0.5, Number(e.target.value) || 0.5));
+                            setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
+                          }}
+                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {draftBuilding.kind !== 'pju' && buildingShapeMode === 'rect' && (
+                    <div className="rounded-xl border border-white/12 bg-[#0f141a]/90 p-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] text-white/75">
+                        <span className="font-bold text-[#fde68a]">Ukuran Custom</span>
+                        <span className="font-mono text-[9.5px] text-white/60">
+                          {draftBuilding.width} × {draftBuilding.depth} × {draftBuilding.height} m
+                        </span>
+                      </div>
+                      <label className="flex items-center gap-2 text-[10px] text-white/80">
+                        <span className="w-16 shrink-0 font-semibold">Lebar (m)</span>
+                        <input
+                          type="range"
+                          min={1}
+                          max={80}
+                          step={0.5}
+                          value={Math.min(80, Math.max(1, draftBuilding.width))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
+                          }}
+                          className="h-1.5 flex-1 accent-[#f2b705]"
+                        />
+                        <input
+                          type="number"
+                          min={0.8}
+                          max={80}
+                          step={0.5}
+                          value={draftBuilding.width}
+                          onChange={(e) => {
+                            const val = Math.min(80, Math.max(0.8, Number(e.target.value) || 0.8));
+                            setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
+                          }}
+                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 text-[10px] text-white/80">
+                        <span className="w-16 shrink-0 font-semibold">Panjang (m)</span>
+                        <input
+                          type="range"
+                          min={1}
+                          max={80}
+                          step={0.5}
+                          value={Math.min(80, Math.max(1, draftBuilding.depth))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
+                          }}
+                          className="h-1.5 flex-1 accent-[#f2b705]"
+                        />
+                        <input
+                          type="number"
+                          min={0.6}
+                          max={80}
+                          step={0.5}
+                          value={draftBuilding.depth}
+                          onChange={(e) => {
+                            const val = Math.min(80, Math.max(0.6, Number(e.target.value) || 0.6));
+                            setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
+                          }}
+                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 text-[10px] text-white/80">
+                        <span className="w-16 shrink-0 font-semibold">Tinggi (m)</span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          value={Math.min(30, Math.max(0.5, draftBuilding.height))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
+                          }}
+                          className="h-1.5 flex-1 accent-[#f2b705]"
+                        />
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          value={draftBuilding.height}
+                          onChange={(e) => {
+                            const val = Math.min(30, Math.max(0.5, Number(e.target.value) || 0.5));
+                            setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
+                          }}
+                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                        />
+                      </label>
+                    </div>
+                  )}
 
                   {/* Direct Position Nudge & Rotation Controls */}
                   <div className="rounded-xl border border-white/12 bg-[#0f141a]/90 p-2 space-y-2">

@@ -552,7 +552,7 @@ export default {
                   `https://room/buildings/${prop.buildingId}?room=${encodeURIComponent(roomCode)}`,
                   {
                     method: 'DELETE',
-                    headers: { 'X-Room-Code': roomCode },
+                    headers: { 'X-Room-Code': roomCode, 'X-Is-Admin': '1' },
                   }
                 )
                 .catch(() => {

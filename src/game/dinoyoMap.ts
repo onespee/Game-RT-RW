@@ -395,18 +395,32 @@ export function mergeCustomBuildingsIntoMap(
     const cz = Math.round(-(cb.lat - base.center.lat) * latScale * 100) / 100;
     if (Math.abs(cx) > 220 || Math.abs(cz) > 220) return;
 
-    const w = Math.min(24, Math.max(0.8, cb.width || 8.5));
-    const d = Math.min(24, Math.max(0.6, cb.depth || 7));
-    const h = Math.min(16, Math.max(0.5, cb.height || 4.2));
+    const w = Math.min(80, Math.max(0.8, cb.width || 8.5));
+    const d = Math.min(80, Math.max(0.6, cb.depth || 7));
+    const h = Math.min(30, Math.max(0.5, cb.height || 4.2));
     const rotDeg = Number.isFinite(cb.rotDeg) ? cb.rotDeg : 0;
+
+    let finalCx = cx;
+    let finalCz = cz;
+    let polygon: Vec2[];
+    if (Array.isArray(cb.polygon) && cb.polygon.length >= 3) {
+      polygon = cb.polygon.map((pt) => ({
+        x: Math.round((pt.lon - base.center.lon) * lonScale * 100) / 100,
+        z: Math.round(-(pt.lat - base.center.lat) * latScale * 100) / 100,
+      }));
+      finalCx = Math.round((polygon.reduce((sum, p) => sum + p.x, 0) / polygon.length) * 100) / 100;
+      finalCz = Math.round((polygon.reduce((sum, p) => sum + p.z, 0) / polygon.length) * 100) / 100;
+    } else {
+      polygon = buildRotatedBuildingPolygon(cx, cz, w, d, rotDeg);
+    }
 
     projected.push({
       id: cb.id,
       name: cb.label || undefined,
       height: h,
-      polygon: buildRotatedBuildingPolygon(cx, cz, w, d, rotDeg),
-      cx,
-      cz,
+      polygon,
+      cx: finalCx,
+      cz: finalCz,
       wallColor: WALL_PALETTE[idx % WALL_PALETTE.length],
       roofColor: ROOF_PALETTE[idx % ROOF_PALETTE.length],
     });
@@ -865,6 +879,7 @@ export async function createCustomBuilding(
     depth?: number;
     height?: number;
     rotDeg?: number;
+    polygon?: Array<{ lat: number; lon: number }>;
     imageUrl?: string;
   },
   room?: string

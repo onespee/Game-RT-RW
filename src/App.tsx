@@ -2797,6 +2797,7 @@ export default function App() {
       depth: number;
       height: number;
       rotDeg: number;
+      polygon?: Array<{ lat: number; lon: number }>;
       imageUrl?: string;
     }): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
@@ -2961,7 +2962,7 @@ export default function App() {
         label: target.label,
         kind: target.kind,
         demolished: true,
-        token: adminToken,
+        token: adminTokenRef.current ?? adminToken,
       });
       if (!res.ok) {
         if (res.unauthorized) {
@@ -3049,8 +3050,9 @@ export default function App() {
       action: 'approve' | 'reject',
       adminNote?: string
     ): Promise<string | null> => {
-      if (!adminToken) return 'Silakan masuk sebagai Pak Wali terlebih dahulu.';
-      const res = await reviewBuildingProposal(adminToken, proposalId, action, adminNote);
+      const activeTok = adminTokenRef.current ?? adminToken;
+      if (!activeTok) return 'Silakan masuk sebagai Pak Wali terlebih dahulu.';
+      const res = await reviewBuildingProposal(activeTok, proposalId, action, adminNote);
       if (!res.ok) {
         if (res.unauthorized) {
           setAdminToken(null);
@@ -3112,7 +3114,7 @@ export default function App() {
 
   const handleResetOverrideAdmin = useCallback(
     async (buildingId: string) => {
-      const res = await resetBuildingOverrideAdmin(adminToken, buildingId);
+      const res = await resetBuildingOverrideAdmin(adminTokenRef.current ?? adminToken, buildingId);
       if (!res.ok) {
         if (res.unauthorized) {
           setAdminToken(null);
@@ -3913,7 +3915,13 @@ export default function App() {
 
     if (tapStartRef.current?.id === e.pointerId) {
       const total = Math.hypot(e.clientX - tapStartRef.current.x, e.clientY - tapStartRef.current.y);
-      if (total > 8) tapStartRef.current.moved = true;
+      const isPickMode = proposeMode || demolishMode;
+      const moveLimit = isPickMode ? 18 : 14;
+      if (total > moveLimit) tapStartRef.current.moved = true;
+      // Small deadzone while tapping in Label/Hancurkan mode so slight finger wobble doesn't spin camera
+      if (isPickMode && !tapStartRef.current.moved && total < 8) {
+        return;
+      }
     }
     engineRef.current?.rotateCamera(dx, dy);
   };
@@ -3940,6 +3948,12 @@ export default function App() {
           if (target) {
             audio.playTap();
             setDemolishTarget(target);
+          } else {
+            showToast({
+              title: 'Objek belum kena',
+              body: 'Ketuk langsung dinding bangunan, atap, tiang lampu, pohon, atau jalan.',
+              tone: 'info',
+            });
           }
         } else if (proposeMode) {
           const bId = engineRef.current?.pickBuildingAtClientPoint(e.clientX, e.clientY);
@@ -3948,12 +3962,7 @@ export default function App() {
             if (found) {
               audio.playTap();
               setEditingBuilding(found);
-            } else if (
-              bId === 'starter_musala' ||
-              bId === 'starter_poskamling' ||
-              bId === 'starter_warung' ||
-              bId === 'starter_gapura'
-            ) {
+            } else {
               const starterMeta: Record<
                 string,
                 { kind: BuildingKind; defaultLabel: string; cx: number; cz: number }
@@ -3976,6 +3985,12 @@ export default function App() {
                   cx: mapData.anchors.warung_sri?.x ?? 0,
                   cz: mapData.anchors.warung_sri?.z ?? 0,
                 },
+                starter_rumah_pemain: {
+                  kind: 'rumah_pemain',
+                  defaultLabel: mapData.anchors.rumah_pemain?.label || 'Rumah Warga',
+                  cx: mapData.anchors.rumah_pemain?.x ?? 0,
+                  cz: mapData.anchors.rumah_pemain?.z ?? 0,
+                },
                 starter_gapura: {
                   kind: 'gapura',
                   defaultLabel: 'Gapura Gang Dinoyo',
@@ -3985,21 +4000,29 @@ export default function App() {
               };
               const meta = starterMeta[bId];
               audio.playTap();
+              const cx = meta?.cx ?? 0;
+              const cz = meta?.cz ?? 0;
               setEditingBuilding({
                 id: bId,
-                cx: meta.cx,
-                cz: meta.cz,
+                cx,
+                cz,
                 height: 4,
-                suggestedKind: meta.kind,
-                name: overrides[bId]?.label || meta.defaultLabel,
+                suggestedKind: meta?.kind ?? 'house',
+                name: overrides[bId]?.label || meta?.defaultLabel || bId,
                 polygon: [
-                  { x: meta.cx - 2, z: meta.cz - 2 },
-                  { x: meta.cx + 2, z: meta.cz - 2 },
-                  { x: meta.cx + 2, z: meta.cz + 2 },
-                  { x: meta.cx - 2, z: meta.cz + 2 },
+                  { x: cx - 2, z: cz - 2 },
+                  { x: cx + 2, z: cz - 2 },
+                  { x: cx + 2, z: cz + 2 },
+                  { x: cx - 2, z: cz + 2 },
                 ],
               });
             }
+          } else {
+            showToast({
+              title: 'Bangunan belum kena',
+              body: 'Arahkan kamera sedikit lebih dekat lalu ketuk dinding atau atap bangunan.',
+              tone: 'info',
+            });
           }
         }
       }
@@ -5029,11 +5052,11 @@ export default function App() {
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
                 onRequestDemolish={handleRequestDemolish}
                 onDirectDemolish={async (id) => {
-                  if (customBuildings.some((cb) => cb.id === id)) {
-                    await handleDeleteCustomBuilding(id);
-                  } else {
-                    await handleResetOverrideAdmin(id);
-                  }
+                  const ov = overrides[id];
+                  const label = ov?.label || editingBuilding.name || id;
+                  const kind = ov?.kind ?? editingBuilding.suggestedKind ?? 'house';
+                  await handleDirectDemolishTarget({ id, label, kind });
+                  setEditingBuilding(null);
                 }}
                 onOpenAdminLogin={() => {
                   setEditingBuilding(null);

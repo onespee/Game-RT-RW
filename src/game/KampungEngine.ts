@@ -377,6 +377,8 @@ export class KampungEngine {
   private rayUp = new THREE.Vector3(0, 1, 0);
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
+  private selectionRing: THREE.Mesh | null = null;
+  private selectionRingTimer = 0;
   private map: MapDataset;
   private worldScale = 1;
   private overrides: Record<string, BuildingOverride> = {};
@@ -963,6 +965,116 @@ export class KampungEngine {
     return this.camMode;
   }
 
+  private isFlatSurfaceTarget(id: string): boolean {
+    return id.startsWith('road_') || id === 'starter_plaza';
+  }
+
+  private flashSelectionRing(obj: THREE.Object3D, color: number) {
+    if (!this.selectionRing) {
+      this.selectionRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.82, 1.0, 40),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      this.selectionRing.rotation.x = -Math.PI / 2;
+      this.selectionRing.renderOrder = 20;
+      this.scene.add(this.selectionRing);
+    }
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    if (box.isEmpty()) {
+      obj.getWorldPosition(center);
+      size.set(3, 3, 3);
+    } else {
+      box.getCenter(center);
+      box.getSize(size);
+    }
+    const radius = Math.max(1.2, Math.min(26, Math.hypot(size.x, size.z) * 0.55));
+    this.selectionRing.position.set(center.x, 0.14, center.z);
+    this.selectionRing.scale.set(radius, radius, 1);
+    const mat = this.selectionRing.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = 0.92;
+    this.selectionRing.visible = true;
+    this.selectionRingTimer = 1.1;
+  }
+
+  private extractTargetFromHit(obj: THREE.Object3D): {
+    root: THREE.Object3D;
+    id: string;
+    label: string;
+    kind: BuildingKind;
+  } | null {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (typeof cur.userData?.buildingId === 'string') {
+        const id = cur.userData.buildingId as string;
+        const label =
+          typeof cur.userData?.targetLabel === 'string' && cur.userData.targetLabel.trim()
+            ? (cur.userData.targetLabel as string)
+            : id;
+        const kind = (cur.userData?.targetKind as BuildingKind | undefined) ?? 'house';
+        return { root: cur, id, label, kind };
+      }
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  private pickNearestByScreen(
+    clientX: number,
+    clientY: number,
+    maxPx: number,
+    skipFlat: boolean
+  ): { root: THREE.Object3D; id: string; label: string; kind: BuildingKind } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const proj = new THREE.Vector3();
+    const box = new THREE.Box3();
+    const center = new THREE.Vector3();
+    let best: { root: THREE.Object3D; id: string; label: string; kind: BuildingKind } | null = null;
+    let bestScore = Infinity;
+
+    for (const obj of this.buildingObjects) {
+      const id = obj.userData?.buildingId;
+      if (typeof id !== 'string') continue;
+      if (skipFlat && this.isFlatSurfaceTarget(id)) continue;
+      if (!obj.visible) continue;
+      box.setFromObject(obj);
+      if (box.isEmpty()) {
+        obj.getWorldPosition(center);
+      } else {
+        box.getCenter(center);
+      }
+      const distCam = center.distanceTo(this.camera.position);
+      if (distCam > 140) continue;
+      proj.copy(center).project(this.camera);
+      if (proj.z < -1 || proj.z > 1) continue;
+      const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      const pxDist = Math.hypot(sx - clientX, sy - clientY);
+      if (pxDist <= maxPx) {
+        const score = pxDist + distCam * 0.12;
+        if (score < bestScore) {
+          bestScore = score;
+          const label =
+            typeof obj.userData?.targetLabel === 'string' && obj.userData.targetLabel.trim()
+              ? (obj.userData.targetLabel as string)
+              : id;
+          const kind = (obj.userData?.targetKind as BuildingKind | undefined) ?? 'house';
+          best = { root: obj, id, label, kind };
+        }
+      }
+    }
+    return best;
+  }
+
   public pickBuildingAtClientPoint(clientX: number, clientY: number): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
@@ -971,13 +1083,16 @@ export class KampungEngine {
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
     for (const hit of hits) {
-      let cur: THREE.Object3D | null = hit.object;
-      while (cur) {
-        if (typeof cur.userData?.buildingId === 'string') {
-          return cur.userData.buildingId as string;
-        }
-        cur = cur.parent;
+      const target = this.extractTargetFromHit(hit.object);
+      if (target && !this.isFlatSurfaceTarget(target.id)) {
+        this.flashSelectionRing(target.root, 0xf2b705);
+        return target.id;
       }
+    }
+    const fallback = this.pickNearestByScreen(clientX, clientY, 36, true);
+    if (fallback) {
+      this.flashSelectionRing(fallback.root, 0xf2b705);
+      return fallback.id;
     }
     return null;
   }
@@ -992,20 +1107,24 @@ export class KampungEngine {
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
+    let flatFallback: { root: THREE.Object3D; id: string; label: string; kind: BuildingKind } | null = null;
     for (const hit of hits) {
-      let cur: THREE.Object3D | null = hit.object;
-      while (cur) {
-        if (typeof cur.userData?.buildingId === 'string') {
-          const id = cur.userData.buildingId as string;
-          const label =
-            typeof cur.userData?.targetLabel === 'string' && cur.userData.targetLabel.trim()
-              ? (cur.userData.targetLabel as string)
-              : id;
-          const kind = (cur.userData?.targetKind as BuildingKind | undefined) ?? 'house';
-          return { id, label, kind };
-        }
-        cur = cur.parent;
+      const target = this.extractTargetFromHit(hit.object);
+      if (!target) continue;
+      if (!this.isFlatSurfaceTarget(target.id)) {
+        this.flashSelectionRing(target.root, 0xef4444);
+        return { id: target.id, label: target.label, kind: target.kind };
       }
+      if (!flatFallback) flatFallback = target;
+    }
+    const nearSolid = this.pickNearestByScreen(clientX, clientY, 34, true);
+    if (nearSolid) {
+      this.flashSelectionRing(nearSolid.root, 0xef4444);
+      return { id: nearSolid.id, label: nearSolid.label, kind: nearSolid.kind };
+    }
+    if (flatFallback) {
+      this.flashSelectionRing(flatFallback.root, 0xef4444);
+      return { id: flatFallback.id, label: flatFallback.label, kind: flatFallback.kind };
     }
     return null;
   }
@@ -1702,6 +1821,10 @@ export class KampungEngine {
         );
         pk.group.position.set(b.cx, 0, b.cz);
         pk.group.rotation.y = buildingRotY;
+        if (b.polygon.length === 4 && (bw > 14 || bd > 12)) {
+          const s = Math.min(2.2, Math.max(0.75, Math.min(bw / 8.5, bd / 7)));
+          pk.group.scale.set(s, Math.min(1.4, Math.max(0.85, s * 0.9)), s);
+        }
         this.kentonganMesh = pk.kentonganMesh;
         this.lampBulbMats.push(pk.lampBulb);
         const posLight = new THREE.PointLight(
@@ -1719,6 +1842,10 @@ export class KampungEngine {
         const w = buildWarungMbaSri(this.textures, ov?.label || b.name || undefined);
         w.group.position.set(b.cx, 0, b.cz);
         w.group.rotation.y = buildingRotY;
+        if (b.polygon.length === 4 && (bw > 14 || bd > 12)) {
+          const s = Math.min(2.1, Math.max(0.75, Math.min(bw / 8.5, bd / 7)));
+          w.group.scale.set(s, Math.min(1.4, Math.max(0.85, s * 0.9)), s);
+        }
         this.lampBulbMats.push(w.lampBulb);
         const wLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
         wLight.position.set(2, 2.4, 0);
@@ -1742,15 +1869,21 @@ export class KampungEngine {
           Math.max(this.facilityLevels.musala, isBigMasjid ? 3 : 2),
           ov?.label || b.name || undefined
         );
-        if (isBigMasjid) {
-          const s = Math.min(2.4, Math.max(1.25, Math.min(bw, bd) / 15));
-          obj.scale.set(s, s * 0.9, s);
+        const minSide = Math.min(bw, bd);
+        const baseScale = minSide / 11;
+        if (minSide >= 16 || minSide <= 6.2 || isBigMasjid) {
+          const s = Math.min(3.2, Math.max(0.62, baseScale));
+          obj.scale.set(s, Math.min(2.4, Math.max(0.72, b.height / 5.4)), s);
         }
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = buildingRotY;
         badgeColor = '#34d399';
       } else if (effectiveKind === 'balai_rt') {
         const br = buildBalaiRt(ov?.label || b.name || 'BALAI RT', this.textures);
+        if (bw >= 18 || bd >= 15 || bw <= 6.5) {
+          const s = Math.min(2.6, Math.max(0.68, Math.min(bw / 10, bd / 8.5)));
+          br.group.scale.set(s, Math.min(1.6, Math.max(0.8, b.height / 5.0)), s);
+        }
         br.group.position.set(b.cx, 0, b.cz);
         br.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(br.lampBulb);
@@ -1974,6 +2107,48 @@ export class KampungEngine {
                           : effectiveKind === 'balai_rt'
                             ? 'Balai RT'
                             : b.id;
+      // Render custom polygon foundation plaza when user drew an irregular footprint (>4 vertices) for a public facility
+      if (
+        b.polygon.length > 4 &&
+        !isWalkableZone &&
+        (effectiveKind === 'musala' ||
+          effectiveKind === 'balai_rt' ||
+          effectiveKind === 'poskamling' ||
+          effectiveKind === 'warung' ||
+          effectiveKind === 'rumah_pemain' ||
+          effectiveKind === 'minimarket')
+      ) {
+        const padShape = new THREE.Shape();
+        padShape.moveTo(b.polygon[0].x, -b.polygon[0].z);
+        for (let i = 1; i < b.polygon.length; i++) {
+          padShape.lineTo(b.polygon[i].x, -b.polygon[i].z);
+        }
+        padShape.closePath();
+        const padGeo = new THREE.ExtrudeGeometry(padShape, {
+          depth: 0.24,
+          bevelEnabled: false,
+        });
+        padGeo.rotateX(-Math.PI / 2);
+        const padColor =
+          effectiveKind === 'musala'
+            ? 0xd6e8df
+            : effectiveKind === 'balai_rt'
+              ? 0xe8e1cf
+              : effectiveKind === 'warung'
+                ? 0xead8c8
+                : 0xd9dde2;
+        const padMesh = new THREE.Mesh(
+          padGeo,
+          new THREE.MeshStandardMaterial({ color: padColor, roughness: 0.9 })
+        );
+        padMesh.receiveShadow = true;
+        padMesh.userData.buildingId = b.id;
+        padMesh.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
+        padMesh.userData.targetKind = effectiveKind;
+        this.worldGroup.add(padMesh);
+        this.buildingObjects.push(padMesh);
+      }
+
       obj.userData.buildingId = b.id;
       obj.userData.targetLabel = displayLabel || b.name || fallbackTargetLabel;
       obj.userData.targetKind = effectiveKind;
@@ -2041,13 +2216,14 @@ export class KampungEngine {
             maxZ: b.cz + 0.35,
           });
         } else if (
-          ov?.kind === 'rumah_pemain' ||
-          ov?.kind === 'warung' ||
-          ov?.kind === 'musala' ||
-          ov?.kind === 'balai_rt'
+          b.polygon.length <= 4 &&
+          (ov?.kind === 'rumah_pemain' ||
+            ov?.kind === 'warung' ||
+            ov?.kind === 'musala' ||
+            ov?.kind === 'balai_rt')
         ) {
-          const halfW = ov.kind === 'balai_rt' ? 4.2 : 2.3;
-          const halfD = ov.kind === 'balai_rt' ? 3.5 : 2.0;
+          const halfW = ov.kind === 'balai_rt' ? Math.max(4.2, bw * 0.42) : Math.max(2.3, bw * 0.36);
+          const halfD = ov.kind === 'balai_rt' ? Math.max(3.5, bd * 0.42) : Math.max(2.0, bd * 0.36);
           const cos = Math.cos(-buildingRotY);
           const sin = Math.sin(-buildingRotY);
           const rotPts = [
@@ -4061,6 +4237,16 @@ export class KampungEngine {
     } else {
       this.beaconGroup.visible = false;
       this.guideArrow.visible = false;
+    }
+
+    // Fade selection highlight ring after picking a 3D building/object
+    if (this.selectionRing && this.selectionRingTimer > 0) {
+      this.selectionRingTimer = Math.max(0, this.selectionRingTimer - dt);
+      const mat = this.selectionRing.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.min(0.92, this.selectionRingTimer * 1.1);
+      if (this.selectionRingTimer <= 0) {
+        this.selectionRing.visible = false;
+      }
     }
 
     // Particles
