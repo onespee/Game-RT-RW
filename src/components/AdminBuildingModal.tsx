@@ -95,7 +95,7 @@ export function AdminBuildingModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="thin-scroll max-h-[90%] w-full max-w-[380px] overflow-y-auto rounded-3xl border border-white/15 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
+        className="thin-scroll max-h-[92%] w-full max-w-[380px] sm:max-w-[480px] overflow-y-auto rounded-3xl border border-white/15 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2.5">
           <div>

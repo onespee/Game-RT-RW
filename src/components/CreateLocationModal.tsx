@@ -331,7 +331,7 @@ export function CreateLocationModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92%] w-full max-w-[420px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
+        className="flex max-h-[92%] w-full max-w-[420px] sm:max-w-xl md:max-w-2xl lg:max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div>
@@ -460,7 +460,7 @@ export function CreateLocationModal({
               </div>
             </div>
 
-            <div className="relative h-[230px] w-full overflow-hidden rounded-2xl border border-white/15 bg-[#0e1319]">
+            <div className="relative h-[230px] md:h-[310px] landscape-short:h-[180px] w-full overflow-hidden rounded-2xl border border-white/15 bg-[#0e1319]">
               <div ref={mapContainerRef} className="h-full w-full" />
             </div>
 

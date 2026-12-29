@@ -55,8 +55,8 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
   const playerTurns = session.history.filter((t) => t.speaker === 'player').length;
 
   return (
-    <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 p-3 pb-safe">
-      <div className="mx-auto flex max-h-[76vh] w-full max-w-[400px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/97 p-3.5 text-[#f4f6f8] shadow-2xl">
+    <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 p-3 pb-safe pl-safe pr-safe">
+      <div className="mx-auto flex max-h-[76dvh] landscape-short:max-h-[88dvh] w-full max-w-[400px] sm:max-w-[520px] lg:max-w-[600px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/97 p-3.5 text-[#f4f6f8] shadow-2xl">
         {/* Header */}
         <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/10 pb-2">
           <div className="flex items-center gap-2 min-w-0">

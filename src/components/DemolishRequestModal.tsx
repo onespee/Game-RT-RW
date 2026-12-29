@@ -93,7 +93,7 @@ export function DemolishRequestModal({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className="w-full max-w-[360px] rounded-3xl border border-red-400/40 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
+        className="thin-scroll max-h-[92dvh] w-full max-w-[360px] sm:max-w-[460px] overflow-y-auto rounded-3xl border border-red-400/40 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2.5">

@@ -405,6 +405,7 @@ export class KampungEngine {
   private charPreviewDist = 3.85;
   private charPreviewIdleTimer = 0;
   private prevCharPreview = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   // Inputs
   private joyX = 0;
@@ -547,9 +548,11 @@ export class KampungEngine {
     this.scene.background = new THREE.Color('#7eb8da');
     this.scene.fog = new THREE.Fog('#7eb8da', 110, 520);
 
+    const initW = container.clientWidth || window.innerWidth || 390;
+    const initH = container.clientHeight || window.innerHeight || 720;
     this.camera = new THREE.PerspectiveCamera(
-      52,
-      (container.clientWidth || 390) / (container.clientHeight || 720),
+      this.computeCameraFov(initW, initH),
+      initW / initH,
       0.2,
       900
     );
@@ -721,11 +724,22 @@ export class KampungEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
 
     this.tick();
+  }
+
+  private computeCameraFov(w: number, h: number): number {
+    const aspect = w / Math.max(1, h);
+    if (aspect >= 1) return 50;
+    return THREE.MathUtils.clamp(52 + (1 - aspect) * 12, 52, 60);
   }
 
   private handleContextLost = (e: Event) => {
@@ -739,9 +753,11 @@ export class KampungEngine {
 
   private handleResize = () => {
     if (this.disposed) return;
-    const w = this.container.clientWidth || 390;
-    const h = this.container.clientHeight || 720;
+    const w = this.container.clientWidth || window.innerWidth || 390;
+    const h = this.container.clientHeight || window.innerHeight || 720;
+    if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
+    this.camera.fov = this.computeCameraFov(w, h);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     if (this.composer) {
@@ -4279,18 +4295,30 @@ export class KampungEngine {
       const angle = this.playerYaw + this.charPreviewYaw;
       const dist = this.charPreviewDist;
       const horiz = Math.cos(this.charPreviewPitch) * dist;
-      const lookY = THREE.MathUtils.lerp(1.08, 0.56, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1));
+      const cw = this.container.clientWidth || 390;
+      const ch = this.container.clientHeight || 720;
+      const isWideCharDock = cw / Math.max(1, ch) >= 1.25 && cw >= 640;
+      const lookY = isWideCharDock
+        ? THREE.MathUtils.lerp(1.06, 0.92, THREE.MathUtils.clamp((dist - 1.9) / 3.0, 0, 1))
+        : THREE.MathUtils.lerp(1.08, 0.56, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1));
       const camY = Math.max(
         0.72,
         THREE.MathUtils.lerp(1.42, 1.38, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1)) +
           Math.sin(this.charPreviewPitch) * dist
       );
+      const rightOffset = isWideCharDock ? Math.min(0.85, dist * 0.18) : 0;
+      const rightX = Math.cos(angle);
+      const rightZ = -Math.sin(angle);
       _vCamDesired.set(
-        this.playerX + Math.sin(angle) * horiz,
+        this.playerX + Math.sin(angle) * horiz + rightX * rightOffset,
         camY,
-        this.playerZ + Math.cos(angle) * horiz
+        this.playerZ + Math.cos(angle) * horiz + rightZ * rightOffset
       );
-      _vCamTarget.set(this.playerX, lookY, this.playerZ);
+      _vCamTarget.set(
+        this.playerX + rightX * rightOffset,
+        lookY,
+        this.playerZ + rightZ * rightOffset
+      );
       this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 10));
       this.camera.lookAt(_vCamTarget);
     } else if (this.state.screen === 'title') {
@@ -4591,6 +4619,9 @@ export class KampungEngine {
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);

@@ -706,7 +706,7 @@ export function KarambolGame({
   return (
     <div className="flex h-full w-full flex-col bg-[#14191e] text-[#f4f6f8]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 landscape-short:py-1.5">
         <div>
           <h2 className="font-display text-base font-bold leading-tight">Karambol Balai RT</h2>
           <p className="text-[11px] text-white/60">
@@ -735,8 +735,8 @@ export function KarambolGame({
       </div>
 
       {/* Canvas board */}
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-3">
-        <div className="w-full max-w-[360px] aspect-square overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10">
+      <div className="flex flex-1 min-h-0 flex-col landscape-short:flex-row items-center justify-center gap-3 landscape-short:gap-5 px-4 py-3 landscape-short:py-2 overflow-y-auto">
+        <div className="w-[min(86vw,54dvh,460px)] landscape-short:w-[min(70dvh,320px)] aspect-square shrink-0 overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10">
           <canvas
             ref={canvasRef}
             width={SIZE}
@@ -749,48 +749,50 @@ export function KarambolGame({
           />
         </div>
 
-        <div className="w-full max-w-[360px] space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-white/70">
-            <span>Geser posisi striker</span>
-            <span>{turn === mySeat ? 'Giliran Anda' : `Giliran ${opponentName}`}</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={baseSlider}
-            onChange={handleSliderChange}
-            disabled={isMoving || turn !== mySeat || winner !== null}
-            className="w-full accent-[#f59e0b]"
-          />
-          <p className="text-center text-xs text-[#fde68a]">{statusText}</p>
-        </div>
-
-        {winner !== null && (
-          <div className="flex w-full max-w-[360px] items-center justify-between rounded-xl border border-[#f59e0b]/40 bg-[#1f2933] px-4 py-3">
-            <div>
-              <p className="text-sm font-bold text-white">
-                {winner === 'draw'
-                  ? 'Permainan Seri!'
-                  : winner === mySeat
-                    ? 'Anda Menang!'
-                    : `${opponentName} Menang`}
-              </p>
-              <p className="text-[11px] text-white/65 tabular-nums">
-                Skor {scores[0]} - {scores[1]}
-              </p>
+        <div className="flex w-full max-w-[360px] landscape-short:max-w-[260px] sm:max-w-[440px] flex-col gap-3">
+          <div className="w-full space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-white/70">
+              <span>Geser posisi striker</span>
+              <span>{turn === mySeat ? 'Giliran Anda' : `Giliran ${opponentName}`}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => resetMatch(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-[#f59e0b] px-3 py-2 text-xs font-bold text-[#12161c] active:scale-95"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Main Lagi</span>
-            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={baseSlider}
+              onChange={handleSliderChange}
+              disabled={isMoving || turn !== mySeat || winner !== null}
+              className="w-full accent-[#f59e0b]"
+            />
+            <p className="text-center text-xs text-[#fde68a]">{statusText}</p>
           </div>
-        )}
+
+          {winner !== null && (
+            <div className="flex w-full items-center justify-between rounded-xl border border-[#f59e0b]/40 bg-[#1f2933] px-4 py-3">
+              <div>
+                <p className="text-sm font-bold text-white">
+                  {winner === 'draw'
+                    ? 'Permainan Seri!'
+                    : winner === mySeat
+                      ? 'Anda Menang!'
+                      : `${opponentName} Menang`}
+                </p>
+                <p className="text-[11px] text-white/65 tabular-nums">
+                  Skor {scores[0]} - {scores[1]}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => resetMatch(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-[#f59e0b] px-3 py-2 text-xs font-bold text-[#12161c] active:scale-95"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Main Lagi</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

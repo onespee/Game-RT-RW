@@ -78,7 +78,7 @@ export function DeleteLocationRequestModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[360px] overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
+        className="thin-scroll max-h-[92dvh] w-full max-w-[360px] sm:max-w-[460px] overflow-y-auto rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div className="min-w-0">

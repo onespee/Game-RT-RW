@@ -521,7 +521,7 @@ export function CaturGame({
   return (
     <div className="flex h-full w-full flex-col bg-[#16191e] text-[#f4f6f8]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 landscape-short:py-1.5">
         <div>
           <h2 className="font-display text-base font-bold leading-tight">Catur Balai RT</h2>
           <p className="text-[11px] text-white/60">
@@ -550,8 +550,8 @@ export function CaturGame({
       </div>
 
       {/* Board */}
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-3">
-        <div className="w-full max-w-[368px] aspect-square grid grid-cols-8 grid-rows-8 overflow-hidden rounded-lg border-4 border-[#4d2f18] shadow-2xl">
+      <div className="flex flex-1 min-h-0 flex-col landscape-short:flex-row items-center justify-center gap-3 landscape-short:gap-5 px-4 py-3 landscape-short:py-2 overflow-y-auto">
+        <div className="w-[min(88vw,58dvh,480px)] landscape-short:w-[min(70dvh,320px)] aspect-square shrink-0 grid grid-cols-8 grid-rows-8 overflow-hidden rounded-lg border-4 border-[#4d2f18] shadow-2xl">
           {displayRows.map((r) =>
             displayCols.map((c) => {
               const p = state.board[r][c];
@@ -580,7 +580,7 @@ export function CaturGame({
                 >
                   {p && (
                     <span
-                      className={`text-[30px] leading-none drop-shadow-sm ${
+                      className={`text-[clamp(22px,5.2vmin,42px)] leading-none drop-shadow-sm ${
                         p.c === 'w' ? 'text-[#ffffff]' : 'text-[#15171a]'
                       }`}
                       style={
@@ -607,9 +607,10 @@ export function CaturGame({
           )}
         </div>
 
+        <div className="flex w-full max-w-[368px] landscape-short:max-w-[240px] sm:max-w-[440px] flex-col gap-2">
         <p className="text-center text-xs text-white/75">{lastMoveNote}</p>
 
-        <div className="flex w-full max-w-[368px] items-center justify-between gap-2">
+        <div className="flex w-full items-center justify-between gap-2">
           {mode === 'bot' ? (
             <button
               type="button"
@@ -636,7 +637,7 @@ export function CaturGame({
         </div>
 
         {gameResult && (
-          <p className="text-sm font-bold text-[#fde047]">
+          <p className="text-center text-sm font-bold text-[#fde047]">
             {gameResult === 'draw'
               ? 'Skakmat Batal — Remis (Seri)!'
               : gameResult === myColor
@@ -644,6 +645,7 @@ export function CaturGame({
                 : `Skakmat — ${opponentName} Menang.`}
           </p>
         )}
+        </div>
       </div>
     </div>
   );

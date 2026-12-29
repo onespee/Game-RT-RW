@@ -23,6 +23,7 @@ import {
   Flashlight,
   FlashlightOff,
   Aperture,
+  Keyboard,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -446,6 +447,7 @@ export default function App() {
   const [stamina, setStamina] = useState(100);
   const [muted, setMuted] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [desktopInfoOpen, setDesktopInfoOpen] = useState(false);
   const [mediaPlayingLabel, setMediaPlayingLabel] = useState<string | null>(null);
   const [headlampMode, setHeadlampMode] = useState<'auto' | 'on' | 'off'>('auto');
   const [dofEnabled, setDofEnabled] = useState<boolean>(() => {
@@ -3964,78 +3966,9 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full flex-col bg-[#0f1318]">
-      <div className="flex flex-1 min-h-0 w-full items-center justify-center lg:gap-8 lg:px-8">
-      {/* Desktop Left Info Rail (hidden on mobile portrait) */}
-      <aside className="hidden lg:flex w-64 flex-col gap-5 text-[#f4f6f8]">
-        <div>
-          <h1 className="font-display text-3xl font-bold leading-tight">OYI, KER!</h1>
-          <p className="mt-1 text-xs font-medium text-[#fcd34d]">
-            Wayahe mbangun kampunge umak dewe!
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-white/65">
-            Pilih wilayah yang sudah ada atau mulai dari lahan kosong. Gambar gang & bangun kampung
-            sendiri sesuai peta asli.
-          </p>
-        </div>
-
-        <div className="space-y-2 border-y border-white/10 py-4 text-xs">
-          <div className="flex justify-between">
-            <span className="text-white/55">Nama Warga</span>
-            <span className="font-semibold text-white truncate max-w-[140px]">
-              {playerName.trim() || roleProfile.label}
-            </span>
-          </div>
-          {screen === 'playing' && activeRoomDisplayName && (
-            <div className="flex justify-between gap-2">
-              <span className="text-white/55 shrink-0">Wilayah Aktif</span>
-              <span className="font-mono font-semibold text-[#7dd3fc] text-right truncate">
-                {activeRoomDisplayName} · {peers.length + 1} online
-              </span>
-            </div>
-          )}
-          <div className="flex justify-between">
-            <span className="text-white/55">Peran Aktif</span>
-            <span className="font-semibold text-white">{roleProfile.label}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Gelar Sosial</span>
-            <span className="font-semibold text-[#6ee7b7]">{getGuyubTitle(guyub)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Guyub</span>
-            <span className="font-mono tabular-nums">{guyub}/100</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Bahan Ghibah</span>
-            <span className="font-mono text-[#fca5a5] tabular-nums">
-              {ghibah}/100 · {getJulidTierLabel(ghibah)}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Dompet Pribadi</span>
-            <span className="font-mono tabular-nums">{formatRupiah(dompet)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-white/55">Kas RT</span>
-            <span className="font-mono text-[#fcd34d] tabular-nums">{formatRupiah(kasRT01)}</span>
-          </div>
-        </div>
-
-        <div className="space-y-1.5 text-xs text-white/60">
-          <p className="font-semibold text-white/85">Kontrol Keyboard & Kamera</p>
-          <p>WASD / Panah · Jalan</p>
-          <p>Shift · Lari cepat</p>
-          <p>E / Spasi · Aksi kontekstual</p>
-          <p>J / F · Pukul · K / G · Sleeding</p>
-          <p>P · Buka Handphone (WA)</p>
-          <p>M · Buka Peta & Mode Admin</p>
-          <p>Seret / Cubit / Scroll · Putar & Zoom</p>
-        </div>
-      </aside>
-
-      {/* Main Mobile Portrait Viewport Stage */}
+      {/* Full-bleed Responsive Viewport Stage (PC Desktop Wide, Tablet, Mobile Portrait & Landscape) */}
       <div
-        className="relative h-full w-full overflow-hidden touch-none bg-[#12161c] lg:h-[min(94vh,840px)] lg:w-[410px] lg:rounded-[34px] lg:border lg:border-white/15 lg:shadow-2xl"
+        className="relative h-full w-full overflow-hidden touch-none bg-[#12161c]"
         onPointerDown={onStagePointerDown}
         onPointerMove={onStagePointerMove}
         onPointerUp={onStagePointerUp}
@@ -4145,10 +4078,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Gameplay HUD (<= 14% top height, zero backdrop-blur) */}
+        {/* Active Gameplay HUD (safe-area aware, responsive across portrait/landscape/tablet/PC) */}
         {screen === 'playing' && (
           <>
-            <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2.5 px-3 pt-safe pt-2.5">
+            <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2.5 pl-safe pr-safe pt-safe px-3 pt-2.5 landscape-short:pt-1.5 lg:px-5 lg:pt-4">
               <RadarMiniMap
                 map={mapData}
                 playerX={telemetry.x}
@@ -4384,7 +4317,7 @@ export default function App() {
 
             {/* Live Adzan Banner */}
             {adzanBanner && (
-              <div className="pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[460px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-35 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-[#0d2a1f]/95 px-3.5 py-2.5 text-white shadow-xl">
                 <div>
                   <p className="text-xs font-bold text-emerald-300">
                     Waktu Adzan {adzanBanner.name} · {adzanBanner.timeStr} WIB
@@ -4412,7 +4345,7 @@ export default function App() {
                   if (toast.tone === 'wa') handleOpenPhone();
                   setToast(null);
                 }}
-                className={`pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
+                className={`pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-30 flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-xl transition-transform active:scale-[0.98] ${
                   toast.tone === 'wa'
                     ? 'border-[#25a366]/65 bg-[#13291f]/95 text-white'
                     : toast.tone === 'good'
@@ -4442,7 +4375,7 @@ export default function App() {
               !editingBuilding &&
               !demolishTarget &&
               !showSecurityInfo && (
-                <div className="pointer-events-auto absolute left-3 top-[102px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
+                <div className="pointer-events-auto absolute left-3 pl-safe top-[102px] landscape-short:top-[76px] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
                   <span className="font-semibold">Label: ketuk bangunan 3D</span>
                   <button
                     type="button"
@@ -4467,7 +4400,7 @@ export default function App() {
               !demolishTarget &&
               !showSecurityInfo && (
                 <div
-                  className="pointer-events-auto absolute left-3 top-[102px] z-20 flex items-center gap-2 rounded-xl border border-red-400/70 bg-[#261114]/95 px-3 py-1.5 text-[11px] text-red-100 shadow-lg"
+                  className="pointer-events-auto absolute left-3 pl-safe top-[102px] landscape-short:top-[76px] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-red-400/70 bg-[#261114]/95 px-3 py-1.5 text-[11px] text-red-100 shadow-lg"
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-300" />
@@ -4488,37 +4421,37 @@ export default function App() {
             {/* Right-edge Zoom In/Out, Label, Hancurkan & Admin Review Controls */}
             {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div
-                className="pointer-events-auto absolute right-3 top-[120px] z-20 flex flex-col gap-1.5"
+                className="pointer-events-auto absolute right-3 pr-safe top-[120px] landscape-short:top-[76px] lg:right-5 lg:top-[128px] z-20 flex flex-col landscape-short:flex-row landscape-short:flex-wrap landscape-short:justify-end gap-1.5 landscape-short:gap-1"
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <button
                   type="button"
                   onClick={() => engineRef.current?.zoomCamera(-2.6)}
                   aria-label="Zoom In"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
+                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
                 >
-                  <ZoomIn className="h-4 w-4" />
+                  <ZoomIn className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.zoomCamera(2.6)}
                   aria-label="Zoom Out"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
+                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-white/15 bg-[#151b23]/88 text-white active:scale-95"
                 >
-                  <ZoomOut className="h-4 w-4" />
+                  <ZoomOut className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={handleToggleAlleyCam}
                   aria-label={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas Gang Sempit'}
                   title={alleyCamMode ? 'Kamera Normal' : 'Kamera Atas (Gang Sempit)'}
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
                     alleyCamMode
                       ? 'border-[#38bdf8] bg-[#38bdf8] text-[#12161c]'
                       : 'border-white/15 bg-[#151b23]/88 text-white/85'
                   }`}
                 >
-                  <Eye className="h-4 w-4" />
+                  <Eye className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"
@@ -4529,35 +4462,35 @@ export default function App() {
                   }}
                   aria-label="Bangun di Peta"
                   title="Bangun gang & bangunan di peta"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#4ade80]/45 bg-[#151b23]/88 text-[#86efac] active:scale-95"
+                  className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-[#4ade80]/45 bg-[#151b23]/88 text-[#86efac] active:scale-95"
                 >
-                  <Building2 className="h-4 w-4" />
+                  <Building2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={handleToggleDemolishMode}
                   aria-label="Hancurkan objek di permainan"
                   title="Hancurkan bangunan, lampu jalan, atau pohon"
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
                     demolishMode
                       ? 'border-red-400 bg-red-500 text-white shadow-lg shadow-red-500/30'
                       : 'border-red-400/45 bg-[#151b23]/88 text-red-300'
                   }`}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenReview}
                   aria-label="Panel Pak Wali (Walikota)"
                   title="Panel Pak Wali: Pengumuman, Ijin & Usulan"
-                  className={`relative flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                  className={`relative flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
                     adminStatus.authenticated
                       ? 'border-[#25a366]/65 bg-[#13291f] text-[#86efac]'
                       : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
                   }`}
                 >
-                  <ShieldCheck className="h-4 w-4" />
+                  <ShieldCheck className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                   {pendingProposals.length > 0 && (
                     <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-extrabold text-white shadow">
                       {pendingProposals.length}
@@ -4575,7 +4508,7 @@ export default function App() {
                     }}
                     aria-label="Pengumuman Pak Wali"
                     title="Lihat Pengumuman dari Pak Wali"
-                    className={`relative flex h-10 w-10 items-center justify-center rounded-xl border active:scale-95 ${
+                    className={`relative flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
                       announcements[0].priority === 'darurat'
                         ? 'border-rose-400/75 bg-[#2f1319]/92 text-rose-200'
                         : announcements[0].priority === 'penting'
@@ -4583,15 +4516,83 @@ export default function App() {
                           : 'border-[#38bdf8]/65 bg-[#0f2230]/92 text-[#7dd3fc]'
                     }`}
                   >
-                    <Megaphone className="h-4 w-4" />
+                    <Megaphone className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                   </button>
                 )}
               </div>
             )}
 
+            {/* Collapsible Desktop Info & Keyboard Shortcuts Drawer (bottom-left on lg+) */}
+            {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+              <div
+                className="pointer-events-auto hidden desktop-fine:flex flex-col items-start gap-2 absolute left-5 bottom-5 z-20"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {desktopInfoOpen && (
+                  <div className="w-[260px] rounded-2xl border border-white/15 bg-[#151b23]/92 p-3.5 text-xs text-[#f4f6f8] shadow-2xl backdrop-blur-md">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <div>
+                        <p className="font-display text-sm font-bold leading-tight text-white">
+                          {playerName.trim() || roleProfile.label}
+                        </p>
+                        <p className="text-[10px] text-[#fcd34d]">
+                          {roleProfile.label} · {getGuyubTitle(guyub)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDesktopInfoOpen(false)}
+                        aria-label="Tutup panel info"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white/75 hover:bg-white/10"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-2.5 space-y-1 text-[11px]">
+                      <div className="flex justify-between">
+                        <span className="text-white/55">Guyub</span>
+                        <span className="font-mono tabular-nums text-[#6ee7b7]">{guyub}/100</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-white/55">Bahan Ghibah</span>
+                        <span className="font-mono tabular-nums text-[#fca5a5]">
+                          {ghibah}/100 · {getJulidTierLabel(ghibah)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-white/55">Dompet</span>
+                        <span className="font-mono tabular-nums">{formatRupiah(dompet)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-white/55">Kas RT</span>
+                        <span className="font-mono tabular-nums text-[#fcd34d]">
+                          {formatRupiah(kasRT01)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-2.5 space-y-0.5 border-t border-white/10 pt-2 text-[10px] text-white/65">
+                      <p className="font-semibold text-white/85">Kontrol Keyboard & Mouse</p>
+                      <p>WASD / Panah · Jalan · Shift · Lari</p>
+                      <p>E / Spasi · Aksi · J / F · Pukul · K / G · Sleeding</p>
+                      <p>P · HP Warga · M · Peta OpenStreetMap</p>
+                      <p>Seret / Scroll · Putar & Zoom kamera</p>
+                    </div>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDesktopInfoOpen((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#151b23]/88 px-3 py-2 text-[11px] font-semibold text-white/90 shadow-lg hover:bg-[#1e2733]"
+                >
+                  <Keyboard className="h-3.5 w-3.5 text-[#fcd34d]" />
+                  <span>{desktopInfoOpen ? 'Sembunyikan Info' : 'Info & Kontrol'}</span>
+                </button>
+              </div>
+            )}
+
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
             {!dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
-              <div className="pointer-events-none absolute inset-x-4 bottom-[148px] z-10 flex flex-col items-center gap-1 text-center">
+              <div className="pointer-events-none absolute inset-x-4 bottom-[148px] landscape-short:bottom-3 desktop-fine:bottom-5 z-10 flex flex-col items-center gap-1 text-center">
                 {customRoads.length === 0 && customBuildings.length === 0 ? (
                   <button
                     type="button"
@@ -4675,7 +4676,7 @@ export default function App() {
 
             {/* Incoming Balai RT Game Invite banner (outside modal) */}
             {incomingGameInvite && !balaiOpen && !activeBoardGame && (
-              <div className="pointer-events-auto absolute inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
+              <div className="pointer-events-auto absolute inset-x-3 sm:left-1/2 sm:right-auto sm:w-full sm:max-w-[440px] sm:-translate-x-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+92px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+68px)] z-35 rounded-2xl border border-[#eab308]/60 bg-[#2b2410]/95 p-3 shadow-xl">
                 <p className="text-xs font-bold text-[#fde047]">
                   Tantangan {incomingGameInvite.game === 'karambol' ? 'Karambol' : 'Catur'} dari{' '}
                   {incomingGameInvite.fromName}
@@ -4990,7 +4991,7 @@ export default function App() {
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <div
-                  className="w-full max-w-[350px] rounded-3xl border border-red-400/45 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
+                  className="thin-scroll max-h-[92dvh] w-full max-w-[350px] sm:max-w-[460px] overflow-y-auto rounded-3xl border border-red-400/45 bg-[#151b23] p-4 text-[#f4f6f8] shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-2.5">
@@ -5286,7 +5287,6 @@ export default function App() {
             />
           </Suspense>
         )}
-      </div>
       </div>
     </div>
   );

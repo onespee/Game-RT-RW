@@ -367,7 +367,7 @@ export function RadarMiniMap({
         e.stopPropagation();
         onOpenFullMap();
       }}
-      className="pointer-events-auto relative h-[80px] w-[80px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
+      className="pointer-events-auto relative h-[80px] w-[80px] landscape-short:h-[62px] landscape-short:w-[62px] lg:h-[104px] lg:w-[104px] shrink-0 rounded-full touch-manipulation cursor-pointer active:scale-95 transition-transform"
       aria-label={
         activeThreat
           ? `Peringatan ${isMaling ? 'Maling' : 'Preman'} ${threatDist} meter - Buka Peta Lengkap`
@@ -387,7 +387,7 @@ export function RadarMiniMap({
           aria-hidden="true"
         />
       )}
-      <canvas ref={canvasRef} className="pointer-events-none relative block h-[80px] w-[80px] rounded-full" />
+      <canvas ref={canvasRef} className="pointer-events-none relative block h-full w-full rounded-full" />
       <span
         className={`pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border px-1.5 text-[9px] font-bold tracking-wide ${
           activeThreat

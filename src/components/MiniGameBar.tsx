@@ -10,8 +10,8 @@ export function MiniGameBar({ miniGame, onTap, onCancel }: MiniGameBarProps) {
   const pct = Math.min(100, Math.round((miniGame.progress / miniGame.goal) * 100));
 
   return (
-    <div className="pointer-events-auto absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
-      <div className="w-full max-w-[340px] rounded-2xl border border-[#f2b705]/50 bg-[#151b23]/96 p-4 text-[#f4f6f8] shadow-2xl">
+    <div className="pointer-events-auto absolute inset-x-0 bottom-28 landscape-short:bottom-4 desktop-fine:bottom-8 z-30 flex justify-center px-4">
+      <div className="w-full max-w-[340px] sm:max-w-[420px] rounded-2xl border border-[#f2b705]/50 bg-[#151b23]/96 p-4 text-[#f4f6f8] shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h4 className="font-display text-base font-bold leading-tight">{miniGame.title}</h4>

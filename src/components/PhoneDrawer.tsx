@@ -109,8 +109,8 @@ export function PhoneDrawer({
   };
 
   return (
-    <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/55 p-3 pb-safe">
-      <div className="flex max-h-[84%] w-full max-w-[390px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl">
+    <div className="absolute inset-0 z-40 flex items-end justify-center lg:justify-end bg-black/55 lg:bg-black/20 p-3 lg:p-5 pb-safe pr-safe pl-safe">
+      <div className="flex max-h-[86dvh] lg:max-h-[min(700px,88dvh)] w-full max-w-[390px] sm:max-w-[420px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl">
         {/* Phone Top Header */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#1b2430] px-4 py-3">
           <div className="min-w-0">

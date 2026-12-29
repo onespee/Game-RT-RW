@@ -38,8 +38,6 @@ export function TouchControls({
   const [punchCd, setPunchCd] = useState(false);
   const [slideCd, setSlideCd] = useState(false);
 
-  const maxRadius = 38;
-
   useEffect(() => {
     return () => {
       onJoystickRef.current(0, 0);
@@ -58,17 +56,18 @@ export function TouchControls({
     const el = baseRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
+    const radius = Math.max(26, Math.round(rect.width * 0.34));
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     let dx = clientX - cx;
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxRadius) {
-      dx = (dx / dist) * maxRadius;
-      dy = (dy / dist) * maxRadius;
+    if (dist > radius) {
+      dx = (dx / dist) * radius;
+      dy = (dy / dist) * radius;
     }
     setKnob({ x: dx, y: dy });
-    onJoystick(dx / maxRadius, dy / maxRadius);
+    onJoystick(dx / radius, dy / radius);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -124,8 +123,8 @@ export function TouchControls({
   };
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 pb-safe pb-5">
-      {/* Left Thumb: Virtual Joystick */}
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between pl-safe pr-safe pb-safe px-4 pb-5 landscape-short:pb-2.5">
+      {/* Left Thumb: Virtual Joystick (hidden on fine-pointer desktop PCs) */}
       <div
         ref={baseRef}
         onPointerDown={handlePointerDown}
@@ -133,34 +132,42 @@ export function TouchControls({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onLostPointerCapture={handleLostPointerCapture}
-        className="pointer-events-auto relative flex h-[112px] w-[112px] select-none items-center justify-center rounded-full border border-white/20 bg-[#161b22]/70 touch-none"
+        className="pointer-events-auto relative flex h-[112px] w-[112px] landscape-short:h-[86px] landscape-short:w-[86px] desktop-fine:hidden select-none items-center justify-center rounded-full border border-white/20 bg-[#161b22]/70 touch-none"
         aria-label="Joystick gerak"
       >
-        <div className="pointer-events-none h-14 w-14 rounded-full border border-white/10" />
+        <div className="pointer-events-none h-14 w-14 landscape-short:h-11 landscape-short:w-11 rounded-full border border-white/10" />
         <div
           style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
-          className={`pointer-events-none absolute h-12 w-12 rounded-full border border-white/30 bg-[#f4f6f8]/90 shadow-md ${
+          className={`pointer-events-none absolute h-12 w-12 landscape-short:h-9 landscape-short:w-9 rounded-full border border-white/30 bg-[#f4f6f8]/90 shadow-md ${
             dragging ? '' : 'transition-transform duration-75'
           }`}
         />
       </div>
 
-      {/* Right Thumb: HP, Action, Pukul, Sleeding & Sprint */}
+      {/* Desktop spacer so right cluster stays pinned to bottom-right */}
+      <div className="hidden desktop-fine:block" aria-hidden="true" />
+
+      {/* Right Thumb / Desktop Quick Action Cluster */}
       <div
-        className="pointer-events-auto flex flex-col items-end gap-2"
+        className="pointer-events-auto flex flex-col items-end gap-2 landscape-short:gap-1.5 desktop-fine:flex-row desktop-fine:items-end desktop-fine:gap-2"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onOpenPhone}
-          className={`relative flex h-11 w-11 items-center justify-center rounded-full border text-white shadow-md active:scale-95 transition-transform ${
+          className={`relative flex h-11 w-11 landscape-short:h-9 landscape-short:w-9 desktop-fine:h-12 desktop-fine:w-auto desktop-fine:gap-1.5 desktop-fine:px-3.5 items-center justify-center rounded-full desktop-fine:rounded-xl border text-white shadow-md active:scale-95 transition-transform ${
             phoneAlertPulse
               ? 'border-[#25a366] bg-[#1f4d36]'
-              : 'border-white/20 bg-[#161b22]/88'
+              : 'border-white/20 bg-[#161b22]/88 hover:bg-[#1e2733]'
           }`}
           aria-label="Buka Handphone"
+          title="Handphone Warga (P)"
         >
           <Smartphone className="h-4 w-4" />
+          <span className="hidden desktop-fine:inline text-xs font-bold">HP</span>
+          <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
+            P
+          </span>
           {unreadWa > 0 && (
             <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#25a366] px-1 text-[11px] font-bold text-white tabular-nums">
               {unreadWa}
@@ -169,40 +176,48 @@ export function TouchControls({
         </button>
 
         {/* Combat buttons row */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 landscape-short:gap-1.5">
           <button
             type="button"
             onPointerDown={triggerSlide}
             disabled={slideCd}
-            className={`flex h-[48px] min-w-[58px] select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] font-bold transition-transform active:scale-90 touch-none ${
+            className={`flex h-[48px] min-w-[58px] landscape-short:h-10 landscape-short:min-w-[50px] desktop-fine:h-12 desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] desktop-fine:text-xs font-bold transition-transform active:scale-90 touch-none ${
               slideCd
                 ? 'border-white/10 bg-[#161b22]/60 text-white/40'
-                : 'border-[#38bdf8]/60 bg-[#0c2d42]/90 text-[#e0f2fe] shadow-md'
+                : 'border-[#38bdf8]/60 bg-[#0c2d42]/90 text-[#e0f2fe] shadow-md hover:bg-[#103b57]'
             }`}
             aria-label="Sleeding"
+            title="Sleeding (K / G)"
           >
             <Zap className="h-3.5 w-3.5" />
             <span>Sleeding</span>
+            <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
+              K
+            </span>
           </button>
 
           <button
             type="button"
             onPointerDown={triggerPunch}
             disabled={punchCd}
-            className={`flex h-[50px] min-w-[54px] select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] font-bold transition-transform active:scale-90 touch-none ${
+            className={`flex h-[50px] min-w-[54px] landscape-short:h-10 landscape-short:min-w-[48px] desktop-fine:h-12 desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border px-2 text-[10px] desktop-fine:text-xs font-bold transition-transform active:scale-90 touch-none ${
               punchCd
                 ? 'border-white/10 bg-[#161b22]/60 text-white/40'
-                : 'border-[#ef4444]/65 bg-[#451212]/90 text-[#fee2e2] shadow-md'
+                : 'border-[#ef4444]/65 bg-[#451212]/90 text-[#fee2e2] shadow-md hover:bg-[#5c1919]'
             }`}
             aria-label="Pukul"
+            title="Pukul (J / F)"
           >
             <Swords className="h-3.5 w-3.5" />
             <span>Pukul</span>
+            <span className="hidden desktop-fine:inline rounded bg-white/10 px-1 py-0.5 font-mono text-[9px] text-white/75">
+              J
+            </span>
           </button>
         </div>
 
         {/* Sprint & Context Action row */}
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 landscape-short:gap-1.5">
           <button
             type="button"
             onPointerDown={(e) => {
@@ -223,12 +238,13 @@ export function TouchControls({
               setSprinting(false);
               onSprint(false);
             }}
-            className={`flex h-[50px] w-[50px] select-none flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-95 touch-none ${
+            className={`flex h-[50px] w-[50px] landscape-short:h-10 landscape-short:w-10 desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3 desktop-fine:rounded-xl select-none flex-col items-center justify-center rounded-full border text-[10px] desktop-fine:text-xs font-semibold transition-transform active:scale-95 touch-none ${
               sprinting
                 ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                : 'border-white/20 bg-[#161b22]/88 text-[#e5e9f0]'
+                : 'border-white/20 bg-[#161b22]/88 text-[#e5e9f0] hover:bg-[#1e2733]'
             }`}
             aria-label="Lari"
+            title="Lari cepat (Shift)"
           >
             <Footprints className="h-4 w-4" />
             <span>Lari</span>
@@ -238,16 +254,20 @@ export function TouchControls({
             type="button"
             onClick={onAction}
             disabled={!activePrompt}
-            className={`flex h-[62px] min-w-[66px] flex-col items-center justify-center rounded-full border px-3 text-center transition-transform active:scale-95 ${
+            className={`flex h-[62px] min-w-[66px] landscape-short:h-12 landscape-short:min-w-[60px] desktop-fine:h-12 desktop-fine:min-w-[100px] desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-4 desktop-fine:rounded-xl flex-col items-center justify-center rounded-full border px-3 text-center transition-transform active:scale-95 ${
               activePrompt
                 ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg'
                 : 'border-white/15 bg-[#161b22]/75 text-white/40'
             }`}
             aria-label={activePrompt ? activePrompt.actionText : 'Aksi'}
+            title="Aksi kontekstual (E / Spasi)"
           >
             <Hand className="h-4 w-4" />
-            <span className="mt-0.5 whitespace-nowrap text-[11px] font-bold leading-tight">
+            <span className="mt-0.5 desktop-fine:mt-0 whitespace-nowrap text-[11px] desktop-fine:text-xs font-bold leading-tight">
               {activePrompt ? activePrompt.actionText : 'Aksi'}
+            </span>
+            <span className="hidden desktop-fine:inline rounded bg-black/15 px-1 py-0.5 font-mono text-[9px]">
+              E
             </span>
           </button>
         </div>

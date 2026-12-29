@@ -16,7 +16,7 @@ export function DaySummaryModal({
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
-      <div className="w-full max-w-[360px] rounded-3xl border border-white/15 bg-[#151b23] p-5 text-[#f4f6f8] shadow-2xl">
+      <div className="thin-scroll max-h-[92dvh] w-full max-w-[360px] sm:max-w-[460px] overflow-y-auto rounded-3xl border border-white/15 bg-[#151b23] p-5 text-[#f4f6f8] shadow-2xl">
         <p className="text-xs text-[#fcd34d]">
           Hari {summary.day} Selesai · {roleLabel}
         </p>

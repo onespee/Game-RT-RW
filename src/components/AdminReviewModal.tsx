@@ -192,7 +192,7 @@ export function AdminReviewModal({
       }}
     >
       <div
-        className="flex max-h-[90%] w-full max-w-[390px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
+        className="flex max-h-[92%] w-full max-w-[390px] sm:max-w-xl md:max-w-2xl lg:max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#151b23] text-[#f4f6f8] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">

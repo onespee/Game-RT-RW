@@ -371,17 +371,17 @@ export function TitleScreen({
         />
 
         {/* Quiet centered title at top */}
-        <header className="relative z-10 flex flex-col items-center px-6 pt-safe pt-8 text-center">
-          <p className="text-xs font-medium tracking-wide text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-sm">
+        <header className="relative z-10 flex flex-col items-center px-6 pt-safe pt-8 landscape-short:pt-4 lg:pt-12 text-center">
+          <p className="text-xs font-medium tracking-wide text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-sm lg:text-base">
             Wayahe mbangun kampunge umak dewe
           </p>
-          <h1 className="mt-1 font-sans text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl [text-wrap:balance]">
+          <h1 className="mt-1 font-sans text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl lg:text-7xl [text-wrap:balance]">
             OYI, KER?
           </h1>
         </header>
 
         {/* Bottom CTA stack: raised Mulai button & small credit below */}
-        <footer className="relative z-10 flex flex-col items-center gap-3.5 px-6 pb-safe pb-20 text-center">
+        <footer className="relative z-10 flex flex-col items-center gap-3.5 px-6 pb-safe pb-20 landscape-short:pb-5 lg:pb-16 text-center">
           <button
             type="button"
             onClick={() => {
@@ -403,7 +403,7 @@ export function TitleScreen({
 
   // Stage 2: Full setup menu (preserves live 3D preview when customizing character!)
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 pt-safe pb-safe">
+    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 landscape-short:p-2.5 pt-safe pb-safe pl-safe pr-safe">
       {/* Keep Alun-Alun Tugu softly visible behind setup menu; reveal live 3D scene on Character tab */}
       {panelMode === 'main' && !heroImgFailed && (
         <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#0c1422]">
@@ -503,7 +503,7 @@ export function TitleScreen({
         <button
           type="button"
           onClick={onOpenAnnouncements}
-          className={`pointer-events-auto mb-auto mt-2 flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2 text-left shadow-lg backdrop-blur-sm transition-transform active:scale-[0.99] ${
+          className={`pointer-events-auto mt-2 flex w-full md:max-w-2xl lg:max-w-4xl md:self-center landscape-short:max-w-3xl landscape-short:self-center items-center gap-2.5 rounded-2xl border px-3 py-2 text-left shadow-lg backdrop-blur-sm transition-transform active:scale-[0.99] ${
             latestAnnouncement.priority === 'darurat'
               ? 'border-rose-400/70 bg-[#2f1319]/92 text-rose-100'
               : latestAnnouncement.priority === 'penting'
@@ -530,12 +530,14 @@ export function TitleScreen({
         </button>
       )}
 
-      {/* Bottom Card (compact & airy during Character preview so full body stays clear) */}
+      {/* Main Card / Right-Docked Character Customizer */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
-        className={`pointer-events-auto w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
-          panelMode === 'char' ? 'bg-[#151b23]/86 p-2.5 backdrop-blur-md' : 'bg-[#151b23]/94 p-3.5'
+        className={`pointer-events-auto thin-scroll w-full min-w-0 max-w-full overflow-y-auto rounded-2xl border border-white/15 text-[#f4f6f8] shadow-2xl ${
+          panelMode === 'char'
+            ? 'mt-auto max-h-[56dvh] bg-[#151b23]/86 p-2.5 backdrop-blur-md landscape-short:my-auto landscape-short:w-[300px] landscape-short:max-h-[calc(100dvh-76px)] landscape-short:self-end md:my-auto md:max-w-[360px] md:self-end lg:my-auto lg:w-[360px] lg:max-h-[calc(100dvh-108px)] lg:self-end lg:p-3.5'
+            : 'mt-auto max-h-[calc(100dvh-96px)] bg-[#151b23]/94 p-3.5 landscape-short:my-auto landscape-short:max-h-[calc(100dvh-74px)] landscape-short:max-w-3xl landscape-short:self-center landscape-short:p-2.5 md:my-auto md:max-w-2xl md:self-center md:p-5 lg:my-auto lg:max-w-4xl lg:self-center lg:p-6'
         }`}
       >
         {/* Top Mode Tabs (hidden in Character preview to save vertical space) */}
@@ -561,7 +563,8 @@ export function TitleScreen({
         )}
 
         {panelMode === 'main' ? (
-          <>
+          <div className="md:grid md:grid-cols-2 md:gap-5 landscape-short:grid landscape-short:grid-cols-2 landscape-short:gap-3">
+          <div className="min-w-0">
             {/* Optional Google (Gmail) Account Bar */}
             <div className="mb-2 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-white/12 bg-[#0e1319]/85 px-2.5 py-2">
               {authUser ? (
@@ -717,7 +720,7 @@ export function TitleScreen({
                 </div>
               </div>
               <div
-                className={`thin-scroll flex max-h-[96px] flex-col gap-1.5 overflow-y-auto rounded-xl pr-0.5 ${
+                className={`thin-scroll flex max-h-[96px] md:max-h-[158px] lg:max-h-[196px] landscape-short:max-h-[92px] flex-col gap-1.5 overflow-y-auto rounded-xl pr-0.5 ${
                   roomError ? 'ring-1 ring-rose-400/70' : ''
                 }`}
               >
@@ -807,7 +810,10 @@ export function TitleScreen({
                 <p className="mt-1 text-[10px] font-medium text-rose-300">{roomError}</p>
               )}
             </div>
+          </div>
 
+          <div className="min-w-0 md:flex md:flex-col md:justify-between landscape-short:flex landscape-short:flex-col landscape-short:justify-between">
+            <div>
             {/* Role Selector */}
             <div className="mb-1 flex items-baseline justify-between gap-2">
               <span className="text-[11px] font-semibold text-white/85">
@@ -818,7 +824,7 @@ export function TitleScreen({
               </span>
             </div>
 
-            <div className="thin-scroll flex gap-1.5 overflow-x-auto pb-1.5">
+            <div className="thin-scroll flex md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible pb-1.5">
               {PLAYABLE_ROLES.map((role) => {
                 const active = role.id === selectedRole;
                 return (
@@ -855,7 +861,7 @@ export function TitleScreen({
               </span>
             </div>
 
-            <div className="thin-scroll flex gap-1.5 overflow-x-auto pb-1">
+            <div className="thin-scroll flex md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible pb-1">
               {BUILD_START_OPTIONS.map((opt) => {
                 const active = opt.id === startBuildChoice;
                 return (
@@ -883,7 +889,47 @@ export function TitleScreen({
                 );
               })}
             </div>
-          </>
+            </div>
+
+            {/* Action Buttons & credit footer inside right column on wide screens */}
+            <div className="mt-2.5 md:mt-4">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => requireNameThen(onStartNew)}
+                  className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98]"
+                >
+                  <span className="truncate">
+                    {startBuildChoice === 'explore'
+                      ? 'Mulai Main'
+                      : `Masuk & Bangun ${activeBuild.label}`}
+                  </span>
+                </button>
+                {saved && selectedRoomObj && (
+                  <button
+                    type="button"
+                    onClick={() => requireNameThen(onContinue)}
+                    className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
+                  >
+                    Hari {saved.day}
+                  </button>
+                )}
+              </div>
+              <p className="mt-2 text-center text-[10px] text-white/45">
+                Aset 3D:{' '}
+                <a
+                  href="https://github.com/PandhuWibowo/asia-3d-assets"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-white/75"
+                >
+                  Asia 3D Assets by PandhuWibowo
+                </a>{' '}
+                (CC BY 4.0)
+              </p>
+            </div>
+          </div>
+          </div>
         ) : (
           /* Character Customization Panel */
           <div className="space-y-2">
@@ -1179,46 +1225,6 @@ export function TitleScreen({
               )}
             </div>
           </div>
-        )}
-
-        {/* Action Buttons & credit footer (shown on main setup panel so character customizer stays compact) */}
-        {panelMode === 'main' && (
-          <>
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => requireNameThen(onStartNew)}
-                className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] transition-transform active:scale-[0.98]"
-              >
-                <span className="truncate">
-                  {startBuildChoice === 'explore'
-                    ? 'Mulai Main'
-                    : `Masuk & Bangun ${activeBuild.label}`}
-                </span>
-              </button>
-              {saved && selectedRoomObj && (
-                <button
-                  type="button"
-                  onClick={() => requireNameThen(onContinue)}
-                  className="flex h-12 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
-                >
-                  Hari {saved.day}
-                </button>
-              )}
-            </div>
-            <p className="mt-2 text-center text-[10px] text-white/45">
-              Aset 3D:{' '}
-              <a
-                href="https://github.com/PandhuWibowo/asia-3d-assets"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-white/75"
-              >
-                Asia 3D Assets by PandhuWibowo
-              </a>{' '}
-              (CC BY 4.0)
-            </p>
-          </>
         )}
       </div>
     </div>

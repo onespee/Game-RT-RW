@@ -86,7 +86,7 @@ export function MayorAnnouncementModal({
       }}
     >
       <div
-        className={`flex max-h-[86%] w-full max-w-[380px] flex-col overflow-hidden rounded-3xl border ${meta.border} bg-[#141a22] text-[#f4f6f8] shadow-2xl`}
+        className={`flex max-h-[88%] w-full max-w-[380px] sm:max-w-[480px] flex-col overflow-hidden rounded-3xl border ${meta.border} bg-[#141a22] text-[#f4f6f8] shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`flex items-center justify-between border-b border-white/10 ${meta.bg} px-4 py-3.5`}>
