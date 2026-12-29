@@ -465,6 +465,13 @@ export const BUILDING_REWARDS: Record<
     sender: 'Pak RW 05',
     guyub: 16,
   },
+  warung_madura: {
+    reward: 35000,
+    label: 'Warung Madura 24 Jam',
+    shortLabel: 'W. Madura',
+    sender: 'Cak Mat',
+    guyub: 16,
+  },
   jembatan: {
     reward: 35000,
     label: 'Jembatan Sungai',

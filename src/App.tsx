@@ -1378,7 +1378,7 @@ export default function App() {
     const profile = ROLES_BY_ID[role];
     const completedCount = missions.filter((m) => m.completed).length;
     const julidTalked = Object.keys(flags.talkedTo).filter(
-      (id) => id !== 'mba_sri' && id !== 'pak_rt'
+      (id) => id !== 'mba_sri' && id !== 'cak_madura' && id !== 'pak_rt'
     ).length;
 
     let titleEarned = profile.dayTitles.mid;
@@ -3781,11 +3781,15 @@ export default function App() {
         return;
       }
 
-      if (dialogue.npcId !== 'mba_sri' && dialogue.npcId !== 'pak_rt') {
+      if (
+        dialogue.npcId !== 'mba_sri' &&
+        dialogue.npcId !== 'cak_madura' &&
+        dialogue.npcId !== 'pak_rt'
+      ) {
         setFlags((prev) => {
           const nextTalked = { ...prev.talkedTo, [dialogue.npcId]: true };
           const count = Object.keys(nextTalked).filter(
-            (id) => id !== 'mba_sri' && id !== 'pak_rt'
+            (id) => id !== 'mba_sri' && id !== 'cak_madura' && id !== 'pak_rt'
           ).length;
           setMissions((ms) =>
             ms.map((m) =>

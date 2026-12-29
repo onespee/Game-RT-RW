@@ -140,6 +140,7 @@ type BuilderMode = 'none' | 'pick_center' | 'draw_road' | 'place_building' | 'ed
 const KIND_COLOR: Record<string, string> = {
   poskamling: '#84cc16',
   warung: '#f97316',
+  warung_madura: '#e11d48',
   musala: '#10b981',
   balai_rt: '#eab308',
   rumah_pemain: '#22c55e',
@@ -159,6 +160,7 @@ const KIND_COLOR: Record<string, string> = {
 const KIND_BADGE: Record<string, string> = {
   poskamling: 'P',
   warung: 'W',
+  warung_madura: 'WM',
   musala: 'M',
   balai_rt: 'L',
   rumah_pemain: 'R',
@@ -179,6 +181,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'house', label: 'Rumah', defaultH: 4.0 },
   { id: 'rumah_pemain', label: 'Rumah Anda', defaultH: 4.2 },
   { id: 'warung', label: 'Warung', defaultH: 3.6 },
+  { id: 'warung_madura', label: 'W. Madura', defaultH: 3.8 },
   { id: 'minimarket', label: 'Indomaret', defaultH: 5.0 },
   { id: 'musala', label: 'Masjid', defaultH: 5.4 },
   { id: 'balai_rt', label: 'Balai RT', defaultH: 5.0 },
@@ -207,6 +210,7 @@ const FACILITY_BEAUTIFY_KINDS = new Set<BuildingKind>([
   'house',
   'rumah_pemain',
   'warung',
+  'warung_madura',
   'poskamling',
   'musala',
   'balai_rt',
@@ -2067,7 +2071,9 @@ export function FullMapModal({
                                 label:
                                   !prev.label.trim() && opt.id === 'minimarket'
                                     ? 'Indomaret'
-                                    : prev.label,
+                                    : !prev.label.trim() && opt.id === 'warung_madura'
+                                      ? 'Warung Madura 24 Jam'
+                                      : prev.label,
                                 ...nextSize,
                               };
                             })
@@ -2759,7 +2765,9 @@ export function FullMapModal({
                       placeholder={
                         draftBuilding.kind === 'minimarket'
                           ? 'Nama toko (default: Indomaret)'
-                          : draftBuilding.kind === 'billboard'
+                          : draftBuilding.kind === 'warung_madura'
+                            ? 'Nama warung (default: Warung Madura 24 Jam)'
+                            : draftBuilding.kind === 'billboard'
                             ? 'Judul billboard (opsional)'
                             : draftBuilding.kind === 'jembatan'
                               ? 'Nama jembatan (mis. Jembatan Gang 18)'

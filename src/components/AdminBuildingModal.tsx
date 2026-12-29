@@ -36,6 +36,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'house', label: 'Rumah Warga', note: 'Rumah beratap genteng' },
   { id: 'poskamling', label: 'Pos Kamling', note: '4 tiang + kentongan' },
   { id: 'warung', label: 'Warung / Toko', note: 'Kanopi + LPG & galon' },
+  { id: 'warung_madura', label: 'Warung Madura 24 Jam', note: 'Pertamini, etalase, NPC Cak Mat' },
   { id: 'musala', label: 'Masjid / Musala', note: 'Kubah hijau + menara' },
   { id: 'balai_rt', label: 'Balai RT', note: 'Meja karambol & papan catur' },
   { id: 'rumah_pemain', label: 'Rumah Anda', note: 'Titik pulang pasang gas' },

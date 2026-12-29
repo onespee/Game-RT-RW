@@ -61,6 +61,7 @@ const KIND_LABEL: Record<string, string> = {
   house: 'Rumah Warga',
   poskamling: 'Pos Kamling',
   warung: 'Warung / Toko',
+  warung_madura: 'Warung Madura 24 Jam',
   musala: 'Musala',
   balai_rt: 'Balai RT',
   rumah_pemain: 'Rumah Anda',

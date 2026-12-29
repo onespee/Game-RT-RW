@@ -76,6 +76,7 @@ import {
   buildTree,
   buildTroublemakerRig,
   buildVehicleMesh,
+  buildWarungMadura,
   buildWarungMbaSri,
   CharacterRig,
   createRiverTexture,
@@ -2133,6 +2134,48 @@ export class KampungEngine {
         );
         obj = w.group;
         badgeColor = '#fb923c';
+      } else if (ov?.kind === 'warung_madura') {
+        const wm = buildWarungMadura(
+          this.textures,
+          ov?.label || b.name || undefined,
+          ov?.color
+        );
+        wm.group.position.set(b.cx, 0, b.cz);
+        wm.group.rotation.y = buildingRotY;
+        const wmScale =
+          b.polygon.length === 4 && (bw > 14 || bd > 12)
+            ? Math.min(2.0, Math.max(0.85, Math.min(bw / 8.5, bd / 7)))
+            : 1;
+        if (wmScale !== 1) {
+          wm.group.scale.set(wmScale, Math.min(1.4, Math.max(0.85, wmScale * 0.9)), wmScale);
+        }
+        wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+        const wmLight = new THREE.PointLight(0xfff4d6, 0, 16, 1.5);
+        wmLight.position.set(0, 2.5, 3.2);
+        wm.group.add(wmLight);
+        this.nightLights.push(wmLight);
+        // Spawn Cak Mat (Warung Madura NPC) right in front of the counter facing outward!
+        const cakProfile = NPC_PROFILES.find((n) => n.id === 'cak_madura');
+        if (cakProfile) {
+          const built = buildNpcGroup(cakProfile, this.textures);
+          const localFrontDist = 3.55 * wmScale;
+          const npcX = b.cx + Math.sin(buildingRotY) * localFrontDist;
+          const npcZ = b.cz + Math.cos(buildingRotY) * localFrontDist;
+          built.rig.root.position.set(npcX, 0, npcZ);
+          built.rig.root.rotation.y = buildingRotY;
+          this.worldGroup.add(built.rig.root);
+          this.npcRigs.push({
+            id: cakProfile.id,
+            name: cakProfile.name,
+            x: npcX,
+            z: npcZ,
+            baseRotY: buildingRotY,
+            rig: built.rig,
+            marker: built.marker,
+          });
+        }
+        obj = wm.group;
+        badgeColor = '#e11d48';
       } else if (effectiveKind === 'musala' || (!ov && b.landmarkType === 'masjid')) {
         const isBigMasjid = Math.max(bw, bd) >= 22;
         obj = buildMusala(
@@ -2424,7 +2467,9 @@ export class KampungEngine {
                   ? 'Jembatan Penyeberangan (JPO)'
                   : effectiveKind === 'keramba_ikan'
                   ? 'Ternak Ikan'
-                  : effectiveKind === 'warung'
+                  : effectiveKind === 'warung_madura'
+                    ? 'Warung Madura 24 Jam'
+                    : effectiveKind === 'warung'
                     ? 'Warung'
                     : effectiveKind === 'musala'
                       ? 'Musala'
@@ -2443,6 +2488,7 @@ export class KampungEngine {
           effectiveKind === 'balai_rt' ||
           effectiveKind === 'poskamling' ||
           effectiveKind === 'warung' ||
+          effectiveKind === 'warung_madura' ||
           effectiveKind === 'rumah_pemain' ||
           effectiveKind === 'minimarket')
       ) {
@@ -2547,7 +2593,7 @@ export class KampungEngine {
         ov?.color && /^#[0-9a-fA-F]{6}$/.test(ov.color.trim()) ? ov.color.trim() : null;
       if (validCustomHex) {
         badgeColor = validCustomHex;
-        if (effectiveKind !== 'musala' && !isWalkableZone) {
+        if (effectiveKind !== 'musala' && effectiveKind !== 'warung_madura' && !isWalkableZone) {
           const targetCol = new THREE.Color(validCustomHex);
           const clonedMap = new Map<THREE.Material, THREE.Material>();
           obj.traverse((child) => {
@@ -2649,6 +2695,7 @@ export class KampungEngine {
           b.polygon.length <= 4 &&
           (ov?.kind === 'rumah_pemain' ||
             ov?.kind === 'warung' ||
+            ov?.kind === 'warung_madura' ||
             ov?.kind === 'musala' ||
             ov?.kind === 'balai_rt')
         ) {
@@ -3036,6 +3083,57 @@ export class KampungEngine {
         minZ: A.warung_sri.z - 2.2,
         maxZ: A.warung_sri.z + 2.2,
       });
+    }
+
+    if (
+      !overriddenKinds.has('warung_madura') &&
+      !this.overrides.starter_warung_madura?.demolished
+    ) {
+      const wmCustomLabel = this.overrides.starter_warung_madura?.label?.trim() || undefined;
+      const wmCustomColor = this.overrides.starter_warung_madura?.color;
+      const wmX = 13;
+      const wmZ = 16.5;
+      const wmRotY = 0;
+      const wm = buildWarungMadura(this.textures, wmCustomLabel, wmCustomColor);
+      wm.group.position.set(wmX, 0, wmZ);
+      wm.group.rotation.y = wmRotY;
+      wm.group.userData = {
+        buildingId: 'starter_warung_madura',
+        targetLabel: wmCustomLabel || 'Warung Madura 24 Jam',
+        targetKind: 'warung_madura' as BuildingKind,
+      };
+      this.worldGroup.add(wm.group);
+      this.buildingObjects.push(wm.group);
+      wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
+      const wmLight = new THREE.PointLight(0xfff4d6, 0, 16, 1.5);
+      wmLight.position.set(wmX, 2.5, wmZ + 3.2);
+      this.worldGroup.add(wmLight);
+      this.nightLights.push(wmLight);
+      this.colliders.push({
+        kind: 'box',
+        minX: wmX - 2.9,
+        maxX: wmX + 2.9,
+        minZ: wmZ - 2.2,
+        maxZ: wmZ + 2.2,
+      });
+      const cakProfile = NPC_PROFILES.find((n) => n.id === 'cak_madura');
+      if (cakProfile) {
+        const built = buildNpcGroup(cakProfile, this.textures);
+        const npcX = wmX;
+        const npcZ = wmZ + 3.55;
+        built.rig.root.position.set(npcX, 0, npcZ);
+        built.rig.root.rotation.y = wmRotY;
+        this.worldGroup.add(built.rig.root);
+        this.npcRigs.push({
+          id: cakProfile.id,
+          name: cakProfile.name,
+          x: npcX,
+          z: npcZ,
+          baseRotY: wmRotY,
+          rig: built.rig,
+          marker: built.marker,
+        });
+      }
     }
 
     if (!overriddenKinds.has('musala') && !this.overrides.starter_musala?.demolished) {
@@ -4160,7 +4258,13 @@ export class KampungEngine {
         id: `npc_${npc.id}`,
         label: npc.name,
         actionText:
-          npc.id === 'mba_sri' ? 'Warung' : npc.id === 'pak_rt' ? 'Lapor RT' : 'Ngobrol',
+          npc.id === 'mba_sri'
+            ? 'Warung'
+            : npc.id === 'cak_madura'
+              ? 'Belanja 24 Jam'
+              : npc.id === 'pak_rt'
+                ? 'Lapor RT'
+                : 'Ngobrol',
         kind: npc.id === 'mba_sri' ? 'warung' : 'npc',
         targetId: npc.id,
         x: npc.x,

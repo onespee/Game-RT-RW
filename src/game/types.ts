@@ -17,6 +17,7 @@ export type JulidNpcId = 'bu_loloh' | 'bu_nora' | 'pak_jai' | 'pak_hasan';
 export type AnyNpcId =
   | JulidNpcId
   | 'mba_sri'
+  | 'cak_madura'
   | 'pak_rt'
   | 'sam_ndut'
   | 'mbak_tika'
@@ -78,6 +79,7 @@ export type BuildingKind =
   | 'house'
   | 'poskamling'
   | 'warung'
+  | 'warung_madura'
   | 'musala'
   | 'balai_rt'
   | 'rumah_pemain'

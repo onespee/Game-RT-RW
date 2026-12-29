@@ -131,6 +131,22 @@ export const NPC_PROFILES: NpcProfile[] = [
     hasApron: true,
   },
   {
+    id: 'cak_madura',
+    name: 'Cak Mat',
+    title: 'Penjaga Warung Madura 24 Jam',
+    x: -2.0,
+    z: 18.0,
+    rotY: 0,
+    accentColor: '#E11D48',
+    skin: 0xc99364,
+    shirt: 0xdc2626,
+    lower: 0x1e293b,
+    hair: 0x1c1917,
+    isFemale: false,
+    hasPeci: true,
+    hasMustache: true,
+  },
+  {
     id: 'pak_rt',
     name: 'Pak RT 01',
     title: 'Ketua RT & Pemberi Tugas',
@@ -799,6 +815,269 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
       ctx.ghibah,
       'root',
       'Obrolan Warung Mba Sri'
+    );
+  }
+
+  if (npcId === 'cak_madura') {
+    const opening =
+      ctx.phase === 'malam'
+        ? `Arapah malem-malem masih muter, ${pAddr}? Monggo masuk! Warung Madura buka 24 jam nonstop, tutup cuma setengah hari pas kiamat hehe!`
+        : ctx.phase === 'pagi'
+          ? `Assalamualaikum ${pAddr}! Masih pagi sudah bangun, mau cari bensin, kopi sachet, apa mie instan? Lengkap semua nang sini!`
+          : `Monggo ${pAddr}, tak usah sungkan! Mau belanja apa hari ini? Bensin, gas melon, galon, pulsa, sembako, kopi, semuanya sedia 24 jam!`;
+
+    const nodes: Record<string, DialogueNode> = {
+      root: {
+        id: 'root',
+        npcLine: opening,
+        choices: [
+          {
+            id: 'cm_jajan',
+            tone: 'Jajan',
+            label: 'Beli kopi, mie instan & minuman dingin',
+            playerLine: 'Cak Mat, lagi lapar & haus nih, ada apa aja?',
+            responseLine:
+              `Wah pas sekali, ${pAddr}! Kopi sachet, es teh dingin, sama mie kuah telur siap dimasakkan sekarang!`,
+            npcMoodAfter: 'senang',
+            delta: { guyub: 2 },
+            nextNodeId: 'jajan_branch',
+          },
+          {
+            id: 'cm_kebutuhan',
+            tone: 'Jajan',
+            label: 'Beli bensin, gas LPG, galon, pulsa & sembako',
+            playerLine: 'Mau belanja kebutuhan rumah dulu ya Cak.',
+            responseLine:
+              'Siap, tretan! Dari Pertamini sampai beras & minyak goreng ada semua, harga bersahabat kok!',
+            npcMoodAfter: 'senang',
+            delta: { guyub: 2 },
+            nextNodeId: 'kebutuhan_branch',
+          },
+          {
+            id: 'cm_ngobrol',
+            tone: 'Canda',
+            label: 'Ngobrol santai soal Warung Madura 24 jam',
+            playerLine: 'Kok kuat banget sih Cak buka 24 jam terus?',
+            responseLine:
+              'Haha itu sudah prinsip dari kampung halaman! Gantian jaga sama keponakan, yang penting warga tidak pernah kehabisan!',
+            npcMoodAfter: 'senang',
+            delta: { guyub: 5, ghibah: -4 },
+            nextNodeId: 'ngobrol_branch',
+          },
+          {
+            id: 'cm_ngutang',
+            tone: 'Satir',
+            label: '"Boleh ngutang dulu nggak, Cak?"',
+            playerLine: 'Anu Cak... dompet ketinggalan, boleh nyatet dulu?',
+            responseLine:
+              'Waduh kalau ngutang tak tulis gede-gede di papan depan ya biar satu RT ikut baca haha! Bercanda kok, yang penting jujur ya tretan.',
+            npcMoodAfter: 'kaget',
+            delta: { ghibah: 4, guyub: 3 },
+            nextNodeId: 'ngobrol_branch',
+          },
+        ],
+      },
+      jajan_branch: {
+        id: 'jajan_branch',
+        npcLine: 'Mau yang panas apa yang dingin? Tinggal tunjuk aja, langsung tak layani!',
+        choices: [
+          {
+            id: 'cm_kopi_roti',
+            tone: 'Jajan',
+            label: 'Kopi sachet + roti / gorengan (Rp 5.000)',
+            playerLine: 'Kopi hitam sachet seduh panas sama roti satu ya Cak.',
+            cost: 5000,
+            responseLine:
+              'Siap tretan! Air termos masih ngebul ini, diminum pelan-pelan biar melek dan semangat lagi!',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -5000, stamina: 45, guyub: 3, ghibah: -3 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_mie_telur',
+            tone: 'Jajan',
+            label: 'Mie instan kuah + telur & cabai rawit (Rp 10.000)',
+            playerLine: 'Masakin mie kuah pakai telur satu ya Cak, pedas dikit!',
+            cost: 10000,
+            responseLine:
+              'Mantap selera! Tak kasih sawi sama bawang goreng biar sedap. Stamina langsung penuh lagi nih!',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -10000, stamina: 75, guyub: 5, ghibah: -4 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_es_dingin',
+            tone: 'Jajan',
+            label: 'Es teh / minuman dingin dari kulkas (Rp 4.000)',
+            playerLine: 'Ambil satu minuman dingin dong Cak, gerah banget.',
+            cost: 4000,
+            responseLine:
+              'Ini paling dingin dari rak belakang! Langsung nyess di tenggorokan kan?',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -4000, stamina: 30, guyub: 2 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_to_kebutuhan',
+            tone: 'Tanya',
+            label: 'Lihat rak kebutuhan harian juga',
+            playerLine: 'Sekalian mau lihat bensin / gas / sembako dong Cak.',
+            responseLine: 'Monggo, pindah ke rak sebelah kanan ini lengkap!',
+            npcMoodAfter: 'senang',
+            delta: {},
+            nextNodeId: 'kebutuhan_branch',
+          },
+        ],
+      },
+      kebutuhan_branch: {
+        id: 'kebutuhan_branch',
+        npcLine: 'Barang apa yang lagi habis di rumah? Cak Mat selalu stok cadangan kok!',
+        choices: [
+          {
+            id: 'cm_bensin',
+            tone: 'Jajan',
+            label: 'Bensin eceran Pertamini 1L (Rp 12.000)',
+            playerLine: 'Isi bensin eceran satu liter ya Cak, takut mogok di jalan.',
+            cost: 12000,
+            responseLine:
+              'Oyi beres! Jam 2 pagi pun bensin di sini tak pernah kosong. Hati-hati di jalan ya tretan!',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -12000, stamina: 20, guyub: 4 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_gas',
+            tone: 'Jajan',
+            label: 'Gas LPG 3kg Melon (Rp 20.000)',
+            playerLine: 'Tukar tabung gas melon satu ya Cak.',
+            cost: 20000,
+            responseLine:
+              'Ini yang paling baru dan segel rapi! Tak bantu bawain sampai depan kalau berat.',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -20000, guyub: 8, ghibah: -4 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_galon',
+            tone: 'Jajan',
+            label: 'Galon air mineral isi ulang (Rp 18.000)',
+            playerLine: 'Beli galon air satu ya Cak.',
+            cost: 18000,
+            responseLine:
+              'Segar dan tersegel! Lumayan biar satu rumah tidak kehausan.',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -18000, stamina: 15, guyub: 6 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_pulsa',
+            tone: 'Jajan',
+            label: 'Pulsa & paket data darurat (Rp 15.000)',
+            playerLine: 'Isiin pulsa dong Cak, kuota hampir habis.',
+            cost: 15000,
+            responseLine:
+              'Sudah masuk ya bunyi notifnya? Sekarang bisa lancar lagi baca grup WA RT!',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -15000, guyub: 5, ghibah: -3 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_sembako',
+            tone: 'Jajan',
+            label: 'Paket beras 1kg + minyak goreng (Rp 25.000)',
+            playerLine: 'Bungkus beras sama minyak goreng buat masak di rumah ya Cak.',
+            cost: 25000,
+            responseLine:
+              'Wah ini beras pulen pilihan! Makasih banyak sudah belanja di Warung Madura, lancar terus rezekinya!',
+            npcMoodAfter: 'senang',
+            delta: { dompet: -25000, guyub: 10, ghibah: -5 },
+            nextNodeId: 'after_order',
+          },
+        ],
+      },
+      ngobrol_branch: {
+        id: 'ngobrol_branch',
+        npcLine:
+          'Banyak orang tanya rahasianya Warung Madura selalu ramai. Rahasianya cuma tiga: senyum, lengkap, sama jangan pernah tidur duluan sebelum pembeli pulang!',
+        choices: [
+          {
+            id: 'cm_tanya_kabar',
+            tone: 'Tanya',
+            label: 'Tanya kabar kampung & jam ramai pembeli',
+            playerLine: 'Kalau jam segini biasanya yang paling sering beli apa Cak?',
+            responseLine: w.hasMinimarket
+              ? 'Mahasiswa sama bapak ronda tetap paling sering ke sini malam-malam! Kata mereka di sini bisa sambil ngobrol hangat.'
+              : 'Jam 11 malam ke atas rame anak muda beli mie sama kopi! Sekalian jaga-jaga kampung biar terasa hidup.',
+            npcMoodAfter: 'senang',
+            delta: { guyub: 4, ghibah: -2 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_puji_warung',
+            tone: 'Sopan',
+            label: 'Doakan warung Cak Mat makin laris',
+            playerLine: 'Warung Cak Mat ini pahlawan warga Dinoyo banget! Semoga laris terus.',
+            responseLine:
+              'Aamiin, sakalangkong banyak tretan! Kalau butuh apa-apa kapan pun tinggal mampir ya.',
+            npcMoodAfter: 'senang',
+            delta: { guyub: 7, ghibah: -5 },
+            nextNodeId: 'after_order',
+          },
+          {
+            id: 'cm_sambil_belanja',
+            tone: 'Jajan',
+            label: 'Sekalian mau belanja deh',
+            playerLine: 'Jadi pengen beli sesuatu nih Cak.',
+            responseLine: 'Monggo pilih! Mau jajan apa kebutuhan rumah?',
+            npcMoodAfter: 'senang',
+            delta: {},
+            nextNodeId: 'jajan_branch',
+          },
+        ],
+      },
+      after_order: {
+        id: 'after_order',
+        npcLine: 'Sakalangkong tretan! Ada lagi yang kurang atau mau ngobrol sebentar?',
+        choices: [
+          {
+            id: 'cm_beli_jajan_lagi',
+            tone: 'Jajan',
+            label: 'Beli minuman / mie instan lagi',
+            playerLine: 'Sekalian tambah minum atau mie dong Cak.',
+            responseLine: 'Siap, monggo pilih lagi!',
+            npcMoodAfter: 'senang',
+            delta: {},
+            nextNodeId: 'jajan_branch',
+          },
+          {
+            id: 'cm_beli_kebutuhan_lagi',
+            tone: 'Jajan',
+            label: 'Beli bensin / gas / sembako lainnya',
+            playerLine: 'Oh iya sekalian cek kebutuhan rumah juga deh.',
+            responseLine: 'Monggo, masih lengkap semua stoknya!',
+            npcMoodAfter: 'senang',
+            delta: {},
+            nextNodeId: 'kebutuhan_branch',
+          },
+          {
+            id: 'cm_pamit',
+            tone: 'Pamit',
+            label: 'Makasih Cak Mat, pamit dulu!',
+            playerLine: 'Sudah cukup Cak, makasih banyak ya!',
+            responseLine:
+              'Sakalangkong! Hati-hati di jalan, jangan lupa mampir lagi — pintu selalu buka 24 jam!',
+            npcMoodAfter: 'senang',
+            delta: { guyub: 2 },
+          },
+        ],
+      },
+    };
+    return makeSession(
+      npc,
+      nodes,
+      ctx.ghibah,
+      'root',
+      'Warung Madura 24 Jam · Cak Mat'
     );
   }
 

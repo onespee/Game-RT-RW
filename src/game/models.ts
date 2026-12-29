@@ -1298,7 +1298,7 @@ export function buildNpcGroup(npc: NpcProfile, textures: ProceduralTextures): {
     hair: npc.hair,
     footwear: 0x4e3629,
     scale: npc.isFemale ? 0.95 : 1.0,
-    isSarung: npc.id === 'pak_jai',
+    isSarung: npc.id === 'pak_jai' || npc.id === 'cak_madura',
     isDaster: npc.id === 'bu_loloh',
     hasPeci: npc.hasPeci,
     hasMustache: npc.hasMustache,
@@ -1311,6 +1311,38 @@ export function buildNpcGroup(npc: NpcProfile, textures: ProceduralTextures): {
     sprintMultiplier: 1,
   };
   const rig = buildCharacterRig(costume, textures, false);
+
+  // Iconic horizontal red-white striped Sakera shirt for Cak Mat (Warung Madura)
+  if (npc.id === 'cak_madura') {
+    const stripeCanvas = document.createElement('canvas');
+    stripeCanvas.width = 64;
+    stripeCanvas.height = 64;
+    const sctx = stripeCanvas.getContext('2d');
+    if (sctx) {
+      sctx.fillStyle = '#ffffff';
+      sctx.fillRect(0, 0, 64, 64);
+      sctx.fillStyle = '#dc2626';
+      for (let y = 0; y < 64; y += 16) {
+        sctx.fillRect(0, y, 64, 8);
+      }
+    }
+    const stripeTex = new THREE.CanvasTexture(stripeCanvas);
+    stripeTex.colorSpace = THREE.SRGBColorSpace;
+    stripeTex.wrapS = THREE.RepeatWrapping;
+    stripeTex.wrapT = THREE.RepeatWrapping;
+    const targetHex = npc.shirt;
+    rig.root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = obj.material;
+      if (mat instanceof THREE.MeshStandardMaterial && mat.color.getHex() === targetHex) {
+        const striped = mat.clone();
+        striped.color.setHex(0xffffff);
+        striped.map = stripeTex;
+        striped.needsUpdate = true;
+        obj.material = striped;
+      }
+    });
+  }
 
   // Bu Loloh's signature sapu lidi broom!
   if (npc.hasBroom) {
@@ -2039,6 +2071,241 @@ export function buildWarungMbaSri(
 
   return { group: g, lampBulb };
 }
+
+export function buildWarungMadura(
+  textures: ProceduralTextures,
+  customLabel?: string,
+  customColor?: string
+): {
+  group: THREE.Group;
+  lampBulbs: THREE.MeshStandardMaterial[];
+} {
+  const g = new THREE.Group();
+  const lampBulbs: THREE.MeshStandardMaterial[] = [];
+  const validHex =
+    customColor && /^#[0-9a-fA-F]{6}$/.test(customColor.trim()) ? customColor.trim() : null;
+  const accentHex = validHex ?? '#dc2626';
+  const accentNum = new THREE.Color(accentHex).getHex();
+  const cleanLabel = customLabel?.trim();
+  const aniso = textures.signWarung.anisotropy || 4;
+
+  // Main signboard neon box
+  const signTex = createDynamicSignTexture(
+    accentHex,
+    '#fef08a',
+    (cleanLabel || 'WARUNG MADURA 24 JAM').toUpperCase(),
+    'Bensin · Sembako · Pulsa · Mie · Kopi',
+    '#ffffff',
+    aniso
+  );
+  // Funny 24-hour badge strip
+  const bannerTex = createDynamicSignTexture(
+    '#1d4ed8',
+    '#facc15',
+    'BUKA 24 JAM NONSTOP',
+    'Tutup Cuma Pas Kiamat Setengah Hari',
+    '#ffffff',
+    aniso
+  );
+
+  // Cream-white plastered shop body
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8eb,
+    map: textures.plaster,
+    normalMap: textures.plasterNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: textures.plasterRoughness,
+    aoMap: textures.plasterAo,
+    aoMapIntensity: 0.4,
+    roughness: 1.0,
+  });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.4, 4.2), wallMat);
+  body.position.y = 1.7;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  // Iconic lower blue & yellow Madura wall stripes
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.65 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+  const redAccentMat = new THREE.MeshStandardMaterial({ color: accentNum, roughness: 0.58 });
+
+  const baseBlue = new THREE.Mesh(new THREE.BoxGeometry(5.88, 0.62, 4.28), blueMat);
+  baseBlue.position.y = 0.31;
+  g.add(baseBlue);
+  const midYellow = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.14, 4.3), yellowMat);
+  midYellow.position.y = 0.68;
+  g.add(midYellow);
+
+  // Flat-pitched awning roof + iconic top red/blue/yellow fascia
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.28, 5.1), redAccentMat);
+  roof.position.set(0, 3.54, 0.38);
+  roof.rotation.x = 0.06;
+  roof.castShadow = true;
+  g.add(roof);
+
+  // Slanted front canopy
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.12, 1.9), redAccentMat);
+  canopy.position.set(0, 2.55, 2.9);
+  canopy.rotation.x = 0.2;
+  canopy.castShadow = true;
+  g.add(canopy);
+  const canopyTrimYellow = new THREE.Mesh(new THREE.BoxGeometry(5.96, 0.12, 0.12), yellowMat);
+  canopyTrimYellow.position.set(0, 2.34, 3.82);
+  g.add(canopyTrimYellow);
+  const canopyTrimBlue = new THREE.Mesh(new THREE.BoxGeometry(5.96, 0.12, 0.12), blueMat);
+  canopyTrimBlue.position.set(0, 2.22, 3.82);
+  g.add(canopyTrimBlue);
+
+  // Two slim steel canopy posts
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.55, roughness: 0.4 });
+  [-2.65, 2.65].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.32, 8), postMat);
+    post.position.set(px, 1.16, 3.68);
+    post.castShadow = true;
+    g.add(post);
+  });
+
+  // Glowing 24-hour signboard neon box
+  const signFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(4.4, 1.12, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })
+  );
+  signFrame.position.set(0, 3.28, 3.05);
+  signFrame.castShadow = true;
+  g.add(signFrame);
+  const signGlowMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    emissive: new THREE.Color(0xfffbeb),
+    emissiveMap: signTex,
+    emissiveIntensity: 0.55,
+    roughness: 0.3,
+  });
+  lampBulbs.push(signGlowMat);
+  const signFront = new THREE.Mesh(new THREE.PlaneGeometry(4.24, 0.98), signGlowMat);
+  signFront.position.set(0, 3.28, 3.17);
+  g.add(signFront);
+
+  // Lower 24-jam banner strip
+  const bannerFront = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.58),
+    new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.45 })
+  );
+  bannerFront.position.set(0, 0.56, 2.74);
+  g.add(bannerFront);
+
+  // Etalase kaca (glass display counter) packed with colorful snacks & sachet strips
+  const counterBase = new THREE.Mesh(
+    new THREE.BoxGeometry(3.3, 0.92, 0.85),
+    new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.55 })
+  );
+  counterBase.position.set(0, 0.46, 2.3);
+  counterBase.castShadow = true;
+  g.add(counterBase);
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.12,
+    metalness: 0.2,
+  });
+  const etalase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.72, 0.74), glassMat);
+  etalase.position.set(0, 1.28, 2.3);
+  g.add(etalase);
+  const etalaseTop = new THREE.Mesh(new THREE.BoxGeometry(3.28, 0.06, 0.82), postMat);
+  etalaseTop.position.set(0, 1.66, 2.3);
+  g.add(etalaseTop);
+
+  // Colorful snack boxes, kopi sachets & mie instan inside etalase
+  const snackColors = [0xef4444, 0xfacc15, 0x22c55e, 0x3b82f6, 0xf97316, 0xec4899];
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 6; col++) {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.22, 0.28),
+        new THREE.MeshStandardMaterial({ color: snackColors[(col + row * 2) % snackColors.length], roughness: 0.5 })
+      );
+      box.position.set(-1.18 + col * 0.47, 1.06 + row * 0.3, 2.32);
+      g.add(box);
+    }
+  }
+
+  // Hanging colorful sachet strip under canopy
+  for (let col = 0; col < 7; col++) {
+    const sachet = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.78, 0.04),
+      new THREE.MeshStandardMaterial({ color: snackColors[col % snackColors.length], roughness: 0.55 })
+    );
+    sachet.position.set(-1.8 + col * 0.6, 1.98, 2.75);
+    g.add(sachet);
+  }
+
+  // PERTAMINI (Bensin Eceran) red box on the left side!
+  const pertaminiGroup = new THREE.Group();
+  const pmBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 1.48, 0.52),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 })
+  );
+  pmBody.position.y = 0.74;
+  pmBody.castShadow = true;
+  pertaminiGroup.add(pmBody);
+  const pmHead = new THREE.Mesh(
+    new THREE.BoxGeometry(0.72, 0.42, 0.56),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 })
+  );
+  pmHead.position.y = 1.66;
+  pertaminiGroup.add(pmHead);
+  const pmScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x22c55e, emissiveIntensity: 0.45 })
+  );
+  pmScreen.position.set(0, 1.18, 0.27);
+  pertaminiGroup.add(pmScreen);
+  // Amber bensin glass bottles beside Pertamini
+  const bensinMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.85,
+    roughness: 0.15,
+  });
+  [-0.48, -0.72].forEach((bx) => {
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.38, 8), bensinMat);
+    bottle.position.set(bx, 0.2, 0.16);
+    pertaminiGroup.add(bottle);
+  });
+  pertaminiGroup.position.set(-2.55, 0, 2.75);
+  g.add(pertaminiGroup);
+
+  // Stacked green LPG 3kg Melon & blue Galon Air on the right side
+  const lpgMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4, metalness: 0.2 });
+  for (let i = 0; i < 3; i++) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.42, 10), lpgMat);
+    tank.position.set(2.05 + (i % 2) * 0.48, i === 2 ? 0.63 : 0.21, 2.55);
+    tank.castShadow = true;
+    g.add(tank);
+  }
+  const galonMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, metalness: 0.12 });
+  for (let i = 0; i < 2; i++) {
+    const galon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.56, 10), galonMat);
+    galon.position.set(2.1 + i * 0.48, 0.28, 3.12);
+    galon.castShadow = true;
+    g.add(galon);
+  }
+
+  // Bright fluorescent 24-hour tube lamp under canopy
+  const neonTubeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xfff7ed,
+    emissiveIntensity: 0.9,
+    roughness: 0.15,
+  });
+  lampBulbs.push(neonTubeMat);
+  const neonTube = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 0.1), neonTubeMat);
+  neonTube.position.set(0, 2.42, 2.72);
+  g.add(neonTube);
+
+  return { group: g, lampBulbs };
+}
+
 
 export function buildMusala(
   textures: ProceduralTextures,
