@@ -5,6 +5,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as SunCalc from 'suncalc';
 import {
   AtmosphereParticlesHandle,
   buildSkyEnvironmentTexture,
@@ -13,6 +14,11 @@ import {
   createSkyDome,
   SkyDomeHandle,
 } from './atmosphere';
+import {
+  createHorizonMountains,
+  HorizonDebugFrame,
+  HorizonMountainsHandle,
+} from './horizonTerrain';
 import {
   AdSlot,
   AnyNpcId,
@@ -135,6 +141,7 @@ export interface EngineCallbacks {
   }) => void;
   onFpsUpdate?: (fps: number) => void;
   onAvatarLoadState?: (state: { status: 'idle' | AvatarLoadStatus; presetId: string | null }) => void;
+  onHorizonDebugFrame?: (frame: HorizonDebugFrame | null) => void;
 }
 
 export interface EngineStateSync {
@@ -157,6 +164,14 @@ export interface EngineStateSync {
   needRolePickup: boolean;
   modalOpen?: boolean;
   weatherCondition?: WeatherCondition;
+  cloudCover?: number;
+  windKmh?: number;
+  sunriseMinutes?: number;
+  sunsetMinutes?: number;
+  regionLat?: number;
+  regionLon?: number;
+  horizonDebug?: boolean;
+  debugOverrideCoords?: { lat: number; lon: number } | null;
   damagedFacilities?: FacilityDamage[];
   stolenProps?: string[];
   isRawan?: boolean;
@@ -229,7 +244,7 @@ const _skyEvening = new THREE.Color('#e6945d');
 const _skyNight = new THREE.Color('#132038');
 const _skyOvercastDay = new THREE.Color('#768594');
 const _skyOvercastNight = new THREE.Color('#121a29');
-const _skyRainDay = new THREE.Color('#4a5868');
+const _skyRainDay = new THREE.Color('#b6c2ce');
 const _skyRainNight = new THREE.Color('#0c1320');
 const _skyTmp = new THREE.Color();
 
@@ -237,8 +252,8 @@ const _zenithMorning = new THREE.Color('#2c6eaa');
 const _zenithNoon = new THREE.Color('#1e64b0');
 const _zenithEvening = new THREE.Color('#3a3e73');
 const _zenithNight = new THREE.Color('#060c1b');
-const _zenithOvercastDay = new THREE.Color('#4b5a69');
-const _zenithRainDay = new THREE.Color('#2a3542');
+const _zenithOvercastDay = new THREE.Color('#7c8b99');
+const _zenithRainDay = new THREE.Color('#8e9dad');
 const _zenithTmp = new THREE.Color();
 
 const _groundDay = new THREE.Color('#5a6b48');
@@ -248,9 +263,9 @@ const _groundTmp = new THREE.Color();
 const _cloudDay = new THREE.Color('#ffffff');
 const _cloudEvening = new THREE.Color('#ffcca1');
 const _cloudNight = new THREE.Color('#2a3954');
-const _cloudRain = new THREE.Color('#566473');
+const _cloudRain = new THREE.Color('#ccd5de');
 const _cloudShadowDay = new THREE.Color('#97aec4');
-const _cloudShadowRain = new THREE.Color('#2b3642');
+const _cloudShadowRain = new THREE.Color('#929fae');
 const _cloudShadowNight = new THREE.Color('#0d1524');
 const _cloudTmp = new THREE.Color();
 const _cloudShadowTmp = new THREE.Color();
@@ -280,6 +295,8 @@ const _hemiGroundTmp = new THREE.Color();
 
 const _sunOffsetTmp = new THREE.Vector3(28, 34, 22);
 const _sunDirTmp = new THREE.Vector3(0.5, 0.7, 0.4);
+const _sunDirRealTmp = new THREE.Vector3(0.5, 0.7, 0.4);
+const _moonDirRealTmp = new THREE.Vector3(-0.5, 0.5, -0.4);
 
 export class KampungEngine {
   private container: HTMLElement;
@@ -291,7 +308,17 @@ export class KampungEngine {
   private envBucket = '';
   private textures: ProceduralTextures;
   private skyDome: SkyDomeHandle;
+  private horizonMountains: HorizonMountainsHandle;
   private atmosphereParticles: AtmosphereParticlesHandle;
+  private cloudDrift = 0;
+  private sunCalcTimer = 999;
+  private cachedSunAltDeg = 45;
+  private cachedSunAzDeg = 90;
+  private cachedMoonAltDeg = -20;
+  private cachedMoonAzDeg = 270;
+  private cachedMoonPhase = 0.5;
+  private horizonDebugTimer = 0;
+  private prevHorizonDebug = false;
   private composer: EffectComposer | null = null;
   private bokehPass: BokehPass | null = null;
   private dofFocusCurrent = 11.5;
@@ -763,7 +790,7 @@ export class KampungEngine {
       this.baseFov,
       initW / initH,
       0.2,
-      900
+      2000
     );
 
     // Dynamic sky-matched PMREM environment reflections
@@ -782,9 +809,11 @@ export class KampungEngine {
     this.scene.environmentIntensity = 0.42;
     this.envBucket = 'morning';
 
-    // Procedural HDRI-like Sky Dome + atmospheric particles
+    // Procedural HDRI-like Sky Dome + real-terrain 3-layer mountain horizon + atmospheric particles
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
+    this.horizonMountains = createHorizonMountains();
+    this.scene.add(this.horizonMountains.group);
     this.atmosphereParticles = createAtmosphereParticles(this.isMobileDevice ? 12 : 24);
     this.scene.add(this.atmosphereParticles.points);
 
@@ -2624,15 +2653,8 @@ export class KampungEngine {
     if (!this.extBulbMat || !this.extSignMat || !this.extGroundGlowMat || !this.extWallGlowMat) {
       return;
     }
-    const h = (((this.state.minutes % 1440) + 1440) % 1440) / 60;
-    let factor = 0;
-    if (h >= 17.5 || h < 5.5) {
-      factor = 1.0;
-    } else if (h >= 17.25 && h < 17.5) {
-      factor = (h - 17.25) / 0.25;
-    } else if (h >= 5.5 && h < 5.75) {
-      factor = 1.0 - (h - 5.5) / 0.25;
-    }
+    const m = ((this.state.minutes % 1440) + 1440) % 1440;
+    const factor = this.getSunriseSunsetLampFactor(m);
 
     if (Math.abs(factor - this.extLastFactor) > 0.005) {
       this.extLastFactor = factor;
@@ -6794,71 +6816,150 @@ export class KampungEngine {
     return best ? (best as { dist: number; prompt: InteractionPrompt }).prompt : null;
   }
 
-  private updateLighting(dt: number, elapsed: number) {
-    const h = this.state.minutes / 60;
-    let nightFactor = 0;
-    let timeBucket = 'morning';
-    let eveningFactor = 0;
+  private getSunriseSunsetLampFactor(minutes: number): number {
+    const m = ((minutes % 1440) + 1440) % 1440;
+    const sunrise = this.state.sunriseMinutes ?? 5 * 60 + 25;
+    const sunset = this.state.sunsetMinutes ?? 17 * 60 + 45;
+    const ramp = 15;
+    if (m >= sunset + ramp || m < sunrise - ramp) return 1.0;
+    if (m >= sunset - ramp && m < sunset + ramp) {
+      return (m - (sunset - ramp)) / (ramp * 2);
+    }
+    if (m >= sunrise - ramp && m < sunrise + ramp) {
+      return 1.0 - (m - (sunrise - ramp)) / (ramp * 2);
+    }
+    return 0.0;
+  }
 
-    if (h < 10) {
-      const t = THREE.MathUtils.clamp((h - 6) / 4, 0, 1);
-      _skyTmp.copy(_skyMorning).lerp(_skyNoon, t);
-      _zenithTmp.copy(_zenithMorning).lerp(_zenithNoon, t);
-      _cloudTmp.copy(_cloudDay);
-      _cloudShadowTmp.copy(_cloudShadowDay);
-      _sunTmp.copy(_sunWarm);
-      this.sunLight.intensity = 2.2 + t * 0.42;
-      _sunOffsetTmp.set(32 - t * 14, 26 + t * 14, 22);
-      timeBucket = t > 0.55 ? 'noon' : 'morning';
-    } else if (h < 15) {
-      const t = THREE.MathUtils.clamp((h - 10) / 5, 0, 1);
-      _skyTmp.copy(_skyNoon).lerp(_skyEvening, t * 0.28);
-      _zenithTmp.copy(_zenithNoon).lerp(_zenithEvening, t * 0.22);
-      _cloudTmp.copy(_cloudDay).lerp(_cloudEvening, t * 0.25);
-      _cloudShadowTmp.copy(_cloudShadowDay);
-      _sunTmp.copy(_sunWarm);
-      this.sunLight.intensity = 2.62;
-      _sunOffsetTmp.set(18 - t * 26, 40 - t * 10, 22);
-      timeBucket = 'noon';
-    } else if (h < 18.3) {
-      const t = THREE.MathUtils.clamp((h - 15) / 3.3, 0, 1);
-      _skyTmp.copy(_skyEvening).lerp(_skyNight, t);
-      _zenithTmp.copy(_zenithEvening).lerp(_zenithNight, t);
-      _cloudTmp.copy(_cloudEvening).lerp(_cloudNight, t);
-      _cloudShadowTmp.copy(_cloudShadowDay).lerp(_cloudShadowNight, t);
-      _sunTmp.copy(_sunEvening).lerp(_sunNight, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 0.58, t);
-      _sunOffsetTmp.set(-28, THREE.MathUtils.lerp(20, 16, t), 16);
-      nightFactor = t;
-      eveningFactor = Math.sin(t * Math.PI);
-      timeBucket = t > 0.6 ? 'night' : 'evening';
-    } else {
+  private getActiveHorizonCoords(): { lat: number; lon: number } {
+    const override = this.state.debugOverrideCoords;
+    if (override && Number.isFinite(override.lat) && Number.isFinite(override.lon)) {
+      return override;
+    }
+    const lat = this.state.regionLat ?? this.map.center.lat;
+    const lon = this.state.regionLon ?? this.map.center.lon;
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      return { lat, lon };
+    }
+    return { lat: -7.98, lon: 112.63 };
+  }
+
+  private updateLighting(dt: number, elapsed: number) {
+    const coords = this.getActiveHorizonCoords();
+    this.horizonMountains.setLocation(coords.lat, coords.lon);
+
+    // Refresh real SunCalc sun & moon ephemeris ~every 2s (zero frame cost)
+    this.sunCalcTimer += dt;
+    if (this.sunCalcTimer >= 2.0) {
+      this.sunCalcTimer = 0;
+      const now = new Date();
+      const sunPos = SunCalc.getPosition(now, coords.lat, coords.lon);
+      const moonPos = SunCalc.getMoonPosition(now, coords.lat, coords.lon);
+      const moonIllum = SunCalc.getMoonIllumination(now);
+
+      const sunHoriz = Math.cos(sunPos.altitude);
+      _sunDirRealTmp
+        .set(
+          -sunHoriz * Math.sin(sunPos.azimuth),
+          Math.sin(sunPos.altitude),
+          sunHoriz * Math.cos(sunPos.azimuth)
+        )
+        .normalize();
+
+      const moonHoriz = Math.cos(moonPos.altitude);
+      _moonDirRealTmp
+        .set(
+          -moonHoriz * Math.sin(moonPos.azimuth),
+          Math.sin(moonPos.altitude),
+          moonHoriz * Math.cos(moonPos.azimuth)
+        )
+        .normalize();
+
+      this.cachedSunAltDeg = (sunPos.altitude * 180) / Math.PI;
+      this.cachedSunAzDeg = (((sunPos.azimuth + Math.PI) * 180) / Math.PI + 360) % 360;
+      this.cachedMoonAltDeg = (moonPos.altitude * 180) / Math.PI;
+      this.cachedMoonAzDeg = (((moonPos.azimuth + Math.PI) * 180) / Math.PI + 360) % 360;
+      this.cachedMoonPhase = moonIllum.phase;
+    }
+
+    // Derive sky lighting seamlessly from actual SunCalc solar altitude
+    const sunAltDeg = this.cachedSunAltDeg;
+    const nightFactor = THREE.MathUtils.clamp((1.5 - sunAltDeg) / 9.5, 0, 1);
+    const eveningFactor = Math.max(0, 1 - Math.abs(sunAltDeg - 4) / 11);
+    let timeBucket = 'morning';
+
+    if (nightFactor >= 0.96) {
       _skyTmp.copy(_skyNight);
       _zenithTmp.copy(_zenithNight);
       _cloudTmp.copy(_cloudNight);
       _cloudShadowTmp.copy(_cloudShadowNight);
       _sunTmp.copy(_sunNight);
       this.sunLight.intensity = 1.15;
-      _sunOffsetTmp.set(-22, 26, -18);
-      nightFactor = 1;
+      _sunOffsetTmp.set(
+        _moonDirRealTmp.x * 36,
+        Math.max(18, Math.abs(_moonDirRealTmp.y) * 38),
+        _moonDirRealTmp.z * 36
+      );
       timeBucket = 'night';
+    } else if (sunAltDeg < 18) {
+      const t = THREE.MathUtils.clamp((sunAltDeg + 8) / 26, 0, 1);
+      _skyTmp.copy(_skyNight).lerp(_skyEvening, Math.min(1, t * 1.45));
+      if (t > 0.55) {
+        _skyTmp.lerp(_skyMorning, (t - 0.55) / 0.45);
+      }
+      _zenithTmp.copy(_zenithNight).lerp(_zenithEvening, Math.min(1, t * 1.35));
+      if (t > 0.55) {
+        _zenithTmp.lerp(_zenithMorning, (t - 0.55) / 0.45);
+      }
+      _cloudTmp.copy(_cloudNight).lerp(_cloudEvening, Math.min(1, t * 1.4));
+      _cloudShadowTmp.copy(_cloudShadowNight).lerp(_cloudShadowDay, t);
+      _sunTmp.copy(_sunNight).lerp(_sunEvening, Math.min(1, t * 1.5));
+      this.sunLight.intensity = THREE.MathUtils.lerp(0.68, 2.25, t);
+      _sunOffsetTmp.set(
+        _sunDirRealTmp.x * 42,
+        Math.max(13, Math.abs(_sunDirRealTmp.y) * 42),
+        _sunDirRealTmp.z * 42
+      );
+      timeBucket = t > 0.5 ? 'morning' : 'evening';
+    } else {
+      const noonT = THREE.MathUtils.clamp((sunAltDeg - 18) / 50, 0, 1);
+      _skyTmp.copy(_skyMorning).lerp(_skyNoon, noonT);
+      _zenithTmp.copy(_zenithMorning).lerp(_zenithNoon, noonT);
+      _cloudTmp.copy(_cloudDay);
+      _cloudShadowTmp.copy(_cloudShadowDay);
+      _sunTmp.copy(_sunWarm);
+      this.sunLight.intensity = 2.25 + noonT * 0.42;
+      _sunOffsetTmp.set(
+        _sunDirRealTmp.x * 42,
+        Math.max(18, _sunDirRealTmp.y * 44),
+        _sunDirRealTmp.z * 42
+      );
+      timeBucket = noonT > 0.45 ? 'noon' : 'morning';
     }
 
     const cond = this.state.weatherCondition ?? 'cerah';
     const isRain = cond === 'hujan' || cond === 'deras';
     const isOvercast = cond === 'mendung';
+    const cloudCover01 = THREE.MathUtils.clamp(
+      (this.state.cloudCover ?? (isRain ? 92 : isOvercast ? 70 : 30)) / 100,
+      0,
+      1
+    );
+    const windKmh = Math.max(0, this.state.windKmh ?? 6);
+    this.cloudDrift += dt * (0.002 + Math.min(60, windKmh) * 0.0014);
     let targetRain = 0;
 
     if (isRain) {
       targetRain = cond === 'deras' ? 1.0 : 0.72;
+      // Keep rainy daytime bright light-grey (never dark like night)
       _skyTmp.copy(_skyRainDay).lerp(_skyRainNight, nightFactor);
       _zenithTmp.copy(_zenithRainDay).lerp(_zenithNight, nightFactor);
-      _cloudTmp.copy(_cloudRain).lerp(_cloudNight, nightFactor * 0.7);
-      _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.7);
-      this.sunLight.intensity *= cond === 'deras' ? 0.36 : 0.46;
+      _cloudTmp.copy(_cloudRain).lerp(_cloudNight, nightFactor * 0.72);
+      _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.72);
+      this.sunLight.intensity *= cond === 'deras' ? 0.56 : 0.68;
       const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 48, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 230, Math.min(1, dt * 1.5));
+      fog.near = THREE.MathUtils.lerp(fog.near, 58, Math.min(1, dt * 1.5));
+      fog.far = THREE.MathUtils.lerp(fog.far, 280, Math.min(1, dt * 1.5));
       timeBucket = nightFactor > 0.5 ? 'rain_night' : 'rain_day';
     } else if (isOvercast) {
       _skyTmp.copy(_skyOvercastDay).lerp(_skyOvercastNight, nightFactor);
@@ -6912,9 +7013,9 @@ export class KampungEngine {
       nightFactor
     );
 
-    // Dynamic ambient + sky/ground hemisphere fill so night stays unmistakably blue-night yet clearly readable
+    // Dynamic ambient + sky/ground hemisphere fill so night stays blue-night & rainy day stays bright grey
     this.ambientLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.14 : 0.08,
+      isRain ? 0.28 : 0.1,
       isRain ? 0.40 : 0.48,
       nightFactor
     );
@@ -6923,20 +7024,20 @@ export class KampungEngine {
     this.hemiLight.color.lerp(_hemiSkyTmp, Math.min(1, dt * 2.2));
     this.hemiLight.groundColor.lerp(_hemiGroundTmp, Math.min(1, dt * 2.2));
     this.hemiLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.65 : isOvercast ? 0.74 : 0.88,
+      isRain ? 0.96 : isOvercast ? 0.82 : 0.88,
       isRain ? 0.78 : 0.96,
       nightFactor
     );
     // Soft fill light following player character at night/rain for crystal readability
     this.playerFillLight.position.set(this.playerX, 2.7, this.playerZ);
-    const targetPlayerFill = isRain ? Math.max(3.6, nightFactor * 4.8) : nightFactor * 4.5;
+    const targetPlayerFill = isRain ? Math.max(2.2, nightFactor * 4.8) : nightFactor * 4.5;
     this.playerFillLight.intensity = THREE.MathUtils.lerp(
       this.playerFillLight.intensity,
       targetPlayerFill,
       Math.min(1, dt * 3.0)
     );
     const targetEnvIntensity = THREE.MathUtils.lerp(
-      isRain ? 0.46 : 0.48,
+      isRain ? 0.52 : 0.48,
       0.52,
       nightFactor
     );
@@ -6946,7 +7047,7 @@ export class KampungEngine {
       Math.min(1, dt * 1.6)
     );
     const targetExposure = isRain
-      ? 1.10
+      ? THREE.MathUtils.lerp(1.16, 1.06, nightFactor)
       : 1.04 + eveningFactor * 0.03 + nightFactor * 0.12;
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
       this.renderer.toneMappingExposure,
@@ -6955,25 +7056,38 @@ export class KampungEngine {
     );
     _groundTmp.copy(_groundDay).lerp(_groundNight, nightFactor);
 
-    // Sync procedural HDRI-like sky dome uniforms
+    // Sync lightweight sky dome uniforms (SunCalc sun/moon + wind-driven cloud_cover)
     const su = this.skyDome.uniforms;
     su.uHorizonColor.value.copy(this.scene.background as THREE.Color);
     su.uZenithColor.value.lerp(_zenithTmp, Math.min(1, dt * 2.5));
     su.uGroundColor.value.lerp(_groundTmp, Math.min(1, dt * 2.5));
-    _sunDirTmp.copy(_sunOffsetTmp).normalize();
-    su.uSunDir.value.copy(_sunDirTmp);
+    su.uSunDir.value.copy(_sunDirRealTmp);
     su.uSunColor.value.copy(_sunTmp);
+    su.uMoonDir.value.copy(_moonDirRealTmp);
+    su.uMoonPhase.value = this.cachedMoonPhase;
     su.uCloudColor.value.lerp(_cloudTmp, Math.min(1, dt * 2.5));
     su.uCloudShadowColor.value.lerp(_cloudShadowTmp, Math.min(1, dt * 2.5));
     su.uCloudCoverage.value = THREE.MathUtils.lerp(
       su.uCloudCoverage.value,
-      isRain ? 0.86 : isOvercast ? 0.72 : 0.42,
+      cloudCover01,
       Math.min(1, dt * 1.4)
     );
+    su.uCloudDrift.value = this.cloudDrift;
     su.uNightFactor.value = nightFactor;
     su.uRainFactor.value = THREE.MathUtils.lerp(su.uRainFactor.value, targetRain, Math.min(1, dt * 1.5));
     su.uTime.value = elapsed;
-    this.skyDome.mesh.position.set(this.playerX, 0, this.playerZ);
+    this.skyDome.mesh.position.set(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+
+    // Sync real-terrain 3-layer mountain silhouettes (centered on camera so angles stay exact)
+    this.horizonMountains.update(
+      this.camera.position,
+      _sunDirRealTmp,
+      _sunTmp,
+      this.scene.background as THREE.Color,
+      nightFactor,
+      su.uRainFactor.value
+    );
+    _sunDirTmp.copy(_sunDirRealTmp);
 
     // Refresh PMREM environment map aligned with the actual sun direction when bucket shifts
     if (timeBucket !== this.envBucket) {
@@ -7067,11 +7181,12 @@ export class KampungEngine {
       gu.uTime.value = elapsed;
     }
 
-    // Kas RT 01 + Penerangan facility level make Dinoyo's street lights brighter at night/rain!
+    // Street lights strictly follow Open-Meteo sunrise/sunset schedule (+ slight boost during rain)
     const kasBonus = THREE.MathUtils.clamp(this.state.kasRT01 / 120000, 0.65, 1.35);
     const lampUpgradeBonus =
       this.facilityLevels.penerangan === 3 ? 1.55 : this.facilityLevels.penerangan === 2 ? 1.25 : 1.0;
-    const lampFactor = isRain ? Math.max(nightFactor, 0.65) : nightFactor;
+    const scheduleLamp = this.getSunriseSunsetLampFactor(this.state.minutes);
+    const lampFactor = isRain ? Math.max(scheduleLamp, 0.35) : scheduleLamp;
     const targetLamp = lampFactor * 18 * kasBonus * lampUpgradeBonus;
     this.updateNightLightPool(dt, targetLamp);
     const lampStateKey = `${lampFactor.toFixed(3)}_${kasBonus.toFixed(3)}_${lampUpgradeBonus.toFixed(2)}`;
@@ -7832,6 +7947,29 @@ export class KampungEngine {
         !this.isSoftwareGl &&
         this.graphicsQuality !== 'rendah' &&
         (this.graphicsQuality === 'tinggi' || !this.isMobileDevice || Boolean(this.bokehPass?.enabled));
+      if (this.state.horizonDebug) {
+        this.prevHorizonDebug = true;
+        this.horizonDebugTimer += dt;
+        if (this.horizonDebugTimer >= 0.06) {
+          this.horizonDebugTimer = 0;
+          const cw = this.container.clientWidth || window.innerWidth || 390;
+          const ch = this.container.clientHeight || window.innerHeight || 720;
+          const frame = this.horizonMountains.getDebugFrame(
+            this.camera,
+            cw,
+            ch,
+            this.cachedSunAltDeg,
+            this.cachedSunAzDeg,
+            this.cachedMoonAltDeg,
+            this.cachedMoonAzDeg
+          );
+          this.callbacks.onHorizonDebugFrame?.(frame);
+        }
+      } else if (this.prevHorizonDebug) {
+        this.prevHorizonDebug = false;
+        this.callbacks.onHorizonDebugFrame?.(null);
+      }
+
       if (useComposer && this.composer) {
         this.composer.render();
       } else {
@@ -8078,6 +8216,7 @@ export class KampungEngine {
     this.peerMeshes.clear();
     disposeUnusedPresetAssets(true);
     this.skyDome.dispose();
+    this.horizonMountains.dispose();
     this.atmosphereParticles.dispose();
     this.envTarget?.dispose();
     this.bokehPass?.dispose();

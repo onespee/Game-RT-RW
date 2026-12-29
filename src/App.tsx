@@ -37,7 +37,14 @@ import {
   Check,
   SlidersHorizontal,
   LayoutGrid,
+  Mountain,
 } from 'lucide-react';
+import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
+import {
+  HORIZON_CREDIT,
+  HorizonDebugFrame,
+  MALANG_DEBUG_COORDS,
+} from './game/horizonTerrain';
 import {
   ActiveMission,
   AdSlot,
@@ -111,6 +118,7 @@ import {
 import {
   FALLBACK_PRAYER_SCHEDULE,
   FALLBACK_WEATHER,
+  OPEN_METEO_REFRESH_MS,
   PRAYER_ORDER,
   coordCacheSuffix,
   fetchDinoyoPrayerSchedule,
@@ -495,13 +503,23 @@ export default function App() {
   const [day, setDay] = useState(1);
   const [minutes, setMinutes] = useState(() => getDinoyoNow().minutes);
   const [weather, setWeather] = useState<WeatherInfo>(FALLBACK_WEATHER);
+  const [horizonDebug, setHorizonDebug] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('oyi_horizon_debug_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [debugOverrideCoords, setDebugOverrideCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [horizonDebugFrame, setHorizonDebugFrame] = useState<HorizonDebugFrame | null>(null);
+
   const selectedRoomCenter = useMemo(
     () => rooms.find((r) => r.code === roomCode)?.center,
     [rooms, roomCode]
   );
   const regionCenter = selectedRoomCenter ?? rawMapData.center;
-  const regionLat = regionCenter.lat;
-  const regionLon = regionCenter.lon;
+  const regionLat = debugOverrideCoords?.lat ?? regionCenter.lat;
+  const regionLon = debugOverrideCoords?.lon ?? regionCenter.lon;
   const regionKeyLat = Number(regionLat.toFixed(2));
   const regionKeyLon = Number(regionLon.toFixed(2));
   const activeCoordKey = coordCacheSuffix({ lat: regionKeyLat, lon: regionKeyLon });
@@ -1456,6 +1474,14 @@ export default function App() {
           beaconTarget,
           needRolePickup: !flags.roleTaskDone,
           weatherCondition: weather.condition,
+          cloudCover: weather.cloudCover,
+          windKmh: weather.windKmh,
+          sunriseMinutes: weather.sunriseMinutes,
+          sunsetMinutes: weather.sunsetMinutes,
+          regionLat: regionCenter.lat,
+          regionLon: regionCenter.lon,
+          horizonDebug,
+          debugOverrideCoords,
           damagedFacilities,
           stolenProps,
           isRawan: threatNeglectStreak >= 2,
@@ -1474,6 +1500,7 @@ export default function App() {
           onFloodChange: setFloodStatus,
           onFpsUpdate: setFpsDisplay,
           onAvatarLoadState: setAvatarLoadState,
+          onHorizonDebugFrame: setHorizonDebugFrame,
         }
       );
       createdEngine = engine;
@@ -1575,6 +1602,14 @@ export default function App() {
         Boolean(activeAdInfo) ||
         Boolean(activeBoardGame),
       weatherCondition: weather.condition,
+      cloudCover: weather.cloudCover,
+      windKmh: weather.windKmh,
+      sunriseMinutes: weather.sunriseMinutes,
+      sunsetMinutes: weather.sunsetMinutes,
+      regionLat: regionCenter.lat,
+      regionLon: regionCenter.lon,
+      horizonDebug,
+      debugOverrideCoords,
       damagedFacilities,
       stolenProps,
       isRawan: threatNeglectStreak >= 2,
@@ -1614,6 +1649,14 @@ export default function App() {
     activeAdInfo,
     activeBoardGame,
     weather.condition,
+    weather.cloudCover,
+    weather.windKmh,
+    weather.sunriseMinutes,
+    weather.sunsetMinutes,
+    regionCenter.lat,
+    regionCenter.lon,
+    horizonDebug,
+    debugOverrideCoords,
     damagedFacilities,
     stolenProps,
     threatNeglectStreak,
@@ -1768,9 +1811,9 @@ export default function App() {
     };
     loadEnv();
     const weatherId = window.setInterval(async () => {
-      const wInfo = await fetchDinoyoWeather(coords);
+      const wInfo = await fetchDinoyoWeather(coords, { forceRefresh: true });
       if (active) setWeather(wInfo);
-    }, 10 * 60 * 1000);
+    }, OPEN_METEO_REFRESH_MS);
     return () => {
       active = false;
       window.clearInterval(weatherId);
@@ -5520,6 +5563,40 @@ export default function App() {
                               <span>{desktopInfoOpen ? 'Tutup Info & Kontrol' : 'Info & Kontrol'}</span>
                             </button>
 
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playTap();
+                                setHorizonDebug((prev) => {
+                                  const next = !prev;
+                                  try {
+                                    localStorage.setItem('oyi_horizon_debug_v1', next ? '1' : '0');
+                                  } catch {
+                                    // ignore storage errors
+                                  }
+                                  if (!next) {
+                                    setDebugOverrideCoords(null);
+                                    setHorizonDebugFrame(null);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[10.5px] font-semibold active:scale-95 ${
+                                horizonDebug
+                                  ? 'border-sky-300/60 bg-sky-500/20 text-sky-100'
+                                  : 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
+                              }`}
+                            >
+                              <Mountain className="h-3.5 w-3.5 text-sky-300" />
+                              <span>
+                                {horizonDebug ? 'Matikan Debug Langit & Gunung' : 'Debug Langit & Gunung'}
+                              </span>
+                            </button>
+
+                            <p className="pt-1 text-center text-[8.5px] leading-snug text-white/45">
+                              {HORIZON_CREDIT}
+                            </p>
+
                             {authUser && (
                               <button
                                 type="button"
@@ -5646,6 +5723,31 @@ export default function App() {
                 ) : null}
               </div>
             </header>
+
+            {horizonDebug && (
+              <HorizonDebugOverlay
+                frame={horizonDebugFrame}
+                weather={weather}
+                minutes={minutes}
+                tzLabel={activeTzLabel}
+                isTestingMalang={debugOverrideCoords !== null}
+                onToggleTestMalang={() => {
+                  audio.playTap();
+                  setDebugOverrideCoords((prev) => (prev ? null : MALANG_DEBUG_COORDS));
+                }}
+                onClose={() => {
+                  audio.playTap();
+                  setHorizonDebug(false);
+                  setDebugOverrideCoords(null);
+                  setHorizonDebugFrame(null);
+                  try {
+                    localStorage.setItem('oyi_horizon_debug_v1', '0');
+                  } catch {
+                    // ignore
+                  }
+                }}
+              />
+            )}
 
             {mediaMounted && (
               <Suspense fallback={null}>

@@ -227,23 +227,31 @@ export function classifyWmoWeather(
   cloudCover: number
 ): { condition: WeatherCondition; label: string } {
   const isStorm = code === 95 || code === 96 || code === 99;
-  const isHeavyRain = code === 65 || code === 67 || code === 82 || rainMm >= 2.5 || precipitationMm >= 3.0;
-  const isRain =
-    (code >= 51 && code <= 67) ||
-    (code >= 80 && code <= 82) ||
-    rainMm > 0.05 ||
-    precipitationMm > 0.1;
+  const isHeavyRain =
+    code === 65 ||
+    code === 67 ||
+    code === 82 ||
+    ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)
+      ? rainMm >= 2.5 || precipitationMm >= 3.0
+      : false);
+  const isRainCode =
+    (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
+  const isRain = isRainCode || rainMm > 0.2 || precipitationMm > 0.2;
 
   if (isStorm) return { condition: 'deras', label: 'Hujan Petir' };
   if (isHeavyRain) return { condition: 'deras', label: 'Hujan Deras' };
-  if (code >= 51 && code <= 57 && rainMm < 0.8) return { condition: 'hujan', label: 'Gerimis' };
+  if (code >= 51 && code <= 57 && rainMm < 0.8 && precipitationMm < 1.0) {
+    return { condition: 'hujan', label: 'Gerimis' };
+  }
   if (isRain) return { condition: 'hujan', label: 'Hujan' };
   if (code === 45 || code === 48) return { condition: 'mendung', label: 'Berkabut' };
-  if (code === 3 || cloudCover >= 75) return { condition: 'mendung', label: 'Mendung' };
+  if (code === 3 || cloudCover >= 80) return { condition: 'mendung', label: 'Mendung' };
   if (code === 2 || cloudCover >= 45) return { condition: 'mendung', label: 'Berawan' };
   if (code === 1) return { condition: 'cerah', label: 'Cerah Berawan' };
   return { condition: 'cerah', label: 'Cerah' };
 }
+
+export const OPEN_METEO_REFRESH_MS = 15 * 60 * 1000;
 
 export const FALLBACK_WEATHER: WeatherInfo = {
   condition: 'cerah',
@@ -252,44 +260,66 @@ export const FALLBACK_WEATHER: WeatherInfo = {
   humidity: 72,
   cloudCover: 35,
   rainMm: 0,
+  precipitationMm: 0,
   windKmh: 8,
   weatherCode: 1,
+  sunriseMinutes: 5 * 60 + 25,
+  sunsetMinutes: 17 * 60 + 45,
   updatedAt: 0,
   live: false,
   timezone: 'Asia/Jakarta',
   tzLabel: 'WIB',
 };
 
-export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<WeatherInfo> {
+const lastWeatherByCoord = new Map<string, WeatherInfo>();
+
+function parseIsoLocalMinutes(iso?: string): number | undefined {
+  if (!iso || typeof iso !== 'string') return undefined;
+  const timePart = iso.includes('T') ? iso.split('T')[1] : iso;
+  const m = parseHHMM(timePart);
+  return m >= 0 ? m : undefined;
+}
+
+export async function fetchDinoyoWeather(
+  coords?: RegionCoords,
+  options?: { forceRefresh?: boolean }
+): Promise<WeatherInfo> {
   const target = normalizeCoords(coords);
   const suffix = coordCacheSuffix(target);
   const cacheKey = `${WEATHER_CACHE_KEY}_${suffix}`;
+
+  let lastKnown: WeatherInfo | null = lastWeatherByCoord.get(suffix) ?? null;
   try {
     const rawCache = localStorage.getItem(cacheKey);
     if (rawCache) {
       const cached = JSON.parse(rawCache) as WeatherInfo;
-      if (
-        cached &&
-        cached.live &&
-        cached.coordKey === suffix &&
-        typeof cached.updatedAt === 'number' &&
-        Date.now() - cached.updatedAt < 5 * 60 * 1000
-      ) {
-        return cached;
+      if (cached && cached.coordKey === suffix) {
+        if (!lastKnown || (cached.updatedAt || 0) >= (lastKnown.updatedAt || 0)) {
+          lastKnown = cached;
+          lastWeatherByCoord.set(suffix, cached);
+        }
+        if (
+          !options?.forceRefresh &&
+          cached.live &&
+          typeof cached.updatedAt === 'number' &&
+          Date.now() - cached.updatedAt < OPEN_METEO_REFRESH_MS
+        ) {
+          return cached;
+        }
       }
     }
   } catch {
-    // ignore
+    // ignore storage errors
   }
 
   const fallbackTz = inferTimeZoneFromCoords(target.lat, target.lon);
   try {
     const url =
       `https://api.open-meteo.com/v1/forecast?latitude=${target.lat}&longitude=${target.lon}` +
-      `&current=temperature_2m,relative_humidity_2m,weather_code,precipitation,rain,cloud_cover,wind_speed_10m` +
-      `&timezone=auto`;
+      `&current=temperature_2m,relative_humidity_2m,weather_code,cloud_cover,precipitation,rain,wind_speed_10m` +
+      `&daily=sunrise,sunset&timezone=auto`;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 7000);
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     const res = await fetch(url, { signal: controller.signal });
     window.clearTimeout(timer);
     if (!res.ok) throw new Error('weather fetch failed');
@@ -305,6 +335,10 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
         cloud_cover?: number;
         wind_speed_10m?: number;
       };
+      daily?: {
+        sunrise?: string[];
+        sunset?: string[];
+      };
     };
     const cur = json?.current;
     if (!cur) throw new Error('missing current weather');
@@ -312,10 +346,14 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
     const weatherCode = Number(cur.weather_code ?? 0);
     const rainMm = Number(cur.rain ?? 0);
     const precipitationMm = Number(cur.precipitation ?? 0);
-    const cloudCover = Number(cur.cloud_cover ?? 0);
+    const cloudCover = Math.max(0, Math.min(100, Number(cur.cloud_cover ?? 0)));
     const { condition, label } = classifyWmoWeather(weatherCode, rainMm, precipitationMm, cloudCover);
     const timezone = resolveSafeTimeZone(json.timezone || fallbackTz);
     const tzLabel = getTimeZoneLabel(timezone, json.timezone_abbreviation);
+    const sunriseIso = json.daily?.sunrise?.[0];
+    const sunsetIso = json.daily?.sunset?.[0];
+    const sunriseMinutes = parseIsoLocalMinutes(sunriseIso);
+    const sunsetMinutes = parseIsoLocalMinutes(sunsetIso);
 
     const info: WeatherInfo = {
       condition,
@@ -324,8 +362,13 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
       humidity: Math.round(Number(cur.relative_humidity_2m ?? 72)),
       cloudCover: Math.round(cloudCover),
       rainMm,
+      precipitationMm,
       windKmh: Math.round(Number(cur.wind_speed_10m ?? 6)),
       weatherCode,
+      ...(sunriseIso ? { sunriseIso } : {}),
+      ...(sunsetIso ? { sunsetIso } : {}),
+      ...(sunriseMinutes !== undefined ? { sunriseMinutes } : {}),
+      ...(sunsetMinutes !== undefined ? { sunsetMinutes } : {}),
       updatedAt: Date.now(),
       live: true,
       timezone,
@@ -333,13 +376,20 @@ export async function fetchDinoyoWeather(coords?: RegionCoords): Promise<Weather
       coordKey: suffix,
     };
 
+    lastWeatherByCoord.set(suffix, info);
     try {
       localStorage.setItem(cacheKey, JSON.stringify(info));
     } catch {
-      // ignore
+      // ignore storage quota errors
     }
     return info;
   } catch {
+    if (lastKnown) {
+      return {
+        ...lastKnown,
+        live: false,
+      };
+    }
     return {
       ...FALLBACK_WEATHER,
       timezone: fallbackTz,

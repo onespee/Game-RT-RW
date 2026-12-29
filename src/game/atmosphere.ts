@@ -8,9 +8,12 @@ export interface SkyDomeHandle {
     uGroundColor: { value: THREE.Color };
     uSunDir: { value: THREE.Vector3 };
     uSunColor: { value: THREE.Color };
+    uMoonDir: { value: THREE.Vector3 };
+    uMoonPhase: { value: number };
     uCloudColor: { value: THREE.Color };
     uCloudShadowColor: { value: THREE.Color };
     uCloudCoverage: { value: number };
+    uCloudDrift: { value: number };
     uNightFactor: { value: number };
     uRainFactor: { value: number };
     uTime: { value: number };
@@ -19,9 +22,11 @@ export interface SkyDomeHandle {
 }
 
 /**
- * Procedural HDRI-like Sky Dome with Rayleigh/Mie horizon gradient,
- * glowing solar/lunar disc, drifting sunlit/storm cumulus clouds,
- * twinkling night stars, and smooth horizon blending into fog.
+ * Lightweight procedural Sky Dome shader (no post-processing required) with:
+ * - Smooth vertical atmospheric gradient reactive to sun elevation & weather
+ * - Real-world Sun and Moon discs positioned from SunCalc (with lunar phase)
+ * - Wind-driven drifting clouds scaled directly by Open-Meteo cloud_cover
+ * - Twinkling stars on clear nights
  */
 export function createSkyDome(): SkyDomeHandle {
   const uniforms = {
@@ -30,15 +35,19 @@ export function createSkyDome(): SkyDomeHandle {
     uGroundColor: { value: new THREE.Color('#4d5e48') },
     uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
     uSunColor: { value: new THREE.Color('#fff4d4') },
+    uMoonDir: { value: new THREE.Vector3(-0.45, 0.52, -0.35).normalize() },
+    uMoonPhase: { value: 0.5 },
     uCloudColor: { value: new THREE.Color('#ffffff') },
     uCloudShadowColor: { value: new THREE.Color('#8ea9c4') },
-    uCloudCoverage: { value: 0.48 },
+    uCloudCoverage: { value: 0.35 },
+    uCloudDrift: { value: 0 },
     uNightFactor: { value: 0 },
     uRainFactor: { value: 0 },
     uTime: { value: 0 },
   };
 
-  const geo = new THREE.SphereGeometry(680, 32, 20);
+  // Large sphere (1280m) so 3-layer real terrain silhouettes (980..1120m) sit cleanly inside
+  const geo = new THREE.SphereGeometry(1280, 32, 20);
   const mat = new THREE.ShaderMaterial({
     name: 'KampungSkyDome',
     side: THREE.BackSide,
@@ -59,9 +68,12 @@ export function createSkyDome(): SkyDomeHandle {
       uniform vec3 uGroundColor;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform vec3 uMoonDir;
+      uniform float uMoonPhase;
       uniform vec3 uCloudColor;
       uniform vec3 uCloudShadowColor;
       uniform float uCloudCoverage;
+      uniform float uCloudDrift;
       uniform float uNightFactor;
       uniform float uRainFactor;
       uniform float uTime;
@@ -85,66 +97,107 @@ export function createSkyDome(): SkyDomeHandle {
         return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
       }
 
+      // 3-octave FBM kept lightweight for mobile GPUs
       float fbm(vec2 p) {
         float s = 0.0;
-        float a = 0.5;
+        float a = 0.54;
         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
           s += a * vnoise(p);
-          p = rot * p * 2.03 + vec2(1.7, 9.2);
-          a *= 0.5;
+          p = rot * p * 2.06 + vec2(1.7, 9.2);
+          a *= 0.48;
         }
         return s;
       }
 
       void main() {
         vec3 dir = normalize(vWorldDir);
+        vec3 sunDir = normalize(uSunDir);
+        vec3 moonDir = normalize(uMoonDir);
         float elev = dir.y;
 
-        // Atmospheric Rayleigh gradient above horizon, soft ground bounce below
-        float horizonBlend = pow(1.0 - clamp(elev, 0.0, 1.0), 2.15);
+        // Vertical sky gradient above horizon, soft ground bounce below
+        float horizonBlend = pow(1.0 - clamp(elev, 0.0, 1.0), 2.1);
         vec3 skyCol = mix(uZenithColor, uHorizonColor, horizonBlend);
         if (elev < 0.0) {
           float g = clamp(-elev * 5.0, 0.0, 1.0);
           skyCol = mix(uHorizonColor, uGroundColor, g);
         }
 
-        // Solar Mie glow + crisp disc (fades cleanly behind rain/clouds)
-        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-        float clearFactor = 1.0 - uRainFactor * 0.78;
-        float mieHalo = pow(sunDot, 10.0) * 0.34 * clearFactor;
-        float sunTight = pow(sunDot, 220.0) * 1.45 * clearFactor * (1.0 - uNightFactor * 0.5);
-        float sunCore = smoothstep(0.9985, 0.9994, sunDot) * (1.0 - uNightFactor * 0.25) * clearFactor;
-        skyCol += uSunColor * (mieHalo + sunTight + sunCore * 2.2) * smoothstep(-0.08, 0.08, elev);
+        float cloudClear = 1.0 - clamp(uCloudCoverage, 0.0, 1.0) * 0.68;
+        float weatherClear = (1.0 - uRainFactor * 0.85) * cloudClear;
 
-        // Twinkling night stars & faint galactic band
-        if (uNightFactor > 0.05 && elev > 0.02) {
-          vec2 starUv = floor((dir.xz / (elev + 0.35)) * 115.0);
+        // Solar Mie glow + disc (positioned strictly from SunCalc)
+        float sunAbove = smoothstep(-0.04, 0.05, sunDir.y);
+        if (sunAbove > 0.005 && elev > -0.05) {
+          float sunDot = max(dot(dir, sunDir), 0.0);
+          float mieHalo = pow(sunDot, 9.0) * 0.34 * weatherClear * sunAbove;
+          float sunTight = pow(sunDot, 220.0) * 1.25 * weatherClear * sunAbove;
+          float sunCore = smoothstep(0.9986, 0.99945, sunDot) * weatherClear * sunAbove;
+          float horizMask = smoothstep(-0.04, 0.04, elev);
+          skyCol += uSunColor * (mieHalo + sunTight + sunCore * 2.1) * horizMask;
+        }
+
+        // Lunar disc + subtle phase illumination + soft night halo (positioned from SunCalc)
+        float moonAbove = smoothstep(-0.03, 0.05, moonDir.y);
+        if (moonAbove > 0.005 && elev > -0.02) {
+          float moonDot = max(dot(dir, moonDir), 0.0);
+          float moonVis = moonAbove * (0.28 + uNightFactor * 0.72) * (1.0 - uRainFactor * 0.88) * (0.45 + 0.55 * cloudClear);
+          float moonGlow = pow(moonDot, 42.0) * 0.16 * moonVis;
+          float moonMask = smoothstep(0.9987, 0.99915, moonDot);
+          if (moonMask > 0.001) {
+            // Compute local 2D disc coordinate for simple crescent/gibbous phase shading
+            vec3 mUp = normalize(abs(moonDir.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+            vec3 mRight = normalize(cross(mUp, moonDir));
+            vec3 mOrthoUp = cross(moonDir, mRight);
+            vec2 local = vec2(dot(dir - moonDir, mRight), dot(dir - moonDir, mOrthoUp)) / 0.046;
+            float r2 = dot(local, local);
+            float zDisc = sqrt(max(0.0, 1.0 - r2));
+            vec3 normalDisc = normalize(vec3(local.x, local.y, zDisc));
+            float phaseAngle = (uMoonPhase - 0.5) * 6.2831853;
+            vec3 phaseLight = normalize(vec3(sin(phaseAngle), 0.15, -cos(phaseAngle)));
+            float lit = smoothstep(-0.08, 0.12, dot(normalDisc, phaseLight));
+            float maria = 0.84 + 0.16 * vnoise(local * 4.5 + vec2(2.3, 1.7));
+            vec3 moonCol = mix(vec3(0.11, 0.14, 0.22), vec3(0.93, 0.95, 0.98) * maria, lit);
+            skyCol = mix(skyCol, moonCol, moonMask * moonVis);
+          }
+          skyCol += vec3(0.68, 0.78, 0.96) * moonGlow * smoothstep(-0.01, 0.05, elev);
+        }
+
+        // Twinkling stars on clear nights (hidden behind clouds and rain)
+        float starVisBase = uNightFactor * (1.0 - uRainFactor * 0.96) * (1.0 - smoothstep(0.35, 0.88, uCloudCoverage));
+        if (starVisBase > 0.04 && elev > 0.025) {
+          vec2 starUv = floor((dir.xz / (elev + 0.35)) * 120.0);
           float starSeed = hash21(starUv);
-          if (starSeed > 0.9968) {
-            float twinkle = 0.68 + 0.32 * sin(uTime * 1.9 + starSeed * 628.0);
-            float vis = smoothstep(0.06, 0.34, elev) * uNightFactor * (1.0 - uRainFactor * 0.94);
-            skyCol += vec3(0.86, 0.92, 1.0) * twinkle * vis * (0.28 + (starSeed - 0.9968) * 60.0);
+          if (starSeed > 0.9964) {
+            float twinkle = 0.72 + 0.28 * sin(uTime * 1.9 + starSeed * 628.0);
+            float vis = smoothstep(0.05, 0.30, elev) * starVisBase;
+            float brightness = 0.34 + (starSeed - 0.9964) * 95.0;
+            skyCol += vec3(0.88, 0.93, 1.0) * twinkle * vis * brightness;
           }
         }
 
-        // Soft drifting cumulus clouds projected onto virtual dome layer
-        if (elev > 0.015) {
-          vec2 cloudUv = dir.xz / (elev + 0.22);
-          vec2 drift = vec2(uTime * 0.012, uTime * 0.005);
-          float c1 = fbm(cloudUv * 1.1 + drift);
-          float c2 = fbm(cloudUv * 2.4 - drift * 0.6 + vec2(4.1, 1.9));
-          float density = smoothstep(1.0 - uCloudCoverage, 1.0 - uCloudCoverage + 0.34, c1 * 0.72 + c2 * 0.38);
-          float lit = smoothstep(0.32, 0.78, c2 + sunDot * 0.28);
+        // Wind-driven clouds scaled directly by Open-Meteo cloud_cover (0..1)
+        if (uCloudCoverage > 0.03 && elev > 0.012) {
+          vec2 cloudUv = dir.xz / (elev + 0.24);
+          vec2 drift = vec2(uCloudDrift, uCloudDrift * 0.42);
+          float c1 = fbm(cloudUv * 1.08 + drift);
+          float c2 = fbm(cloudUv * 2.18 - drift * 0.55 + vec2(4.1, 1.9));
+          float shape = c1 * 0.72 + c2 * 0.36;
+          float threshold = mix(0.84, 0.14, clamp(uCloudCoverage, 0.0, 1.0));
+          float softness = mix(0.24, 0.38, uRainFactor);
+          float density = smoothstep(threshold, threshold + softness, shape);
+          // Slightly stronger opacity when overcast/rainy, transparent wisps when partly cloudy
+          float cloudAlpha = density * smoothstep(0.012, 0.20, elev) * mix(0.58, 0.90, max(uRainFactor, uCloudCoverage));
+          float sunDot = max(dot(dir, sunDir), 0.0);
+          float lit = smoothstep(0.28, 0.78, c2 + sunDot * 0.24 * sunAbove);
           vec3 cloudCol = mix(uCloudShadowColor, uCloudColor, lit);
-          // Warm silver-lining glow near sun
-          cloudCol += uSunColor * pow(sunDot, 5.0) * 0.28 * clearFactor * (1.0 - uNightFactor * 0.75);
-          float horizonFade = smoothstep(0.015, 0.22, elev);
-          skyCol = mix(skyCol, cloudCol, density * horizonFade * (0.55 + uRainFactor * 0.35));
+          cloudCol += uSunColor * pow(sunDot, 5.0) * 0.24 * weatherClear * sunAbove * (1.0 - uNightFactor * 0.8);
+          skyCol = mix(skyCol, cloudCol, clamp(cloudAlpha, 0.0, 0.94));
         }
 
-        // Gentle warm/cool horizon mist veil so distant geometry dissolves softly
-        float fogBand = exp(-abs(elev) * 9.5) * 0.28;
+        // Gentle horizon veil for smooth blend behind real terrain silhouettes
+        float fogBand = exp(-abs(elev) * 10.5) * 0.26;
         skyCol = mix(skyCol, uHorizonColor, fogBand);
 
         gl_FragColor = vec4(skyCol, 1.0);

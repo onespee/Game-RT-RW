@@ -37,6 +37,7 @@ export default defineConfig(() => {
         'react-dom/client',
         'lucide-react',
         'leaflet',
+        'suncalc',
         'three',
         'three/addons/loaders/GLTFLoader.js',
         'three/addons/loaders/DRACOLoader.js',

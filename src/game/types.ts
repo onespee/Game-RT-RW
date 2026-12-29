@@ -741,8 +741,13 @@ export interface WeatherInfo {
   humidity: number;
   cloudCover: number;
   rainMm: number;
+  precipitationMm?: number;
   windKmh: number;
   weatherCode: number;
+  sunriseIso?: string;
+  sunsetIso?: string;
+  sunriseMinutes?: number;
+  sunsetMinutes?: number;
   updatedAt: number;
   live: boolean;
   timezone?: string;

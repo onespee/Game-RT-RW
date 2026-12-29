@@ -924,7 +924,7 @@ export function TitleScreen({
               >
                 Asia 3D Assets by PandhuWibowo
               </a>{' '}
-              (CC BY 4.0)
+              (CC BY 4.0) · Data cuaca: Open-Meteo.com. Elevasi: Mapzen Terrain Tiles (AWS Open Data)
             </p>
           </div>
           </div>
