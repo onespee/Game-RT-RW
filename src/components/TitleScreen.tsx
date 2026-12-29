@@ -16,7 +16,8 @@ import {
   Users,
 } from 'lucide-react';
 import { getOrCreatePlayerId } from '../game/multiplayer';
-import tuguMalangHero from '../assets/images/alun_alun_tugu_malang_1798451704569.jpg';
+const HERO_DESKTOP_SRC = '/assets/aistudio/Gemini_Generated_Image_23325fd95014ab72_b5054412.jpeg';
+const HERO_MOBILE_SRC = '/assets/aistudio/Gemini_Generated_Image_00fd07171dffdf64_5271dd78.jpeg';
 import {
   AccessoryId,
   BuildStartChoice,
@@ -353,58 +354,57 @@ export function TitleScreen({
 
   const sortedRooms = rooms;
 
-  // Stage 1: Serene Alun-Alun Tugu Kota Malang landing screen with ONE single "Mulai" button
+  // Stage 1: Final user-supplied Ngalam Suantai Sayang hero artwork (title baked into image)
   if (!menuOpen) {
     return (
-      <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col justify-between overflow-hidden bg-[#0c1422]">
-        {/* Full-bleed Alun-Alun Tugu Kota Malang twilight backdrop */}
+      <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col justify-between overflow-hidden bg-[#2b6cb0]">
+        <h1 className="sr-only">Ngalam Suantai Sayang</h1>
+
+        {/* Full-bleed responsive user hero artwork (landscape desktop / portrait mobile) */}
         {!heroImgFailed ? (
-          <img
-            src={tuguMalangHero}
-            alt="Suasana Alun-Alun Tugu Kota Malang saat senja"
-            referrerPolicy="no-referrer"
-            decoding="async"
-            fetchPriority="high"
-            onError={() => setHeroImgFailed(true)}
-            className="animate-tugu-zoom absolute inset-0 h-full w-full object-cover object-center"
-          />
+          <picture className="pointer-events-none absolute inset-0 block h-full w-full">
+            <source media="(min-width: 640px) and (orientation: landscape)" srcSet={HERO_DESKTOP_SRC} />
+            <img
+              src={HERO_MOBILE_SRC}
+              alt="Ngalam Suantai Sayang — Alun-Alun Tugu Malang, becak, angkot LDG, dan apel"
+              referrerPolicy="no-referrer"
+              decoding="async"
+              fetchPriority="high"
+              onError={() => setHeroImgFailed(true)}
+              className="h-full w-full object-cover object-center"
+            />
+          </picture>
         ) : (
           <div
-            className="absolute inset-0 bg-gradient-to-b from-[#172844] via-[#2f3d58] to-[#121822]"
+            className="absolute inset-0 bg-gradient-to-b from-[#2f6fb5] via-[#6ca5d9] to-[#233248]"
             aria-hidden="true"
           />
         )}
 
-        {/* Measured cinematic contrast scrims keeping Tugu monument & lotus pond crisp */}
+        {/* Subtle bottom scrim so Ratakiri | 2027 & desktop CTA remain crisp */}
         <div
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0b1220]/60 via-transparent to-[#0b1220]/86"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-32 sm:h-40 bg-gradient-to-t from-[#0b1320]/70 via-[#0b1320]/20 to-transparent"
           aria-hidden="true"
         />
 
-        {/* Quiet centered title at top */}
-        <header className="relative z-10 flex flex-col items-center px-6 pt-safe pt-8 landscape-short:pt-4 lg:pt-12 text-center">
-          <p className="text-xs font-medium tracking-wide text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-sm lg:text-base">
-            Wayahe mbangun kampunge umak dewe
-          </p>
-          <h1 className="mt-1 font-sans text-5xl font-bold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] sm:text-6xl lg:text-7xl [text-wrap:balance]">
-            OYI, KER?
-          </h1>
-        </header>
-
-        {/* Bottom CTA stack: raised Mulai button & small credit below */}
-        <footer className="relative z-10 flex flex-col items-center gap-3.5 px-6 pb-safe pb-20 landscape-short:pb-5 lg:pb-16 text-center">
+        {/* Mobile: compact Mulai button centered; Desktop: bottom CTA stack */}
+        <div className="pointer-events-none relative z-10 flex flex-1 flex-col items-center justify-center px-6 sm:justify-end sm:pb-3">
           <button
             type="button"
             onClick={() => {
               setMenuOpen(true);
               onMenuOpenChange?.(true);
             }}
-            className="inline-flex h-13 min-w-[200px] items-center justify-center gap-2.5 rounded-2xl bg-[#f2b705] px-9 text-base font-bold text-[#12161c] shadow-[0_10px_30px_rgba(0,0,0,0.5)] transition-transform duration-150 hover:bg-[#fbbf24] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fde68a] cursor-pointer whitespace-nowrap"
+            className="pointer-events-auto inline-flex h-10 min-w-[136px] items-center justify-center gap-2 rounded-xl bg-[#f2b705] px-5 text-sm font-bold text-[#12161c] shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-150 hover:bg-[#fbbf24] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fde68a] cursor-pointer whitespace-nowrap sm:h-12 sm:min-w-[196px] sm:gap-2.5 sm:rounded-2xl sm:px-8 sm:text-base"
           >
-            <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+            <Play className="h-4 w-4 fill-current sm:h-5 sm:w-5" aria-hidden="true" />
             <span>Mulai</span>
           </button>
-          <p className="text-[11px] font-medium tracking-wide text-[#fde68a]/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+        </div>
+
+        {/* Bottom credit */}
+        <footer className="relative z-10 flex shrink-0 flex-col items-center px-6 pb-safe pb-5 pt-1 landscape-short:pb-3 sm:pb-7 text-center">
+          <p className="text-[11px] font-medium tracking-wide text-[#fde68a]/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
             Ratakiri | 2027
           </p>
         </footer>
@@ -415,18 +415,21 @@ export function TitleScreen({
   // Stage 2: Full setup menu (preserves live 3D preview when customizing character!)
   return (
     <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4 landscape-short:p-2.5 pt-safe pb-safe pl-safe pr-safe">
-      {/* Keep Alun-Alun Tugu softly visible behind setup menu; reveal live 3D scene on Character tab */}
+      {/* Keep Ngalam Suantai Sayang artwork softly visible behind setup menu; reveal live 3D scene on Character tab */}
       {panelMode === 'main' && !heroImgFailed && (
         <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#0c1422]">
-          <img
-            src={tuguMalangHero}
-            alt=""
-            referrerPolicy="no-referrer"
-            decoding="async"
-            onError={() => setHeroImgFailed(true)}
-            className="h-full w-full scale-105 object-cover object-center opacity-55"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#0b1220]/75 via-[#0b1220]/55 to-[#0b1220]/90" />
+          <picture className="block h-full w-full">
+            <source media="(min-width: 640px) and (orientation: landscape)" srcSet={HERO_DESKTOP_SRC} />
+            <img
+              src={HERO_MOBILE_SRC}
+              alt=""
+              referrerPolicy="no-referrer"
+              decoding="async"
+              onError={() => setHeroImgFailed(true)}
+              className="h-full w-full scale-105 object-cover object-center opacity-50"
+            />
+          </picture>
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0b1220]/75 via-[#0b1220]/60 to-[#0b1220]/90" />
         </div>
       )}
 
@@ -469,8 +472,8 @@ export function TitleScreen({
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-2xl font-bold leading-tight text-white [text-wrap:balance]">
-                OYI, KER!
+              <h1 className="font-display text-lg font-bold leading-tight text-[#ffb300] sm:text-xl [text-wrap:balance]">
+                Ngalam Suantai Sayang
               </h1>
               <p className="mt-0.5 text-[11px] font-medium text-[#fcd34d]">
                 Wayahe mbangun kampunge umak dewe!
