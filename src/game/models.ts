@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AnyNpcId, getPjuPowerFromHeight, MapBuilding, PJU_POWER_PRESETS, PjuPowerSpec, RoleCostume } from './types';
 import { NpcProfile } from './dialogues';
-import { ProceduralTextures } from './textures';
+import { ProceduralTextures, createDynamicSignTexture } from './textures';
 
 export interface CharacterRig {
   root: THREE.Group;
@@ -1652,12 +1652,24 @@ export function buildDomeLandmark(
 
 export function buildPoskamling(
   textures: ProceduralTextures,
-  level = 1
+  level = 1,
+  customLabel?: string
 ): {
   group: THREE.Group;
   kentonganMesh: THREE.Mesh;
   lampBulb: THREE.MeshStandardMaterial;
 } {
+  const cleanLabel = customLabel?.trim();
+  const signTex = cleanLabel
+    ? createDynamicSignTexture(
+        '#1f3a2e',
+        '#f2b705',
+        cleanLabel.toUpperCase(),
+        'Ronda Malam · Keamanan Warga',
+        '#fef3c7',
+        textures.signPoskamling.anisotropy || 4
+      )
+    : textures.signPoskamling;
   const lv = Math.max(1, Math.min(3, Math.floor(level)));
   const g = new THREE.Group();
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x6d4c3d, roughness: 0.88 });
@@ -1777,7 +1789,7 @@ export function buildPoskamling(
     // Signboard on balcony fascia
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.5, 0.95),
-      new THREE.MeshStandardMaterial({ map: textures.signPoskamling, roughness: 0.45 })
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 })
     );
     sign.position.set(0, 3.72, 2.55);
     g.add(sign);
@@ -1900,7 +1912,7 @@ export function buildPoskamling(
   // Signboard
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(lv === 2 ? 3.2 : 2.8, lv === 2 ? 0.92 : 0.85),
-    new THREE.MeshStandardMaterial({ map: textures.signPoskamling, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
   );
   sign.position.set(0, 3.05, pzSpan + 0.16);
   g.add(sign);
@@ -1921,10 +1933,24 @@ export function buildPoskamling(
   return { group: g, kentonganMesh, lampBulb };
 }
 
-export function buildWarungMbaSri(textures: ProceduralTextures): {
+export function buildWarungMbaSri(
+  textures: ProceduralTextures,
+  customLabel?: string
+): {
   group: THREE.Group;
   lampBulb: THREE.MeshStandardMaterial;
 } {
+  const cleanLabel = customLabel?.trim();
+  const signTex = cleanLabel
+    ? createDynamicSignTexture(
+        '#9b2c2c',
+        '#fef08a',
+        cleanLabel.toUpperCase(),
+        'Kopi · Gorengan · Gas LPG 3kg',
+        '#ffffff',
+        textures.signWarung.anisotropy || 4
+      )
+    : textures.signWarung;
   const g = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(5.2, 3.2, 3.8),
@@ -1996,7 +2022,7 @@ export function buildWarungMbaSri(textures: ProceduralTextures): {
   // Signboard
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(3.4, 0.95),
-    new THREE.MeshStandardMaterial({ map: textures.signWarung, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
   );
   sign.position.set(0, 3.05, 2.78);
   g.add(sign);
@@ -2014,8 +2040,23 @@ export function buildWarungMbaSri(textures: ProceduralTextures): {
   return { group: g, lampBulb };
 }
 
-export function buildMusala(textures: ProceduralTextures, level = 1): THREE.Group {
+export function buildMusala(
+  textures: ProceduralTextures,
+  level = 1,
+  customLabel?: string
+): THREE.Group {
   const lv = Math.max(1, Math.min(3, Math.floor(level)));
+  const cleanLabel = customLabel?.trim();
+  const signTex = cleanLabel
+    ? createDynamicSignTexture(
+        '#14532d',
+        '#dcfce7',
+        cleanLabel.toUpperCase(),
+        'Tempat Ibadah Warga',
+        '#ffffff',
+        textures.signMusala.anisotropy || 4
+      )
+    : textures.signMusala;
   const g = new THREE.Group();
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0xf4f1ea,
@@ -2154,7 +2195,7 @@ export function buildMusala(textures: ProceduralTextures, level = 1): THREE.Grou
 
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.8, 0.95),
-      new THREE.MeshStandardMaterial({ map: textures.signMusala, roughness: 0.45 })
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 })
     );
     sign.position.set(0, 4.65, 3.72);
     g.add(sign);
@@ -2228,7 +2269,7 @@ export function buildMusala(textures: ProceduralTextures, level = 1): THREE.Grou
 
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(lv === 2 ? 3.5 : 3.2, 0.9),
-    new THREE.MeshStandardMaterial({ map: textures.signMusala, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
   );
   sign.position.set(0, lv === 2 ? 3.2 : 2.9, baseD / 2 + (lv === 2 ? 0.1 : 0.05));
   g.add(sign);
@@ -2311,7 +2352,21 @@ export function buildRumahPemain(textures: ProceduralTextures): THREE.Group {
   return g;
 }
 
-export function buildPortalGang(textures: ProceduralTextures): THREE.Group {
+export function buildPortalGang(
+  textures: ProceduralTextures,
+  customLabel?: string
+): THREE.Group {
+  const cleanLabel = customLabel?.trim();
+  const signTex = cleanLabel
+    ? createDynamicSignTexture(
+        '#1d242e',
+        '#f2b705',
+        cleanLabel.toUpperCase(),
+        'Kampung Guyub · Aman',
+        '#f4f6f8',
+        textures.signPortal.anisotropy || 4
+      )
+    : textures.signPortal;
   const g = new THREE.Group();
   const poleMat = new THREE.MeshStandardMaterial({ color: 0xd94e4e, roughness: 0.55 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.55 });
@@ -2333,7 +2388,7 @@ export function buildPortalGang(textures: ProceduralTextures): THREE.Group {
 
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(4.4, 1.1),
-    new THREE.MeshStandardMaterial({ map: textures.signPortal, roughness: 0.45, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45, side: THREE.DoubleSide })
   );
   sign.position.set(0, 4.15, 0.22);
   g.add(sign);
@@ -2476,7 +2531,7 @@ export function buildGapura(label = 'GAPURA', spanWidth = 7.4, level = 1): THREE
   }
 
   // Double-sided custom signboard showing the exact Gapura label
-  const cleanText = (label.trim() || 'GAPURA').slice(0, 26);
+  const cleanText = (label.trim() || 'GAPURA').slice(0, 40);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 112;
@@ -2487,10 +2542,15 @@ export function buildGapura(label = 'GAPURA', spanWidth = 7.4, level = 1): THREE
   ctx.lineWidth = 10;
   ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 42px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(cleanText, canvas.width / 2, canvas.height / 2 + 2);
+  let gapFont = 42;
+  ctx.font = `bold ${gapFont}px "Plus Jakarta Sans", sans-serif`;
+  while (gapFont > 20 && ctx.measureText(cleanText).width > canvas.width - 48) {
+    gapFont -= 2;
+    ctx.font = `bold ${gapFont}px "Plus Jakarta Sans", sans-serif`;
+  }
+  ctx.fillText(cleanText, canvas.width / 2, canvas.height / 2 + 2, canvas.width - 48);
 
   const signTex = new THREE.CanvasTexture(canvas);
   signTex.colorSpace = THREE.SRGBColorSpace;
@@ -3544,10 +3604,16 @@ export function buildBalaiRt(
     ctx.lineWidth = 8;
     ctx.strokeRect(8, 8, 496, 112);
     ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 46px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((label || 'BALAI RT').toUpperCase().slice(0, 18), 256, 52);
+    const balaiText = (label.trim() || 'BALAI RT').toUpperCase().slice(0, 36);
+    let balaiFont = 46;
+    ctx.font = `bold ${balaiFont}px "Plus Jakarta Sans", sans-serif`;
+    while (balaiFont > 22 && ctx.measureText(balaiText).width > 464) {
+      balaiFont -= 2;
+      ctx.font = `bold ${balaiFont}px "Plus Jakarta Sans", sans-serif`;
+    }
+    ctx.fillText(balaiText, 256, 52, 464);
     ctx.fillStyle = '#fde047';
     ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('KARAMBOL · CATUR', 256, 94);

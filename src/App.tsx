@@ -24,6 +24,7 @@ import {
   FlashlightOff,
   Aperture,
   Keyboard,
+  Tag,
 } from 'lucide-react';
 import {
   ActiveMission,
@@ -2604,9 +2605,9 @@ export default function App() {
     setProposeMode((prev) => {
       const next = !prev;
       showToast({
-        title: next ? 'Mode Label aktif' : 'Mode Label selesai',
+        title: next ? 'Mode Ubah Nama aktif' : 'Mode Ubah Nama selesai',
         body: next
-          ? 'Ketuk bangunan di layar 3D untuk langsung beri label & bentuk baru.'
+          ? 'Ketuk Masjid, Musala, Poskamling, Balai RT, Warung, Gapura, atau bangunan di 3D untuk mengubah nama & papan bangunannya.'
           : 'Kembali ke mode bermain biasa.',
         tone: next ? 'good' : 'info',
       });
@@ -2661,39 +2662,6 @@ export default function App() {
     setAdminStatus(latestStatus);
   }, [adminToken]);
 
-  const handleSaveOverrideDirect = useCallback(
-    async (input: {
-      buildingId: string;
-      label: string;
-      kind: BuildingKind;
-    }): Promise<string | null> => {
-      setSubmittingProposal(true);
-      try {
-        const res = await saveBuildingOverrideDirect(input);
-        if (!res.ok) return res.error;
-        audio.playCoin();
-        setOverrides(res.overrides);
-        const merged = mergeCustomRoadsIntoMap(
-          applyOverridesToAnchors(rawMapData, res.overrides),
-          customRoads
-        );
-        engineRef.current?.updateMap(merged, res.overrides);
-        setEditingBuilding(null);
-        showToast({
-          title: 'Label tersimpan!',
-          body: input.label
-            ? `"${input.label}" langsung muncul di peta & desa 3D.`
-            : 'Bentuk bangunan 3D langsung diperbarui.',
-          tone: 'good',
-        });
-        return null;
-      } finally {
-        setSubmittingProposal(false);
-      }
-    },
-    [rawMapData, customRoads, showToast]
-  );
-
   const syncCustomWorld = useCallback(
     (
       nextBase: MapDataset,
@@ -2715,6 +2683,61 @@ export default function App() {
       );
     },
     []
+  );
+
+  const handleSaveOverrideDirect = useCallback(
+    async (input: {
+      buildingId: string;
+      label: string;
+      kind: BuildingKind;
+    }): Promise<string | null> => {
+      setSubmittingProposal(true);
+      try {
+        // Custom player-built buildings store their name & kind in customBuildings
+        const customTarget = customBuildings.find((cb) => cb.id === input.buildingId);
+        if (customTarget) {
+          const code = sanitizeRoomCode(roomCodeRef.current);
+          const res = await updateCustomBuilding(
+            customTarget.id,
+            { label: input.label, kind: input.kind },
+            code
+          );
+          if (!res.ok) return res.error;
+          audio.playCoin();
+          setCustomBuildings(res.buildings);
+          customBuildingsRef.current = res.buildings;
+          syncCustomWorld(rawMapData, customRoads, res.buildings, overrides);
+          setEditingBuilding(null);
+          showToast({
+            title: 'Nama & papan bangunan diperbarui!',
+            body: input.label
+              ? `"${input.label}" langsung tampil di papan bangunan 3D & peta.`
+              : 'Bentuk bangunan 3D langsung diperbarui.',
+            tone: 'good',
+          });
+          return null;
+        }
+
+        const res = await saveBuildingOverrideDirect(input);
+        if (!res.ok) return res.error;
+        audio.playCoin();
+        setOverrides(res.overrides);
+        const anchoredBase = applyOverridesToAnchors(rawMapData, res.overrides);
+        syncCustomWorld(anchoredBase, customRoads, customBuildings, res.overrides);
+        setEditingBuilding(null);
+        showToast({
+          title: 'Nama & papan bangunan tersimpan!',
+          body: input.label
+            ? `"${input.label}" langsung tampil di papan bangunan 3D & peta.`
+            : 'Bentuk bangunan 3D langsung diperbarui.',
+          tone: 'good',
+        });
+        return null;
+      } finally {
+        setSubmittingProposal(false);
+      }
+    },
+    [rawMapData, customRoads, customBuildings, overrides, syncCustomWorld, showToast]
   );
 
   const handleCreateCustomRoad = useCallback(
@@ -3925,6 +3948,57 @@ export default function App() {
             if (found) {
               audio.playTap();
               setEditingBuilding(found);
+            } else if (
+              bId === 'starter_musala' ||
+              bId === 'starter_poskamling' ||
+              bId === 'starter_warung' ||
+              bId === 'starter_gapura'
+            ) {
+              const starterMeta: Record<
+                string,
+                { kind: BuildingKind; defaultLabel: string; cx: number; cz: number }
+              > = {
+                starter_musala: {
+                  kind: 'musala',
+                  defaultLabel: mapData.anchors.musala?.label || 'Musala Al-Ikhlas',
+                  cx: mapData.anchors.musala?.x ?? 0,
+                  cz: mapData.anchors.musala?.z ?? 0,
+                },
+                starter_poskamling: {
+                  kind: 'poskamling',
+                  defaultLabel: mapData.anchors.poskamling?.label || 'Poskamling RT 01',
+                  cx: mapData.anchors.poskamling?.x ?? 0,
+                  cz: mapData.anchors.poskamling?.z ?? 0,
+                },
+                starter_warung: {
+                  kind: 'warung',
+                  defaultLabel: mapData.anchors.warung_sri?.label || 'Warung Mba Sri',
+                  cx: mapData.anchors.warung_sri?.x ?? 0,
+                  cz: mapData.anchors.warung_sri?.z ?? 0,
+                },
+                starter_gapura: {
+                  kind: 'gapura',
+                  defaultLabel: 'Gapura Gang Dinoyo',
+                  cx: 0,
+                  cz: 21.8,
+                },
+              };
+              const meta = starterMeta[bId];
+              audio.playTap();
+              setEditingBuilding({
+                id: bId,
+                cx: meta.cx,
+                cz: meta.cz,
+                height: 4,
+                suggestedKind: meta.kind,
+                name: overrides[bId]?.label || meta.defaultLabel,
+                polygon: [
+                  { x: meta.cx - 2, z: meta.cz - 2 },
+                  { x: meta.cx + 2, z: meta.cz - 2 },
+                  { x: meta.cx + 2, z: meta.cz + 2 },
+                  { x: meta.cx - 2, z: meta.cz + 2 },
+                ],
+              });
             }
           }
         }
@@ -4465,6 +4539,19 @@ export default function App() {
                   className="flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border border-[#4ade80]/45 bg-[#151b23]/88 text-[#86efac] active:scale-95"
                 >
                   <Building2 className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleProposeMode}
+                  aria-label="Ubah nama & papan bangunan"
+                  title="Ubah nama & papan Masjid / Fasilitas Umum di 3D"
+                  className={`flex h-10 w-10 landscape-short:h-8 landscape-short:w-8 items-center justify-center rounded-xl border active:scale-95 ${
+                    proposeMode
+                      ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c] shadow-lg shadow-[#f2b705]/30'
+                      : 'border-[#f2b705]/45 bg-[#151b23]/88 text-[#fcd34d]'
+                  }`}
+                >
+                  <Tag className="h-4 w-4 landscape-short:h-3.5 landscape-short:w-3.5" />
                 </button>
                 <button
                   type="button"

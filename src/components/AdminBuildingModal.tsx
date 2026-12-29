@@ -101,7 +101,7 @@ export function AdminBuildingModal({
           <div>
             <p className="text-[10px] font-semibold text-[#86efac]">Langsung Tampil</p>
             <h3 className="font-display text-base font-bold leading-tight">
-              Beri Label & Bentuk 3D
+              Ubah Nama &amp; Papan Bangunan
             </h3>
             <p className="font-mono text-[10px] text-white/50">{building.id}</p>
           </div>
@@ -116,7 +116,7 @@ export function AdminBuildingModal({
         </div>
 
         <p className="mt-2.5 rounded-xl border border-emerald-400/30 bg-emerald-950/35 px-2.5 py-1.5 text-[11px] leading-snug text-emerald-100">
-          Ketik nama bebas dan langsung tersimpan tanpa menunggu persetujuan Pak Wali (sementara).
+          Nama baru langsung mengganti label <strong>dan tulisan di papan bangunan 3D</strong> (Masjid/Musala, Balai RT, Poskamling, Warung, Gapura &amp; Minimarket).
         </p>
 
         {onOpenMapTransform && (

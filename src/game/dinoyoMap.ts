@@ -303,6 +303,25 @@ export function applyOverridesToAnchors(
     }
   }
 
+  if (overrides.starter_poskamling?.label) {
+    anchors.poskamling = {
+      ...anchors.poskamling,
+      label: overrides.starter_poskamling.label,
+    };
+  }
+  if (overrides.starter_warung?.label) {
+    anchors.warung_sri = {
+      ...anchors.warung_sri,
+      label: overrides.starter_warung.label,
+    };
+  }
+  if (overrides.starter_musala?.label) {
+    anchors.musala = {
+      ...anchors.musala,
+      label: overrides.starter_musala.label,
+    };
+  }
+
   return { ...base, anchors };
 }
 

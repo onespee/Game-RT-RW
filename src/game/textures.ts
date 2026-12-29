@@ -189,7 +189,7 @@ export interface ProceduralTextures {
   dispose: () => void;
 }
 
-function makeSignTexture(
+export function createDynamicSignTexture(
   bg: string,
   border: string,
   line1: string,
@@ -222,19 +222,47 @@ function makeSignTexture(
   ctx.shadowBlur = 4;
   ctx.shadowOffsetY = 2;
   ctx.fillStyle = textColor;
-  ctx.font = 'bold 46px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(line1, c.width / 2, 62);
-  ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-  ctx.globalAlpha = 0.92;
-  ctx.fillText(line2, c.width / 2, 114);
-  ctx.globalAlpha = 1;
+
+  const cleanLine1 = line1.trim() || 'FASILITAS UMUM';
+  const maxTextW = c.width - 52;
+  let fontSize1 = 46;
+  ctx.font = `bold ${fontSize1}px "Plus Jakarta Sans", sans-serif`;
+  while (fontSize1 > 22 && ctx.measureText(cleanLine1).width > maxTextW) {
+    fontSize1 -= 2;
+    ctx.font = `bold ${fontSize1}px "Plus Jakarta Sans", sans-serif`;
+  }
+  ctx.fillText(cleanLine1, c.width / 2, line2 ? 62 : c.height / 2 + 2, maxTextW);
+
+  if (line2) {
+    let fontSize2 = 28;
+    ctx.font = `600 ${fontSize2}px "Plus Jakarta Sans", sans-serif`;
+    while (fontSize2 > 16 && ctx.measureText(line2).width > maxTextW) {
+      fontSize2 -= 2;
+      ctx.font = `600 ${fontSize2}px "Plus Jakarta Sans", sans-serif`;
+    }
+    ctx.globalAlpha = 0.92;
+    ctx.fillText(line2, c.width / 2, 114, maxTextW);
+    ctx.globalAlpha = 1;
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, maxAnisotropy);
   tex.needsUpdate = true;
   return tex;
+}
+
+function makeSignTexture(
+  bg: string,
+  border: string,
+  line1: string,
+  line2: string,
+  textColor: string,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  return createDynamicSignTexture(bg, border, line1, line2, textColor, maxAnisotropy);
 }
 
 function buildGrassPbr(size: number, maxAnisotropy: number) {

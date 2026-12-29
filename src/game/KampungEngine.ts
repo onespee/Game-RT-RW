@@ -1695,7 +1695,11 @@ export class KampungEngine {
       let isWalkableZone = false;
 
       if (ov?.kind === 'poskamling') {
-        const pk = buildPoskamling(this.textures, this.facilityLevels.poskamling);
+        const pk = buildPoskamling(
+          this.textures,
+          this.facilityLevels.poskamling,
+          ov?.label || b.name || undefined
+        );
         pk.group.position.set(b.cx, 0, b.cz);
         pk.group.rotation.y = buildingRotY;
         this.kentonganMesh = pk.kentonganMesh;
@@ -1712,7 +1716,7 @@ export class KampungEngine {
         obj = pk.group;
         badgeColor = '#a3e635';
       } else if (ov?.kind === 'warung') {
-        const w = buildWarungMbaSri(this.textures);
+        const w = buildWarungMbaSri(this.textures, ov?.label || b.name || undefined);
         w.group.position.set(b.cx, 0, b.cz);
         w.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(w.lampBulb);
@@ -1733,7 +1737,11 @@ export class KampungEngine {
         badgeColor = '#fb923c';
       } else if (effectiveKind === 'musala' || (!ov && b.landmarkType === 'masjid')) {
         const isBigMasjid = Math.max(bw, bd) >= 22;
-        obj = buildMusala(this.textures, Math.max(this.facilityLevels.musala, isBigMasjid ? 3 : 2));
+        obj = buildMusala(
+          this.textures,
+          Math.max(this.facilityLevels.musala, isBigMasjid ? 3 : 2),
+          ov?.label || b.name || undefined
+        );
         if (isBigMasjid) {
           const s = Math.min(2.4, Math.max(1.25, Math.min(bw, bd) / 15));
           obj.scale.set(s, s * 0.9, s);
@@ -2348,15 +2356,25 @@ export class KampungEngine {
     }
 
     if (!overriddenKinds.has('poskamling') && !this.overrides.starter_poskamling?.demolished) {
-      const poskamling = buildPoskamling(this.textures, this.facilityLevels.poskamling);
+      const pkCustomLabel = this.overrides.starter_poskamling?.label?.trim() || undefined;
+      const poskamling = buildPoskamling(
+        this.textures,
+        this.facilityLevels.poskamling,
+        pkCustomLabel
+      );
       poskamling.group.position.set(A.poskamling.x, 0, A.poskamling.z);
       poskamling.group.userData = {
         buildingId: 'starter_poskamling',
-        targetLabel: 'Poskamling (Awal)',
+        targetLabel: pkCustomLabel || 'Poskamling (Awal)',
         targetKind: 'poskamling' as BuildingKind,
       };
       this.worldGroup.add(poskamling.group);
       this.buildingObjects.push(poskamling.group);
+      if (pkCustomLabel) {
+        const sp = buildBuildingLabelSprite(pkCustomLabel, '#a3e635');
+        sp.position.set(A.poskamling.x, this.facilityLevels.poskamling === 3 ? 8.8 : 5.4, A.poskamling.z);
+        this.worldGroup.add(sp);
+      }
       this.kentonganMesh = poskamling.kentonganMesh;
       this.lampBulbMats.push(poskamling.lampBulb);
       const posLight = new THREE.PointLight(
@@ -2375,16 +2393,22 @@ export class KampungEngine {
     }
 
     if (!overriddenKinds.has('warung') && !this.overrides.starter_warung?.demolished) {
-      const warung = buildWarungMbaSri(this.textures);
+      const wCustomLabel = this.overrides.starter_warung?.label?.trim() || undefined;
+      const warung = buildWarungMbaSri(this.textures, wCustomLabel);
       warung.group.position.set(A.warung_sri.x, 0, A.warung_sri.z);
       warung.group.rotation.y = A.warung_sri.rotY;
       warung.group.userData = {
         buildingId: 'starter_warung',
-        targetLabel: 'Warung Mba Sri (Awal)',
+        targetLabel: wCustomLabel || 'Warung Mba Sri (Awal)',
         targetKind: 'warung' as BuildingKind,
       };
       this.worldGroup.add(warung.group);
       this.buildingObjects.push(warung.group);
+      if (wCustomLabel) {
+        const sp = buildBuildingLabelSprite(wCustomLabel, '#fb923c');
+        sp.position.set(A.warung_sri.x, 5.2, A.warung_sri.z);
+        this.worldGroup.add(sp);
+      }
       this.lampBulbMats.push(warung.lampBulb);
       const warungLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
       warungLight.position.set(A.warung_sri.x + 2.2, 2.4, A.warung_sri.z);
@@ -2409,16 +2433,22 @@ export class KampungEngine {
     }
 
     if (!overriddenKinds.has('musala') && !this.overrides.starter_musala?.demolished) {
-      const musala = buildMusala(this.textures, this.facilityLevels.musala);
+      const mCustomLabel = this.overrides.starter_musala?.label?.trim() || undefined;
+      const musala = buildMusala(this.textures, this.facilityLevels.musala, mCustomLabel);
       musala.position.set(A.musala.x, 0, A.musala.z);
       musala.rotation.y = A.musala.rotY;
       musala.userData = {
         buildingId: 'starter_musala',
-        targetLabel: 'Musala (Awal)',
+        targetLabel: mCustomLabel || 'Musala (Awal)',
         targetKind: 'musala' as BuildingKind,
       };
       this.worldGroup.add(musala);
       this.buildingObjects.push(musala);
+      if (mCustomLabel) {
+        const sp = buildBuildingLabelSprite(mCustomLabel, '#34d399');
+        sp.position.set(A.musala.x, this.facilityLevels.musala >= 3 ? 11.2 : 8.2, A.musala.z);
+        this.worldGroup.add(sp);
+      }
       this.colliders.push({
         kind: 'box',
         minX: A.musala.x - 2.6,
@@ -2430,11 +2460,12 @@ export class KampungEngine {
 
     // Portal / Gapura Gang Dinoyo RT 1 / RW 5
     if (!this.overrides.starter_gapura?.demolished) {
-      const portal = buildPortalGang(this.textures);
+      const gCustomLabel = this.overrides.starter_gapura?.label?.trim() || undefined;
+      const portal = buildPortalGang(this.textures, gCustomLabel);
       portal.position.set(0, 0, 21.8);
       portal.userData = {
         buildingId: 'starter_gapura',
-        targetLabel: 'Gapura Gang Dinoyo',
+        targetLabel: gCustomLabel || 'Gapura Gang Dinoyo',
         targetKind: 'gapura' as BuildingKind,
       };
       this.worldGroup.add(portal);
