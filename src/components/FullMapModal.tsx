@@ -2516,45 +2516,50 @@ export function FullMapModal({
 
                   <div className="flex items-center justify-between gap-1.5">
                     {draftBuilding.kind === 'pju' ? (
-                      <div className="flex flex-1 items-center gap-1">
-                        {(['kecil', 'sedang', 'besar'] as PjuPower[]).map((pid) => {
-                          const spec = PJU_POWER_PRESETS[pid];
-                          const active = getPjuPowerFromHeight(draftBuilding.height) === pid;
-                          return (
-                            <button
-                              key={pid}
-                              type="button"
-                              onClick={() =>
-                                setDraftBuilding((prev) =>
-                                  prev
-                                    ? {
-                                        ...prev,
-                                        width: spec.width,
-                                        depth: spec.depth,
-                                        height: spec.height,
-                                      }
-                                    : null
-                                )
-                              }
-                              className={`flex-1 rounded-lg border px-1.5 py-1 text-center transition-colors ${
-                                active
-                                  ? 'border-[#facc15] bg-[#facc15] text-[#12161c]'
-                                  : 'border-white/15 bg-white/10 text-white/85'
-                              }`}
-                            >
-                              <div className="text-[10px] font-bold leading-tight">
-                                Lampu {spec.label}
-                              </div>
-                              <div
-                                className={`text-[8.5px] leading-tight ${
-                                  active ? 'text-[#12161c]/80' : 'text-white/55'
+                      <div className="flex flex-1 flex-col gap-1">
+                        <p className="text-[9.5px] font-semibold text-[#fde68a]">
+                          Daya Lampu PJU (Watt) · makin besar makin terang, luas &amp; tinggi
+                        </p>
+                        <div className="flex items-center gap-1">
+                          {(['kecil', 'sedang', 'besar', 'super'] as PjuPower[]).map((pid) => {
+                            const spec = PJU_POWER_PRESETS[pid];
+                            const active = getPjuPowerFromHeight(draftBuilding.height) === pid;
+                            return (
+                              <button
+                                key={pid}
+                                type="button"
+                                onClick={() =>
+                                  setDraftBuilding((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          width: spec.width,
+                                          depth: spec.depth,
+                                          height: spec.height,
+                                        }
+                                      : null
+                                  )
+                                }
+                                className={`flex-1 rounded-lg border px-1 py-1 text-center transition-colors ${
+                                  active
+                                    ? 'border-[#facc15] bg-[#facc15] text-[#12161c]'
+                                    : 'border-white/15 bg-white/10 text-white/85'
                                 }`}
                               >
-                                {spec.hint}
-                              </div>
-                            </button>
-                          );
-                        })}
+                                <div className="text-[10.5px] font-extrabold leading-tight">
+                                  {spec.label}
+                                </div>
+                                <div
+                                  className={`text-[8px] leading-tight ${
+                                    active ? 'text-[#12161c]/80' : 'text-white/55'
+                                  }`}
+                                >
+                                  {spec.hint}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     ) : (
                       <div className="flex flex-1 flex-wrap items-center gap-1">

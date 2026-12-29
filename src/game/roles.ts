@@ -1,6 +1,7 @@
 import {
   ActiveMission,
   BuildingKind,
+  BuildingOverride,
   BuildStartChoice,
   CustomBuilding,
   CustomRoad,
@@ -8,11 +9,14 @@ import {
   DayPhase,
   FacilityKey,
   FacilityLevels,
+  MapBuilding,
+  MapRoad,
   PhoneMessage,
   RoleId,
   RoleProfile,
   WorldFacilities,
 } from './types';
+import { getCatalogModel } from './modelCatalog';
 
 export const ROLE_LIST: RoleProfile[] = [
   {
@@ -816,6 +820,118 @@ export function computeWorldFacilities(
     hasMinimarket: kinds.has('minimarket'),
     hasBillboard: kinds.has('billboard'),
     hasRuko: kinds.has('ruko'),
+  };
+}
+
+export interface ThreatReadiness {
+  roadCount: number;
+  houseCount: number;
+  businessCount: number;
+  civicCount: number;
+  totalBuildings: number;
+  hasPoskamling: boolean;
+  canSpawnMaling: boolean;
+  canSpawnPreman: boolean;
+  missingForMaling: string[];
+  missingForPreman: string[];
+}
+
+export const THREAT_THRESHOLDS = {
+  minRoads: 1,
+  minHouses: 3,
+  minTotalForPreman: 6,
+} as const;
+
+export function computeThreatReadiness(
+  roads: MapRoad[],
+  buildings: MapBuilding[],
+  overrides: Record<string, BuildingOverride>
+): ThreatReadiness {
+  let roadCount = 0;
+  for (const r of roads) {
+    if (r.kind === 'saluran_air' || r.kind === 'sungai') continue;
+    roadCount++;
+  }
+
+  let houseCount = 0;
+  let businessCount = 0;
+  let civicCount = 0;
+  let hasPoskamling = false;
+
+  for (const b of buildings) {
+    const ov = overrides[b.id];
+    if (ov?.demolished) continue;
+    const kind = ov?.kind ?? b.suggestedKind;
+    if (kind === 'house' || kind === 'rumah_pemain') {
+      houseCount++;
+    } else if (
+      kind === 'warung' ||
+      kind === 'warung_madura' ||
+      kind === 'minimarket' ||
+      kind === 'ruko'
+    ) {
+      businessCount++;
+    } else if (kind === 'balai_rt' || kind === 'poskamling' || kind === 'musala') {
+      civicCount++;
+      if (kind === 'poskamling') hasPoskamling = true;
+    } else if (kind === 'aset_3d') {
+      const rawStyle = typeof ov?.style === 'string' ? ov.style.trim() : '';
+      const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
+      const spec = getCatalogModel(modelId);
+      if (spec?.category === 'rumah') {
+        houseCount++;
+      } else if (spec?.category === 'usaha' || spec?.category === 'gedung') {
+        businessCount++;
+      } else if (spec?.category === 'jalan') {
+        roadCount++;
+      }
+    }
+  }
+
+  const totalBuildings = houseCount + businessCount + civicCount;
+  const missingForMaling: string[] = [];
+  if (roadCount < THREAT_THRESHOLDS.minRoads) {
+    missingForMaling.push('min. 1 jalan/gang');
+  }
+  if (houseCount < THREAT_THRESHOLDS.minHouses) {
+    missingForMaling.push(`min. ${THREAT_THRESHOLDS.minHouses} rumah (${houseCount}/${THREAT_THRESHOLDS.minHouses})`);
+  }
+  if (businessCount < 1 && civicCount < 1) {
+    missingForMaling.push('1 warung/usaha atau balai RT/poskamling/musala');
+  }
+
+  const canSpawnMaling = missingForMaling.length === 0;
+
+  const missingForPreman: string[] = [...missingForMaling];
+  if (businessCount < 1 && civicCount >= 1) {
+    missingForPreman.push('1 warung/ruko/minimarket');
+  }
+  if (civicCount < 1 && businessCount >= 1) {
+    missingForPreman.push('1 balai RT/poskamling/musala');
+  }
+  if (totalBuildings < THREAT_THRESHOLDS.minTotalForPreman) {
+    missingForPreman.push(
+      `min. ${THREAT_THRESHOLDS.minTotalForPreman} bangunan (${totalBuildings}/${THREAT_THRESHOLDS.minTotalForPreman})`
+    );
+  }
+
+  const canSpawnPreman =
+    canSpawnMaling &&
+    totalBuildings >= THREAT_THRESHOLDS.minTotalForPreman &&
+    businessCount >= 1 &&
+    civicCount >= 1;
+
+  return {
+    roadCount,
+    houseCount,
+    businessCount,
+    civicCount,
+    totalBuildings,
+    hasPoskamling,
+    canSpawnMaling,
+    canSpawnPreman,
+    missingForMaling,
+    missingForPreman,
   };
 }
 

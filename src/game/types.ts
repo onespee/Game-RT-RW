@@ -163,10 +163,13 @@ export const BUILDING_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
   { hex: '#ec4899', label: 'Pink' },
 ];
 
-export type PjuPower = 'kecil' | 'sedang' | 'besar';
+export type PjuPower = 'kecil' | 'sedang' | 'besar' | 'super';
+
+export const PJU_POWER_ORDER: PjuPower[] = ['kecil', 'sedang', 'besar', 'super'];
 
 export interface PjuPowerSpec {
   id: PjuPower;
+  watt: number;
   label: string;
   hint: string;
   height: number;
@@ -181,7 +184,8 @@ export interface PjuPowerSpec {
 export const PJU_POWER_PRESETS: Record<PjuPower, PjuPowerSpec> = {
   kecil: {
     id: 'kecil',
-    label: 'Kecil',
+    watt: 20,
+    label: '20W',
     hint: 'Redup · 14m',
     height: 4.6,
     width: 1.0,
@@ -193,7 +197,8 @@ export const PJU_POWER_PRESETS: Record<PjuPower, PjuPowerSpec> = {
   },
   sedang: {
     id: 'sedang',
-    label: 'Sedang',
+    watt: 60,
+    label: '60W',
     hint: 'Normal · 26m',
     height: 6.2,
     width: 1.4,
@@ -205,7 +210,8 @@ export const PJU_POWER_PRESETS: Record<PjuPower, PjuPowerSpec> = {
   },
   besar: {
     id: 'besar',
-    label: 'Besar',
+    watt: 120,
+    label: '120W',
     hint: 'Terang · 42m',
     height: 8.2,
     width: 2.0,
@@ -215,12 +221,26 @@ export const PJU_POWER_PRESETS: Record<PjuPower, PjuPowerSpec> = {
     decay: 1.2,
     bulbScale: 1.55,
   },
+  super: {
+    id: 'super',
+    watt: 200,
+    label: '200W',
+    hint: 'Sangat · 58m',
+    height: 9.6,
+    width: 2.2,
+    depth: 2.2,
+    intensityScale: 3.6,
+    distance: 58,
+    decay: 1.08,
+    bulbScale: 1.9,
+  },
 };
 
 export function getPjuPowerFromHeight(height?: number): PjuPower {
   if (!Number.isFinite(height)) return 'sedang';
   const h = Number(height);
   if (h < 5.3) return 'kecil';
+  if (h >= 9.0) return 'super';
   if (h > 7.2) return 'besar';
   return 'sedang';
 }

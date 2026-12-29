@@ -67,6 +67,7 @@ import {
   MapDataset,
   MayorAnnouncement,
   MetricDelta,
+  PJU_POWER_PRESETS,
   MiniGameState,
   PeerPlayer,
   PhoneMessage,
@@ -178,6 +179,7 @@ import {
   ROAD_BUILD_REWARD,
   ROAD_KIND_META,
   calculateMonthlyRtDues,
+  computeThreatReadiness,
   computeWorldFacilities,
   createDailyMissions,
   getActiveMissionHint,
@@ -466,6 +468,10 @@ export default function App() {
   const worldFacilities = useMemo(
     () => computeWorldFacilities(customRoads, customBuildings),
     [customRoads, customBuildings]
+  );
+  const threatReadiness = useMemo(
+    () => computeThreatReadiness(mapData.roads, mapData.buildings, effectiveOverrides),
+    [mapData.roads, mapData.buildings, effectiveOverrides]
   );
   const [contextLost, setContextLost] = useState(false);
 
@@ -1529,6 +1535,7 @@ export default function App() {
         fullMapOpen ||
         reviewOpen ||
         Boolean(editingBuilding) ||
+        Boolean(transformingBuilding) ||
         Boolean(demolishTarget) ||
         showSecurityInfo ||
         balaiOpen ||
@@ -1566,6 +1573,7 @@ export default function App() {
     fullMapOpen,
     reviewOpen,
     editingBuilding,
+    transformingBuilding,
     demolishTarget,
     showSecurityInfo,
     balaiOpen,
@@ -5614,6 +5622,14 @@ export default function App() {
                   }}
                   onTriggerThreat={() => {
                     setBalaiOpen(false);
+                    if (!threatReadiness.canSpawnMaling) {
+                      showToast({
+                        title: 'Kampung masih sepi & aman',
+                        body: `Maling & preman belum beroperasi. Masih perlu: ${threatReadiness.missingForMaling.join(', ')}.`,
+                        tone: 'info',
+                      });
+                      return;
+                    }
                     engineRef.current?.spawnTroublemaker();
                   }}
                   onClose={() => setBalaiOpen(false)}
@@ -5791,6 +5807,18 @@ export default function App() {
                 onOpen3dTransform={
                   customBuildings.some((cb) => cb.id === editingBuilding.id)
                     ? () => handleStart3dTransform(editingBuilding.id)
+                    : undefined
+                }
+                onChangePjuPower={
+                  customBuildings.some((cb) => cb.id === editingBuilding.id)
+                    ? async (power) => {
+                        const spec = PJU_POWER_PRESETS[power];
+                        return handleUpdateCustomBuilding(editingBuilding.id, {
+                          width: spec.width,
+                          depth: spec.depth,
+                          height: spec.height,
+                        });
+                      }
                     : undefined
                 }
                 onOpenMapTransform={
@@ -6179,6 +6207,32 @@ export default function App() {
                         </p>
                       </div>
                     )}
+                    <div className="rounded-xl border border-white/12 bg-white/5 p-2.5 text-[11px] text-white/80">
+                      <p className="font-bold text-white">Standar Keamanan Kampung</p>
+                      <p className="mt-1 leading-snug">
+                        <span className={threatReadiness.canSpawnMaling ? 'font-bold text-amber-300' : 'text-emerald-300'}>
+                          Maling: {threatReadiness.canSpawnMaling ? 'Aktif' : 'Belum muncul'}
+                        </span>
+                        {' · '}
+                        <span className={threatReadiness.canSpawnPreman ? 'font-bold text-red-300' : 'text-emerald-300'}>
+                          Preman: {threatReadiness.canSpawnPreman ? 'Aktif' : 'Belum muncul'}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-[10px] leading-snug text-white/60">
+                        Jalan: {threatReadiness.roadCount} · Rumah: {threatReadiness.houseCount} · Usaha: {threatReadiness.businessCount} · Fasilitas: {threatReadiness.civicCount} · Total bangunan: {threatReadiness.totalBuildings}
+                        {threatReadiness.hasPoskamling ? ' · Poskamling aktif (lebih aman)' : ''}
+                      </p>
+                      {!threatReadiness.canSpawnMaling && (
+                        <p className="mt-1 text-[10px] leading-snug text-emerald-200/90">
+                          Maling baru muncul setelah ada {threatReadiness.missingForMaling.join(', ')}.
+                        </p>
+                      )}
+                      {threatReadiness.canSpawnMaling && !threatReadiness.canSpawnPreman && (
+                        <p className="mt-1 text-[10px] leading-snug text-amber-200/90">
+                          Preman baru muncul setelah ada {threatReadiness.missingForPreman.join(', ')}.
+                        </p>
+                      )}
+                    </div>
                     <p className="rounded-xl border border-[#25a366]/40 bg-[#13291f] p-2.5 text-[11px] leading-snug text-[#bbf7d0]">
                       Cara memulihkan: kejar & amankan maling atau preman berikutnya pakai tombol{' '}
                       <span className="font-bold">Pukul</span> atau <span className="font-bold">Sleeding</span>. Semua barang akan kembali, Warung buka lagi, dan status RAWAN dicabut.

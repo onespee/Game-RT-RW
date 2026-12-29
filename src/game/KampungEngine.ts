@@ -30,7 +30,7 @@ import {
   WeatherCondition,
 } from './types';
 import { latLonToLocalMeters, MIN_BOUNDARY_POINTS } from './territory';
-import { ROLES_BY_ID } from './roles';
+import { computeThreatReadiness, ROLES_BY_ID, ThreatReadiness } from './roles';
 import { NPC_PROFILES } from './dialogues';
 import {
   ASIA_MODEL_URLS,
@@ -502,7 +502,19 @@ export class KampungEngine {
   private slideDirX = 0;
   private slideDirZ = 1;
   private threatGroup = new THREE.Group();
-  private threatSpawnCooldown = 18;
+  private threatSpawnCooldown = 62;
+  private threatReadiness: ThreatReadiness = {
+    roadCount: 0,
+    houseCount: 0,
+    businessCount: 0,
+    civicCount: 0,
+    totalBuildings: 0,
+    hasPoskamling: false,
+    canSpawnMaling: false,
+    canSpawnPreman: false,
+    missingForMaling: [],
+    missingForPreman: [],
+  };
   private activeThreat: {
     kind: 'maling' | 'preman';
     rig: CharacterRig;
@@ -952,8 +964,16 @@ export class KampungEngine {
       this.callbacks.onThreatEvent?.({ type: 'spawned', kind: this.activeThreat.kind });
       return;
     }
+    if (!forcedKind && !this.threatReadiness.canSpawnMaling && !this.threatReadiness.canSpawnPreman) {
+      return;
+    }
     const kind: 'maling' | 'preman' =
-      forcedKind ?? (Math.random() < 0.52 ? 'maling' : 'preman');
+      forcedKind ??
+      (this.threatReadiness.canSpawnPreman
+        ? Math.random() < 0.52
+          ? 'maling'
+          : 'preman'
+        : 'maling');
     const built = buildTroublemakerRig(kind, this.textures);
     let sx = this.playerX + Math.cos(Math.random() * Math.PI * 2) * 14;
     let sz = this.playerZ + Math.sin(Math.random() * Math.PI * 2) * 14;
@@ -1021,7 +1041,9 @@ export class KampungEngine {
       const reward = kind === 'preman' ? 35000 : 25000;
       this.triggerBurst(t.x, 1.2, t.z, 0xf2b705, 18);
       this.clearActiveThreat();
-      this.threatSpawnCooldown = 48 + Math.random() * 18;
+      this.threatSpawnCooldown = this.threatReadiness.hasPoskamling
+        ? 68 + Math.random() * 24
+        : 48 + Math.random() * 18;
       this.callbacks.onThreatEvent?.({ type: 'defeated', kind, reward, heavy: knockdown });
     } else {
       this.callbacks.onThreatEvent?.({ type: 'hit', kind: t.kind, heavy: knockdown });
@@ -1800,6 +1822,21 @@ export class KampungEngine {
 
   private buildWorld() {
     this.endTransformPreview(false);
+    const prevUnlocked =
+      this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman;
+    this.threatReadiness = computeThreatReadiness(
+      this.map.roads,
+      this.map.buildings,
+      this.overrides
+    );
+    const nextUnlocked =
+      this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman;
+    if (!nextUnlocked) {
+      this.clearActiveThreat();
+      this.threatSpawnCooldown = 62;
+    } else if (!prevUnlocked) {
+      this.threatSpawnCooldown = 58 + Math.random() * 20;
+    }
     this.clearGroup(this.worldGroup);
     this.colliders = [];
     this.buildingObjects = [];
@@ -2835,12 +2872,23 @@ export class KampungEngine {
         this.lampBulbMats.push(pju.lampBulb);
         this.lampBulbScales.set(pju.lampBulb, pju.spec.bulbScale);
         const pjuLight = new THREE.PointLight(
-          pju.spec.id === 'besar' ? 0xfff0c2 : 0xffe8a3,
+          pju.spec.id === 'super'
+            ? 0xfff8e1
+            : pju.spec.id === 'besar'
+              ? 0xfff0c2
+              : 0xffe8a3,
           0,
           pju.spec.distance,
           pju.spec.decay
         );
-        const headZ = pju.spec.id === 'besar' ? 1.98 : pju.spec.id === 'kecil' ? 1.12 : 1.55;
+        const headZ =
+          pju.spec.id === 'super'
+            ? 2.12
+            : pju.spec.id === 'besar'
+              ? 1.98
+              : pju.spec.id === 'kecil'
+                ? 1.12
+                : 1.55;
         pjuLight.position.set(0, pju.spec.height + 0.12, headZ);
         pju.group.add(pjuLight);
         this.nightLights.push(pjuLight);
@@ -5534,12 +5582,14 @@ export class KampungEngine {
     if (this.punchTimer > 0) this.punchTimer = Math.max(0, this.punchTimer - dt);
     if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
 
-    // Troublemaker (Maling / Preman) dynamic spawn & AI loop
+    // Troublemaker (Maling / Preman) dynamic spawn & AI loop — only active once kampung meets readiness standards
     if (isPlaying && !this.state.modalOpen && !this.state.dialogueNpcId && !this.state.phoneOpen) {
       if (!this.activeThreat) {
-        this.threatSpawnCooldown -= dt;
-        if (this.threatSpawnCooldown <= 0) {
-          this.spawnTroublemaker();
+        if (this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman) {
+          this.threatSpawnCooldown -= dt;
+          if (this.threatSpawnCooldown <= 0) {
+            this.spawnTroublemaker();
+          }
         }
       } else {
         const t = this.activeThreat;
@@ -5593,7 +5643,9 @@ export class KampungEngine {
           this.clearActiveThreat();
           this.threatSpawnCooldown = this.state.isRawan
             ? 24 + Math.random() * 14
-            : 45 + Math.random() * 20;
+            : this.threatReadiness.hasPoskamling
+              ? 60 + Math.random() * 22
+              : 45 + Math.random() * 20;
           this.callbacks.onThreatEvent?.({ type: 'escaped', kind });
         }
       }

@@ -3,7 +3,11 @@ import { Check, Move, Trash2, X } from 'lucide-react';
 import {
   BuildingKind,
   BuildingOverride,
+  getPjuPowerFromHeight,
   MapBuilding,
+  PJU_POWER_ORDER,
+  PJU_POWER_PRESETS,
+  PjuPower,
 } from '../game/types';
 import { DemolishRequestModal } from './DemolishRequestModal';
 
@@ -19,6 +23,7 @@ interface AdminBuildingModalProps {
   onResetDirect: (buildingId: string) => void;
   onOpen3dTransform?: () => void;
   onOpenMapTransform?: () => void;
+  onChangePjuPower?: (power: PjuPower) => Promise<string | null>;
   isAdmin?: boolean;
   defaultSubmittedBy?: string;
   onRequestDemolish?: (input: {
@@ -62,6 +67,7 @@ export function AdminBuildingModal({
   onResetDirect,
   onOpen3dTransform,
   onOpenMapTransform,
+  onChangePjuPower,
   isAdmin = false,
   defaultSubmittedBy = 'Warga Dinoyo',
   onRequestDemolish,
@@ -71,6 +77,8 @@ export function AdminBuildingModal({
 }: AdminBuildingModalProps) {
   const [label, setLabel] = useState(existing?.label ?? building.name ?? '');
   const [kind, setKind] = useState<BuildingKind>(existing?.kind ?? building.suggestedKind ?? 'house');
+  const [pjuPower, setPjuPower] = useState<PjuPower>(() => getPjuPowerFromHeight(building.height));
+  const [updatingWatt, setUpdatingWatt] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemolish, setShowDemolish] = useState(false);
 
@@ -163,6 +171,52 @@ export function AdminBuildingModal({
               className="mt-1 h-10 w-full rounded-xl border border-white/15 bg-[#1e2733] px-3 text-sm text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
             />
           </label>
+
+          {kind === 'pju' && onChangePjuPower && (
+            <div className="rounded-xl border border-[#facc15]/30 bg-[#facc15]/8 p-2.5">
+              <span className="text-[11px] font-bold text-[#fde68a]">
+                Daya Lampu PJU (Watt) · terang &amp; jangkauan cahaya
+              </span>
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                {PJU_POWER_ORDER.map((pid) => {
+                  const spec = PJU_POWER_PRESETS[pid];
+                  const active = pjuPower === pid;
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      disabled={updatingWatt || submitting}
+                      onClick={async () => {
+                        setErrorMsg(null);
+                        setUpdatingWatt(true);
+                        const err = await onChangePjuPower(pid);
+                        setUpdatingWatt(false);
+                        if (err) {
+                          setErrorMsg(err);
+                        } else {
+                          setPjuPower(pid);
+                        }
+                      }}
+                      className={`rounded-xl border px-1.5 py-2 text-center transition-colors disabled:opacity-60 ${
+                        active
+                          ? 'border-[#facc15] bg-[#facc15] text-[#12161c]'
+                          : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#273342]'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold leading-tight">{spec.label}</p>
+                      <p
+                        className={`mt-0.5 text-[9px] leading-tight ${
+                          active ? 'text-[#12161c]/75' : 'text-white/55'
+                        }`}
+                      >
+                        {spec.hint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <span className="text-xs font-semibold text-white/80">Jenis Bangunan 3D</span>

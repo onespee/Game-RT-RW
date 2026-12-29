@@ -5193,11 +5193,12 @@ export function buildPju(height = 6.2): {
   const spec = PJU_POWER_PRESETS[power];
   const h = spec.height;
   const isSmall = power === 'kecil';
-  const isLarge = power === 'besar';
+  const isSuper = power === 'super';
+  const isLarge = power === 'besar' || isSuper;
 
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
   const poleMat = new THREE.MeshStandardMaterial({
-    color: isLarge ? 0x334155 : 0x475569,
+    color: isSuper ? 0x1e293b : isLarge ? 0x334155 : 0x475569,
     metalness: 0.65,
     roughness: 0.35,
   });
@@ -5207,14 +5208,14 @@ export function buildPju(height = 6.2): {
     roughness: 0.4,
   });
   const lampBulb = new THREE.MeshStandardMaterial({
-    color: 0xfff9db,
-    emissive: isLarge ? 0xffe596 : 0xffd166,
+    color: isSuper ? 0xffffff : 0xfff9db,
+    emissive: isSuper ? 0xfff3c4 : isLarge ? 0xffe596 : 0xffd166,
     emissiveIntensity: 0.45,
     roughness: 0.18,
   });
 
-  // Concrete footing base (scaled for Lampu Kecil / Sedang / Besar)
-  const footR = isLarge ? 0.42 : isSmall ? 0.22 : 0.3;
+  // Concrete footing base (scaled by PJU wattage tier)
+  const footR = isSuper ? 0.48 : isLarge ? 0.42 : isSmall ? 0.22 : 0.3;
   const footing = new THREE.Mesh(
     new THREE.CylinderGeometry(footR * 0.84, footR, isLarge ? 0.62 : 0.46, 10),
     baseMat
@@ -5225,15 +5226,15 @@ export function buildPju(height = 6.2): {
   g.add(footing);
 
   // Tapered galvanized steel pole
-  const poleTopR = isLarge ? 0.11 : isSmall ? 0.065 : 0.085;
-  const poleBotR = isLarge ? 0.175 : isSmall ? 0.1 : 0.135;
+  const poleTopR = isSuper ? 0.125 : isLarge ? 0.11 : isSmall ? 0.065 : 0.085;
+  const poleBotR = isSuper ? 0.195 : isLarge ? 0.175 : isSmall ? 0.1 : 0.135;
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(poleTopR, poleBotR, h, 10), poleMat);
   pole.position.y = h / 2 + 0.35;
   pole.castShadow = true;
   g.add(pole);
 
   // Bracket arm reaching out toward local +Z (matches MUKA rotation handle!)
-  const armLen = isLarge ? 2.05 : isSmall ? 1.1 : 1.55;
+  const armLen = isSuper ? 2.2 : isLarge ? 2.05 : isSmall ? 1.1 : 1.55;
   const arm = new THREE.Mesh(
     new THREE.BoxGeometry(isLarge ? 0.12 : 0.09, isLarge ? 0.12 : 0.1, armLen),
     poleMat
@@ -5243,9 +5244,9 @@ export function buildPju(height = 6.2): {
   arm.castShadow = true;
   g.add(arm);
 
-  // Solar panel mounted on top (wide dual panel for Lampu Besar)
-  const panelW = isLarge ? 1.25 : isSmall ? 0.52 : 0.72;
-  const panelD = isLarge ? 0.74 : isSmall ? 0.38 : 0.5;
+  // Solar panel mounted on top (wide dual panel for 120W/200W)
+  const panelW = isSuper ? 1.5 : isLarge ? 1.25 : isSmall ? 0.52 : 0.72;
+  const panelD = isSuper ? 0.88 : isLarge ? 0.74 : isSmall ? 0.38 : 0.5;
   const panel = new THREE.Mesh(
     new THREE.BoxGeometry(panelW, 0.05, panelD),
     new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.2 })
@@ -5254,13 +5255,15 @@ export function buildPju(height = 6.2): {
   panel.rotation.x = 0.25;
   g.add(panel);
 
-  const headZ = isLarge ? 1.98 : isSmall ? 1.12 : 1.55;
+  const headZ = isSuper ? 2.12 : isLarge ? 1.98 : isSmall ? 1.12 : 1.55;
   if (isLarge) {
-    // High-output twin LED floodlight luminaire head for Lampu Besar
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.09, 0.18), poleMat);
+    // High-output multi LED floodlight luminaire head for 120W / 200W
+    const barW = isSuper ? 1.48 : 1.12;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.09, 0.18), poleMat);
     bar.position.set(0, h + 0.56, headZ - 0.18);
     g.add(bar);
-    [-0.42, 0.42].forEach((ox) => {
+    const offsets = isSuper ? [-0.52, 0, 0.52] : [-0.42, 0.42];
+    offsets.forEach((ox) => {
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.84), headMat);
       head.position.set(ox, h + 0.52, headZ);
       head.castShadow = true;
