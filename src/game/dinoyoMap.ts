@@ -349,6 +349,7 @@ export function mergeCustomRoadsIntoMap(
       kind: cr.kind ?? 'gang_sedang',
       width: Math.min(14, Math.max(cr.kind === 'saluran_air' ? 0.8 : 1.5, cr.width || 5.2)),
       ...(cr.style ? { style: cr.style } : {}),
+      ...(cr.color ? { color: cr.color } : {}),
       points: pts,
     });
   }
@@ -373,6 +374,7 @@ export function deriveOverridesFromCustomBuildings(
       kind: cb.kind,
       ...(cb.imageUrl ? { imageUrl: cb.imageUrl } : {}),
       ...(cb.style ? { style: cb.style } : {}),
+      ...(cb.color ? { color: cb.color } : {}),
     };
   }
   return map;
@@ -791,6 +793,7 @@ export async function createCustomRoad(
     kind?: CustomRoadKind;
     width?: number;
     style?: string;
+    color?: string;
     points: Array<{ lat: number; lon: number }>;
   },
   room?: string
@@ -809,6 +812,36 @@ export async function createCustomRoad(
     };
     if (!res.ok || !json.road || !Array.isArray(json.roads)) {
       return { ok: false, error: json.error || 'Gagal menyimpan gang/jalan.' };
+    }
+    saveLocalCustomRoads(json.roads, room);
+    return { ok: true, road: json.road, roads: json.roads };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function updateCustomRoad(
+  id: string,
+  input: { color?: string | null; style?: string | null },
+  room?: string
+): Promise<{ ok: true; road: CustomRoad; roads: CustomRoad[] } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(
+      `/api/osm/custom-roads/${encodeURIComponent(id)}${roomQuery(room)}`,
+      {
+        method: 'PUT',
+        headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ ...input, room }),
+      }
+    );
+    const json = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      road?: CustomRoad;
+      roads?: CustomRoad[];
+    };
+    if (!res.ok || !json.road || !Array.isArray(json.roads)) {
+      return { ok: false, error: json.error || 'Gagal memperbarui warna jalur.' };
     }
     saveLocalCustomRoads(json.roads, room);
     return { ok: true, road: json.road, roads: json.roads };
@@ -892,6 +925,7 @@ export async function createCustomBuilding(
     polygon?: Array<{ lat: number; lon: number }>;
     imageUrl?: string;
     style?: string;
+    color?: string;
   },
   room?: string
 ): Promise<

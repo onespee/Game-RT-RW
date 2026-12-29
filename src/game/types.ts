@@ -34,6 +34,7 @@ export interface MapRoad {
   kind: string;
   width: number;
   style?: string;
+  color?: string;
   points: Vec2[];
 }
 
@@ -51,6 +52,7 @@ export interface CustomRoad {
   kind?: CustomRoadKind;
   width: number;
   style?: string;
+  color?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 }
@@ -68,6 +70,7 @@ export interface CustomBuilding {
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
   style?: string;
+  color?: string;
   createdAt: number;
 }
 
@@ -131,6 +134,30 @@ export const TROTOAR_STYLE_OPTIONS: Array<{
   { id: 'bunga', label: 'Taman Bunga', hint: 'Pot bunga di pinggir', swatch: '#f472b6' },
   { id: 'lampu_bangku', label: 'Bangku & Lampu', hint: 'Lampu taman & kursi', swatch: '#facc15' },
   { id: 'lengkap', label: 'Lengkap', hint: 'Bunga, lampu & kursi', swatch: '#34d399' },
+];
+
+export const ROAD_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
+  { hex: '#334155', label: 'Aspal Gelap' },
+  { hex: '#94a3b8', label: 'Abu Beton' },
+  { hex: '#d6bfa1', label: 'Paving Krem' },
+  { hex: '#b45309', label: 'Bata Merah' },
+  { hex: '#15803d', label: 'Hijau' },
+  { hex: '#0284c7', label: 'Biru' },
+  { hex: '#d97706', label: 'Kuning Bata' },
+  { hex: '#be185d', label: 'Pink' },
+];
+
+export const BUILDING_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
+  { hex: '#f8fafc', label: 'Putih' },
+  { hex: '#fef3c7', label: 'Krem' },
+  { hex: '#15803d', label: 'Hijau' },
+  { hex: '#0d9488', label: 'Tosca' },
+  { hex: '#2563eb', label: 'Biru' },
+  { hex: '#92400e', label: 'Cokelat' },
+  { hex: '#b91c1c', label: 'Merah' },
+  { hex: '#d97706', label: 'Emas' },
+  { hex: '#475569', label: 'Abu' },
+  { hex: '#ec4899', label: 'Pink' },
 ];
 
 export type PjuPower = 'kecil' | 'sedang' | 'besar';
@@ -201,6 +228,7 @@ export interface BuildingOverride {
   kind: BuildingKind;
   imageUrl?: string;
   style?: string;
+  color?: string;
   demolished?: boolean;
 }
 

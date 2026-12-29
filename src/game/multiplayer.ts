@@ -99,6 +99,7 @@ export type MultiplayerServerEvent =
   | { type: 'peer:moved'; room: string; peer: PeerPlayer }
   | { type: 'peer:left'; room: string; clientId: string }
   | { type: 'road:created'; room: string; road: CustomRoad }
+  | { type: 'road:updated'; room: string; road: CustomRoad }
   | { type: 'road:deleted'; room: string; id: string }
   | { type: 'building:created'; room: string; building: CustomBuilding }
   | { type: 'building:updated'; room: string; building: CustomBuilding }

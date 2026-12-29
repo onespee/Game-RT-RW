@@ -121,6 +121,7 @@ export type StoredCustomRoad = {
   kind?: string;
   width: number;
   style?: string;
+  color?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 };
@@ -138,6 +139,7 @@ export type StoredCustomBuilding = {
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
   style?: string;
+  color?: string;
   createdAt: number;
 };
 
@@ -551,6 +553,14 @@ export function sanitizeRoadStyle(raw: unknown): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   return ALLOWED_ROAD_STYLES.has(trimmed) ? trimmed : undefined;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function sanitizeHexColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed : undefined;
 }
 
 export function detectImageExtension(

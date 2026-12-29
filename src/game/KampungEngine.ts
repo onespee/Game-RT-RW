@@ -1586,6 +1586,111 @@ export class KampungEngine {
       0.82
     );
 
+    const activeVehicleRoads = this.map.roads
+      .filter((rd) => {
+        const rdId = rd.id.startsWith('road_') ? rd.id : `road_${rd.id}`;
+        if (this.overrides[rdId]?.demolished) return false;
+        return (
+          rd.kind !== 'trotoar' &&
+          rd.kind !== 'sungai' &&
+          rd.kind !== 'saluran_air' &&
+          rd.kind !== 'gang_kecil'
+        );
+      })
+      .map((rd) => {
+        const isMain =
+          rd.kind === 'jalan_raya' ||
+          rd.kind === 'primary' ||
+          rd.kind === 'trunk' ||
+          rd.kind === 'secondary' ||
+          rd.kind === 'tertiary' ||
+          (rd.width || 0) >= 6.0;
+        return { id: rd.id, width: rd.width || 4.5, points: rd.points, isMain };
+      });
+    const activeBuildingCenters = this.map.buildings
+      .filter((b) => !this.overrides[b.id]?.demolished)
+      .map((b) => ({ x: b.cx, z: b.cz }));
+
+    const detectKampungSide = (
+      selfId: string,
+      mx: number,
+      mz: number,
+      ux: number,
+      uz: number,
+      nx: number,
+      nz: number,
+      halfW: number
+    ): 1 | -1 => {
+      const probeDist = Math.max(2.0, halfW + 1.5);
+      const pxPlus = mx + nx * probeDist;
+      const pzPlus = mz + nz * probeDist;
+      const pxMinus = mx - nx * probeDist;
+      const pzMinus = mz - nz * probeDist;
+
+      let bestMainPlus = Infinity;
+      let bestMainMinus = Infinity;
+      let bestAnyPlus = Infinity;
+      let bestAnyMinus = Infinity;
+
+      for (const rd of activeVehicleRoads) {
+        if (rd.id === selfId) continue;
+        const hw = rd.width * 0.5;
+        for (let k = 0; k < rd.points.length - 1; k++) {
+          const p0 = rd.points[k];
+          const p1 = rd.points[k + 1];
+          const sdx = p1.x - p0.x;
+          const sdz = p1.z - p0.z;
+          const slen = Math.hypot(sdx, sdz);
+          if (slen < 0.8) continue;
+          // Ignore nearly perpendicular cross-streets so they don't flip side detection
+          const parallel = Math.abs((sdx / slen) * ux + (sdz / slen) * uz);
+          if (parallel < 0.45) continue;
+
+          const dPlus = Math.sqrt(pointToSegmentDistSq(pxPlus, pzPlus, p0.x, p0.z, p1.x, p1.z)) - hw;
+          const dMinus = Math.sqrt(pointToSegmentDistSq(pxMinus, pzMinus, p0.x, p0.z, p1.x, p1.z)) - hw;
+
+          if (rd.isMain) {
+            if (dPlus < bestMainPlus) bestMainPlus = dPlus;
+            if (dMinus < bestMainMinus) bestMainMinus = dMinus;
+          }
+          if (dPlus < bestAnyPlus) bestAnyPlus = dPlus;
+          if (dMinus < bestAnyMinus) bestAnyMinus = dMinus;
+        }
+      }
+
+      // 1) Nearest parallel main road (jalan raya / primary / secondary / wide road)
+      if (Math.min(bestMainPlus, bestMainMinus) < 24 && Math.abs(bestMainPlus - bestMainMinus) > 0.35) {
+        // Road is on the closer side -> kampung is on the opposite side
+        return bestMainPlus < bestMainMinus ? -1 : 1;
+      }
+
+      // 2) Nearest parallel vehicle road
+      if (Math.min(bestAnyPlus, bestAnyMinus) < 18 && Math.abs(bestAnyPlus - bestAnyMinus) > 0.35) {
+        return bestAnyPlus < bestAnyMinus ? -1 : 1;
+      }
+
+      // 3) Side with more / closer kampung buildings
+      let plusScore = 0;
+      let minusScore = 0;
+      for (const b of activeBuildingCenters) {
+        const bx = b.x - mx;
+        const bz = b.z - mz;
+        const dist = Math.hypot(bx, bz);
+        if (dist > 36) continue;
+        const proj = bx * nx + bz * nz;
+        if (Math.abs(proj) < 1.0) continue;
+        const w = 1 / (dist + 4);
+        if (proj > 0) plusScore += w;
+        else minusScore += w;
+      }
+      if (Math.abs(plusScore - minusScore) > 0.01) {
+        return plusScore > minusScore ? 1 : -1;
+      }
+
+      // 4) Fallback: side closer to kampung center (0, 0)
+      return Math.hypot(pxPlus, pzPlus) <= Math.hypot(pxMinus, pzMinus) ? 1 : -1;
+    };
+
     for (const r of this.map.roads) {
       const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
       if (this.overrides[roadTargetId]?.demolished) continue;
@@ -1622,7 +1727,7 @@ export class KampungEngine {
         isSungai ||
         isSaluran;
 
-      const segMat = isSungai || isSaluran
+      const baseSegMat = isSungai || isSaluran
         ? riverWaterMat
         : isTrotoar
           ? trotoarMat
@@ -1633,6 +1738,20 @@ export class KampungEngine {
               : isCustom
                 ? customRoadMat
                 : roadMat;
+      const validRoadHex =
+        !isSungai && !isSaluran && r.color && /^#[0-9a-fA-F]{6}$/.test(r.color.trim())
+          ? r.color.trim()
+          : null;
+      const segMat = validRoadHex
+        ? (() => {
+            const tinted = baseSegMat.clone();
+            tinted.color = new THREE.Color(validRoadHex);
+            if (tinted instanceof THREE.MeshPhysicalMaterial) {
+              registerWetRoad(tinted, tinted.roughness ?? 0.88);
+            }
+            return tinted;
+          })()
+        : baseSegMat;
       const segY = isSungai ? 0.03 : isSaluran ? 0.028 : isTrotoar ? 0.11 : isCustom ? 0.048 : 0.04;
       const segHeight = isTrotoar ? 0.18 : isSungai || isSaluran ? 0.06 : 0.08;
       let bestSegMid: { x: number; z: number; len: number } | null = null;
@@ -1730,8 +1849,12 @@ export class KampungEngine {
 
         // Trotoar side curb trim + optional beautification props
         if (isTrotoar && len >= 1.5) {
+          const ux = dx / len;
+          const uz = dz / len;
           const nx = dz / len;
           const nz = -dx / len;
+          const kampungSide = detectKampungSide(r.id, mx, mz, ux, uz, nx, nz, r.width * 0.5);
+          const roadSide: 1 | -1 = kampungSide === 1 ? -1 : 1;
           const edgeOffset = r.width / 2 + 0.08;
           const tStyle = r.style ?? 'standar';
           const tactileMat =
@@ -1741,7 +1864,7 @@ export class KampungEngine {
           [-1, 1].forEach((side) => {
             const edge = new THREE.Mesh(
               new THREE.BoxGeometry(0.16, 0.22, len + 0.1),
-              tactileMat && side === 1 ? tactileMat : trotoarCurbMat
+              tactileMat && side === roadSide ? tactileMat : trotoarCurbMat
             );
             edge.position.set(mx + nx * edgeOffset * side, 0.11, mz + nz * edgeOffset * side);
             edge.rotation.y = angle;
@@ -1749,16 +1872,15 @@ export class KampungEngine {
           });
 
           if ((tStyle === 'bunga' || tStyle === 'lampu_bangku' || tStyle === 'lengkap') && len >= 3.2) {
-            const ux = dx / len;
-            const uz = dz / len;
+            // Bunga & kursi taman selalu di sisi yang dekat kampung (bukan sisi jalan raya)
             const outerOffset = r.width / 2 + 0.28;
             if (tStyle === 'bunga' || tStyle === 'lengkap') {
               for (let d = 2.0; d < len - 1.2; d += 5.5) {
                 const planter = buildSidewalkFlowerBox();
                 planter.position.set(
-                  a.x + ux * d + nx * outerOffset,
+                  a.x + ux * d + nx * outerOffset * kampungSide,
                   0.04,
-                  a.z + uz * d + nz * outerOffset
+                  a.z + uz * d + nz * outerOffset * kampungSide
                 );
                 planter.rotation.y = angle;
                 roadGroup.add(planter);
@@ -1766,22 +1888,24 @@ export class KampungEngine {
             }
             if (tStyle === 'lampu_bangku' || tStyle === 'lengkap') {
               for (let d = 3.2; d < len - 1.5; d += 8.2) {
+                // Lampu bollard di sisi jalan raya untuk menerangi tepi jalan
                 const bollard = buildSidewalkBollard();
                 bollard.group.position.set(
-                  a.x + ux * d - nx * (r.width / 2 - 0.18),
+                  a.x + ux * d + nx * (r.width / 2 - 0.18) * roadSide,
                   0.18,
-                  a.z + uz * d - nz * (r.width / 2 - 0.18)
+                  a.z + uz * d + nz * (r.width / 2 - 0.18) * roadSide
                 );
                 this.lampBulbMats.push(bollard.bulbMat);
                 roadGroup.add(bollard.group);
                 if (len >= 6.0 && d + 3.2 < len) {
+                  // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
                   const bench = buildSidewalkBench();
                   bench.position.set(
-                    a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26),
+                    a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26) * kampungSide,
                     0.18,
-                    a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26)
+                    a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26) * kampungSide
                   );
-                  bench.rotation.y = angle;
+                  bench.rotation.y = kampungSide === 1 ? angle + Math.PI : angle;
                   roadGroup.add(bench);
                 }
               }
@@ -2014,7 +2138,8 @@ export class KampungEngine {
         obj = buildMusala(
           this.textures,
           Math.max(this.facilityLevels.musala, isBigMasjid ? 3 : 2),
-          ov?.label || b.name || undefined
+          ov?.label || b.name || undefined,
+          ov?.color
         );
         const minSide = Math.min(bw, bd);
         const baseScale = minSide / 11;
@@ -2415,6 +2540,42 @@ export class KampungEngine {
         decor.group.userData.targetKind = effectiveKind;
         this.worldGroup.add(decor.group);
         this.buildingObjects.push(decor.group);
+      }
+
+      // Apply user-selected custom color to Masjid (badge) and other public facilities/buildings
+      const validCustomHex =
+        ov?.color && /^#[0-9a-fA-F]{6}$/.test(ov.color.trim()) ? ov.color.trim() : null;
+      if (validCustomHex) {
+        badgeColor = validCustomHex;
+        if (effectiveKind !== 'musala' && !isWalkableZone) {
+          const targetCol = new THREE.Color(validCustomHex);
+          const clonedMap = new Map<THREE.Material, THREE.Material>();
+          obj.traverse((child) => {
+            if (!(child instanceof THREE.Mesh) || child instanceof THREE.Sprite) return;
+            const tintMat = (m: THREE.Material): THREE.Material => {
+              if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+              // Skip glowing bulbs/windows, transparent glass, and metallic gold accents
+              if (m.transparent && m.opacity < 0.9) return m;
+              if (m.emissiveIntensity > 0.08 && m.emissive.getHex() !== 0x000000) return m;
+              if (m.metalness >= 0.6) return m;
+              if (this.lampBulbMats.includes(m) || this.windowMats.includes(m)) return m;
+              // Tint primary wall/plaster/light-colored painted surfaces while leaving very dark iron/tires untouched
+              const hsl = { h: 0, s: 0, l: 0 };
+              m.color.getHSL(hsl);
+              const isPlaster = m.map === this.textures.plaster;
+              if (!isPlaster && (hsl.l < 0.2 || hsl.l > 0.97)) return m;
+              if (clonedMap.has(m)) return clonedMap.get(m)!;
+              const clone = m.clone();
+              // Preserve subtle luminance variation across wall vs trim
+              clone.color.copy(targetCol).lerp(m.color, isPlaster ? 0.14 : 0.28);
+              clonedMap.set(m, clone);
+              return clone;
+            };
+            child.material = Array.isArray(child.material)
+              ? child.material.map(tintMat)
+              : tintMat(child.material);
+          });
+        }
       }
 
       obj.userData.buildingId = b.id;

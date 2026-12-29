@@ -114,6 +114,7 @@ import {
   createNewRoom,
   deleteCustomBuilding,
   deleteCustomRoad,
+  updateCustomRoad,
   deleteRoomAdmin,
   deriveOverridesFromCustomBuildings,
   fetchAdminStatus,
@@ -918,6 +919,16 @@ export default function App() {
             setCustomRoads((prev) => {
               if (prev.some((r) => r.id === ev.road.id)) return prev;
               const next = [ev.road, ...prev];
+              customRoadsRef.current = next;
+              saveLocalCustomRoads(next, ev.room);
+              applyWorld(rawMapDataRef.current, next, customBuildingsRef.current, overridesRef.current);
+              return next;
+            });
+            break;
+          }
+          case 'road:updated': {
+            setCustomRoads((prev) => {
+              const next = prev.map((r) => (r.id === ev.road.id ? ev.road : r));
               customRoadsRef.current = next;
               saveLocalCustomRoads(next, ev.room);
               applyWorld(rawMapDataRef.current, next, customBuildingsRef.current, overridesRef.current);
@@ -2763,6 +2774,7 @@ export default function App() {
       kind?: CustomRoadKind;
       width?: number;
       style?: string;
+      color?: string;
       points: Array<{ lat: number; lon: number }>;
     }): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
@@ -2782,6 +2794,23 @@ export default function App() {
       return null;
     },
     [rawMapData, customBuildings, overrides, syncCustomWorld, applyDelta, showToast]
+  );
+
+  const handleUpdateCustomRoad = useCallback(
+    async (
+      id: string,
+      input: { color?: string | null; style?: string | null }
+    ): Promise<string | null> => {
+      const code = sanitizeRoomCode(roomCodeRef.current);
+      const res = await updateCustomRoad(id, input, code);
+      if (!res.ok) return res.error;
+      audio.playTap();
+      setCustomRoads(res.roads);
+      customRoadsRef.current = res.roads;
+      syncCustomWorld(rawMapData, res.roads, customBuildings, overrides);
+      return null;
+    },
+    [rawMapData, customBuildings, overrides, syncCustomWorld]
   );
 
   const handleDeleteCustomRoad = useCallback(
@@ -2818,6 +2847,7 @@ export default function App() {
       polygon?: Array<{ lat: number; lon: number }>;
       imageUrl?: string;
       style?: string;
+      color?: string;
     }): Promise<string | null> => {
       const code = sanitizeRoomCode(roomCodeRef.current);
       const res = await createCustomBuilding(input, code);
@@ -5123,6 +5153,7 @@ export default function App() {
                 localAnnouncement={roomLocalAnnouncement}
                 onPostLocalAnnouncement={handlePostLocalAnnouncement}
                 onCreateCustomRoad={handleCreateCustomRoad}
+                onUpdateCustomRoad={handleUpdateCustomRoad}
                 onDeleteCustomRoad={handleDeleteCustomRoad}
                 onCreateCustomBuilding={handleCreateCustomBuilding}
                 onUpdateCustomBuilding={handleUpdateCustomBuilding}

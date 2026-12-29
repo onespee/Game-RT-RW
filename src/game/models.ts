@@ -2043,13 +2043,18 @@ export function buildWarungMbaSri(
 export function buildMusala(
   textures: ProceduralTextures,
   level = 1,
-  customLabel?: string
+  customLabel?: string,
+  customColor?: string
 ): THREE.Group {
   const lv = Math.max(1, Math.min(3, Math.floor(level)));
   const cleanLabel = customLabel?.trim();
+  const validAccentHex =
+    typeof customColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(customColor.trim())
+      ? customColor.trim()
+      : null;
   const signTex = cleanLabel
     ? createDynamicSignTexture(
-        '#14532d',
+        validAccentHex ?? '#14532d',
         '#dcfce7',
         cleanLabel.toUpperCase(),
         'Tempat Ibadah Warga',
@@ -2069,7 +2074,7 @@ export function buildMusala(
     roughness: 0.96,
   });
   const greenMat = new THREE.MeshStandardMaterial({
-    color: 0x1b6e44,
+    color: validAccentHex ? new THREE.Color(validAccentHex) : 0x1b6e44,
     roughness: 0.42,
     metalness: 0.2,
   });

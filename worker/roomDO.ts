@@ -33,6 +33,7 @@ import {
   sanitizeBoundary,
   sanitizeBridgeStyle,
   sanitizeFacilityLevels,
+  sanitizeHexColor,
   sanitizeName,
   sanitizeRoadStyle,
   sanitizeRole,
@@ -581,6 +582,7 @@ export class RoomDO extends DurableObject {
       const minW = kind === 'saluran_air' ? 0.8 : 1.5;
       const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(minW, rawWidth)) : 5.2;
       const style = sanitizeRoadStyle(body.style);
+      const color = sanitizeHexColor(body.color);
       const rawPoints = body.points;
 
       if (!name) {
@@ -613,6 +615,7 @@ export class RoomDO extends DurableObject {
         kind,
         width: Math.round(width * 10) / 10,
         ...(style ? { style } : {}),
+        ...(color ? { color } : {}),
         points,
         createdAt: Date.now(),
       };
@@ -647,6 +650,40 @@ export class RoomDO extends DurableObject {
         });
       }
       return jsonResponse({ ok: true, room: roomCode, road, roads: nextRoads }, 201);
+    }
+
+    const roadUpdateMatch = /^\/roads\/([a-zA-Z0-9_-]{1,64})$/.exec(url.pathname);
+    if (roadUpdateMatch && request.method === 'PUT') {
+      const id = roadUpdateMatch[1];
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) return parsed.response;
+      const body = parsed.data;
+      const data = this.readRoomData();
+      const current = [...data.roads];
+      const idx = current.findIndex((r) => r.id === id);
+      if (idx === -1) return jsonError('Gang/jalan tidak ditemukan.', 404);
+      const prev = current[idx];
+      const nextColor =
+        body.color !== undefined
+          ? body.color === null || body.color === ''
+            ? undefined
+            : sanitizeHexColor(body.color)
+          : prev.color;
+      const nextStyle =
+        body.style !== undefined
+          ? body.style === null || body.style === ''
+            ? undefined
+            : sanitizeRoadStyle(body.style)
+          : prev.style;
+      const updated: StoredCustomRoad = {
+        ...prev,
+        ...(nextColor ? { color: nextColor } : { color: undefined }),
+        ...(nextStyle ? { style: nextStyle } : { style: undefined }),
+      };
+      current[idx] = updated;
+      this.writeRoomData({ ...data, roads: current, updatedAt: Date.now() });
+      this.broadcast({ type: 'road:updated', room: roomCode, road: updated });
+      return jsonResponse({ ok: true, room: roomCode, road: updated, roads: current });
     }
 
     const roadDeleteMatch = /^\/roads\/([a-zA-Z0-9_-]{1,64})$/.exec(url.pathname);
@@ -713,6 +750,7 @@ export class RoomDO extends DurableObject {
       const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
       const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
       const style = sanitizeBridgeStyle(body.style);
+      const color = sanitizeHexColor(body.color);
       const polygon = sanitizePolygon(body.polygon);
 
       const building: StoredCustomBuilding = {
@@ -728,6 +766,7 @@ export class RoomDO extends DurableObject {
         ...(polygon ? { polygon } : {}),
         ...(imageUrl ? { imageUrl } : {}),
         ...(style ? { style } : {}),
+        ...(color ? { color } : {}),
         createdAt: Date.now(),
       };
 
@@ -815,6 +854,12 @@ export class RoomDO extends DurableObject {
             ? undefined
             : sanitizeBridgeStyle(body.style)
           : prev.style;
+      const nextColor =
+        body.color !== undefined
+          ? body.color === null || body.color === ''
+            ? undefined
+            : sanitizeHexColor(body.color)
+          : prev.color;
 
       let nextPolygon = prev.polygon;
       if (body.polygon === null) {
@@ -849,6 +894,7 @@ export class RoomDO extends DurableObject {
         polygon: nextPolygon,
         imageUrl: nextImageUrl,
         ...(nextStyle ? { style: nextStyle } : { style: undefined }),
+        ...(nextColor ? { color: nextColor } : { color: undefined }),
       };
       if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);

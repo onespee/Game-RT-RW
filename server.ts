@@ -107,6 +107,7 @@ type StoredCustomRoad = {
   kind?: string;
   width: number;
   style?: string;
+  color?: string;
   points: Array<{ lat: number; lon: number }>;
   createdAt: number;
 };
@@ -123,6 +124,7 @@ type StoredCustomBuilding = {
   polygon?: Array<{ lat: number; lon: number }>;
   imageUrl?: string;
   style?: string;
+  color?: string;
   createdAt: number;
 };
 type FacilityLevels = {
@@ -1047,6 +1049,14 @@ function sanitizeRoadStyle(raw: unknown): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   return ALLOWED_ROAD_STYLES.has(trimmed) ? trimmed : undefined;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeHexColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed : undefined;
 }
 
 function safeUploadFile(filename: string): string {
@@ -2575,6 +2585,7 @@ async function startServer() {
     const minW = kind === 'saluran_air' ? 0.8 : 1.5;
     const width = Number.isFinite(rawWidth) ? Math.min(14, Math.max(minW, rawWidth)) : 5.2;
     const style = sanitizeRoadStyle(body.style);
+    const color = sanitizeHexColor(body.color);
     const rawPoints = body.points;
 
     if (!name) {
@@ -2611,6 +2622,7 @@ async function startServer() {
       kind,
       width: Math.round(width * 10) / 10,
       ...(style ? { style } : {}),
+      ...(color ? { color } : {}),
       points,
       createdAt: Date.now(),
     };
@@ -2647,6 +2659,45 @@ async function startServer() {
       });
     }
     res.status(201).json({ ok: true, room: code, road, roads: nextRoads });
+  });
+
+  // Update a custom road's color/style
+  app.put('/api/osm/custom-roads/:id', (req, res) => {
+    const id = String(req.params.id ?? '').trim().slice(0, 64);
+    if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+      res.status(400).json({ error: 'ID jalan tidak valid.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { code, data } = readRoomData(body.room ?? req.query.room);
+    const current = [...data.roads];
+    const idx = current.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Gang/jalan tidak ditemukan.' });
+      return;
+    }
+    const prev = current[idx];
+    const nextColor =
+      body.color !== undefined
+        ? body.color === null || body.color === ''
+          ? undefined
+          : sanitizeHexColor(body.color)
+        : prev.color;
+    const nextStyle =
+      body.style !== undefined
+        ? body.style === null || body.style === ''
+          ? undefined
+          : sanitizeRoadStyle(body.style)
+        : prev.style;
+    const updated: StoredCustomRoad = {
+      ...prev,
+      ...(nextColor ? { color: nextColor } : { color: undefined }),
+      ...(nextStyle ? { style: nextStyle } : { style: undefined }),
+    };
+    current[idx] = updated;
+    writeRoomData(code, { ...data, roads: current, updatedAt: Date.now() });
+    broadcastRoom(code, { type: 'road:updated', room: code, road: updated });
+    res.json({ ok: true, room: code, road: updated, roads: current });
   });
 
   // Delete a custom-drawn road/alley in a room (Founder or Admin)
@@ -2705,6 +2756,7 @@ async function startServer() {
     const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
     const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
     const style = sanitizeBridgeStyle(body.style);
+    const color = sanitizeHexColor(body.color);
     let polygon: Array<{ lat: number; lon: number }> | undefined;
     if (Array.isArray(body.polygon)) {
       const pts: Array<{ lat: number; lon: number }> = [];
@@ -2736,6 +2788,7 @@ async function startServer() {
       ...(polygon ? { polygon } : {}),
       ...(imageUrl ? { imageUrl } : {}),
       ...(style ? { style } : {}),
+      ...(color ? { color } : {}),
       createdAt: Date.now(),
     };
 
@@ -2828,6 +2881,12 @@ async function startServer() {
           ? undefined
           : sanitizeBridgeStyle(body.style)
         : prev.style;
+    const nextColor =
+      body.color !== undefined
+        ? body.color === null || body.color === ''
+          ? undefined
+          : sanitizeHexColor(body.color)
+        : prev.color;
 
     let nextPolygon = prev.polygon;
     if (body.polygon === null) {
@@ -2862,6 +2921,7 @@ async function startServer() {
       polygon: nextPolygon,
       imageUrl: nextImageUrl,
       ...(nextStyle ? { style: nextStyle } : { style: undefined }),
+      ...(nextColor ? { color: nextColor } : { color: undefined }),
     };
     if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
       res.status(400).json({
