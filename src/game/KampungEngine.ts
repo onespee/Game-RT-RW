@@ -353,13 +353,25 @@ export class KampungEngine {
   private rimLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private playerFillLight: THREE.PointLight;
-  private nightLights: THREE.PointLight[] = [];
-  private nightLightScales = new WeakMap<THREE.PointLight, number>();
+  private nightLightAnchors: Array<{
+    x: number;
+    y: number;
+    z: number;
+    color: number;
+    distance: number;
+    decay: number;
+    scale: number;
+  }> = [];
+  private nightLightPool: THREE.PointLight[] = [];
+  private nightPoolTimer = 0;
+  private lastLampStateKey = '';
+  private poolPickedIdx: number[] = [];
+  private poolPickedDist: number[] = [];
   private lampBulbMats: THREE.MeshStandardMaterial[] = [];
   private lampBulbScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private windowMatScales = new WeakMap<THREE.MeshStandardMaterial, number>();
-  // Pooled exterior porch/gate/sign lights (17:30–05:30 schedule, minimal draw calls & GPU lights)
+  // Pooled & instanced exterior porch/gate/sign lights (17:30–05:30 schedule, minimal draw calls & GPU lights)
   private extGlowTex: THREE.CanvasTexture | null = null;
   private extBracketMat: THREE.MeshStandardMaterial | null = null;
   private extPostMat: THREE.MeshStandardMaterial | null = null;
@@ -379,6 +391,22 @@ export class KampungEngine {
   private extLightPool: THREE.PointLight[] = [];
   private extPoolTimer = 0;
   private extLastFactor = -1;
+  private extBatches: Record<
+    'bracket' | 'cap' | 'bulb' | 'post' | 'gateCap' | 'signBar' | 'groundGlow' | 'wallGlow',
+    number[]
+  > = {
+    bracket: [],
+    cap: [],
+    bulb: [],
+    post: [],
+    gateCap: [],
+    signBar: [],
+    groundGlow: [],
+    wallGlow: [],
+  };
+  private extParentDummy = new THREE.Object3D();
+  private extChildDummy = new THREE.Object3D();
+  private extMatTmp = new THREE.Matrix4();
   private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
   private wetRoadBaseRoughness: number[] = [];
   private wetRoadBaseColors: THREE.Color[] = [];
@@ -457,11 +485,15 @@ export class KampungEngine {
 
   private colliders: WorldCollider[] = [];
   private buildingObjects: THREE.Object3D[] = [];
-  private occlusionMeshes: THREE.Mesh[] = [];
+  private occlusionCandidates: THREE.Mesh[] = [];
   private occluders: Array<{
     root: THREE.Object3D;
     mats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }>;
     opacity: number;
+    cx: number;
+    cz: number;
+    radius: number;
+    meshes: THREE.Mesh[];
   }> = [];
   private blockedSet = new Set<THREE.Object3D>();
   private rayOrigin = new THREE.Vector3();
@@ -644,6 +676,11 @@ export class KampungEngine {
   private vehicleWrapCleanups: Array<() => void> = [];
   private lastAdSig = '';
   private lastVehicleAdSig = '';
+  private lastAdSlotsRef: AdSlot[] | undefined = undefined;
+  private lastAdExpireCheck = 0;
+  private lastAdVehicleCount = -1;
+  private cachedPlacedSlots: AdSlot[] = [];
+  private cachedVehicleSlots: AdSlot[] = [];
   private adTransformPreview: {
     slot: AdSlot;
     instance: AdSlotInstance;
@@ -2249,14 +2286,148 @@ export class KampungEngine {
     this.extGroundGlowGeo = markShared(groundGeo);
     this.extWallGlowGeo = markShared(new THREE.PlaneGeometry(1, 1));
 
-    // Fixed reusable PointLight pool assigned dynamically to nearest buildings (zero shadows)
+    // Fixed reusable PointLight pools assigned dynamically to nearest lights/buildings (zero shadows, zero shader recompiles)
     this.extLightPool = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 4; i++) {
       const pt = new THREE.PointLight(0xffcb66, 0, 15.5, 1.55);
       pt.position.set(0, -100, 0);
       this.scene.add(pt);
       this.extLightPool.push(pt);
     }
+    this.nightLightPool = [];
+    for (let i = 0; i < 6; i++) {
+      const pt = new THREE.PointLight(0xffcf70, 0, 18, 1.6);
+      pt.position.set(0, -100, 0);
+      this.scene.add(pt);
+      this.nightLightPool.push(pt);
+    }
+  }
+
+  private registerNightLightAnchor(
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    distance: number,
+    decay: number,
+    scale = 1.0
+  ) {
+    this.nightLightAnchors.push({ x, y, z, color, distance, decay, scale });
+  }
+
+  private registerLocalNightLight(
+    cx: number,
+    cy: number,
+    cz: number,
+    rotY: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    color: number,
+    distance: number,
+    decay: number,
+    scale = 1.0
+  ) {
+    const px = lx * sx;
+    const pz = lz * sz;
+    const sinR = Math.sin(rotY);
+    const cosR = Math.cos(rotY);
+    this.nightLightAnchors.push({
+      x: cx + px * cosR + pz * sinR,
+      y: cy + ly * sy,
+      z: cz - px * sinR + pz * cosR,
+      color,
+      distance,
+      decay,
+      scale,
+    });
+  }
+
+  private updateNightLightPool(dt: number, targetLamp: number) {
+    if (this.nightLightPool.length === 0) return;
+    if (targetLamp <= 0.01 || this.nightLightAnchors.length === 0) {
+      for (let i = 0; i < this.nightLightPool.length; i++) {
+        this.nightLightPool[i].intensity = 0;
+      }
+      return;
+    }
+
+    this.nightPoolTimer -= dt;
+    if (this.nightPoolTimer > 0) {
+      return;
+    }
+    this.nightPoolTimer = 0.22;
+
+    const poolLimit =
+      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 4 : 6;
+    const anchors = this.nightLightAnchors;
+    const picked = this.poolPickedIdx;
+    const pickedDist = this.poolPickedDist;
+    picked.length = 0;
+    pickedDist.length = 0;
+
+    const maxDistSq = 82 * 82;
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const dx = a.x - this.playerX;
+      const dz = a.z - this.playerZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > maxDistSq) continue;
+      let insertAt = -1;
+      for (let j = 0; j < picked.length; j++) {
+        if (d2 < pickedDist[j]) {
+          insertAt = j;
+          break;
+        }
+      }
+      if (insertAt !== -1) {
+        picked.splice(insertAt, 0, i);
+        pickedDist.splice(insertAt, 0, d2);
+        if (picked.length > poolLimit) {
+          picked.pop();
+          pickedDist.pop();
+        }
+      } else if (picked.length < poolLimit) {
+        picked.push(i);
+        pickedDist.push(d2);
+      }
+    }
+
+    for (let i = 0; i < this.nightLightPool.length; i++) {
+      const pt = this.nightLightPool[i];
+      if (i < picked.length) {
+        const a = anchors[picked[i]];
+        pt.position.set(a.x, a.y, a.z);
+        pt.color.setHex(a.color);
+        pt.distance = a.distance;
+        pt.decay = a.decay;
+        pt.intensity = targetLamp * a.scale;
+      } else {
+        pt.intensity = 0;
+      }
+    }
+  }
+
+  private pushExtInstance(
+    bucket: 'bracket' | 'cap' | 'bulb' | 'post' | 'gateCap' | 'signBar' | 'groundGlow' | 'wallGlow',
+    lx: number,
+    ly: number,
+    lz: number,
+    sx = 1,
+    sy = 1,
+    sz = 1
+  ) {
+    this.extChildDummy.position.set(lx, ly, lz);
+    this.extChildDummy.rotation.set(0, 0, 0);
+    this.extChildDummy.scale.set(sx, sy, sz);
+    this.extChildDummy.updateMatrix();
+    this.extMatTmp.multiplyMatrices(this.extParentDummy.matrix, this.extChildDummy.matrix);
+    const arr = this.extBatches[bucket];
+    const e = this.extMatTmp.elements;
+    for (let i = 0; i < 16; i++) arr.push(e[i]);
   }
 
   private attachExteriorBuildingLights(
@@ -2269,24 +2440,7 @@ export class KampungEngine {
     height: number,
     kind: BuildingKind
   ) {
-    if (
-      !this.extBracketMat ||
-      !this.extPostMat ||
-      !this.extBulbMat ||
-      !this.extSignMat ||
-      !this.extGroundGlowMat ||
-      !this.extWallGlowMat ||
-      !this.extBracketGeo ||
-      !this.extCapGeo ||
-      !this.extBulbGeo ||
-      !this.extPostGeo ||
-      !this.extGateCapGeo ||
-      !this.extSignBarGeo ||
-      !this.extGroundGlowGeo ||
-      !this.extWallGlowGeo
-    ) {
-      return;
-    }
+    if (!this.extBracketGeo) return;
 
     const w = THREE.MathUtils.clamp(width, 3.2, 24);
     const d = THREE.MathUtils.clamp(depth, 3.2, 22);
@@ -2299,72 +2453,48 @@ export class KampungEngine {
       kind === 'poskamling' ||
       isCommercialKind(kind);
 
-    const g = new THREE.Group();
-    g.position.set(cx, baseY, cz);
-    g.rotation.y = rotY;
+    this.extParentDummy.position.set(cx, baseY, cz);
+    this.extParentDummy.rotation.set(0, rotY, 0);
+    this.extParentDummy.scale.set(1, 1, 1);
+    this.extParentDummy.updateMatrix();
+
     const frontZ = d * 0.5 + 0.08;
     const porchY = Math.min(2.55, h * 0.72);
 
     // 1. Lampu teras (warm porch wall sconce + wall wash + ground halo)
-    const bracket = new THREE.Mesh(this.extBracketGeo, this.extBracketMat);
-    bracket.position.set(0, porchY + 0.14, frontZ + 0.1);
-    const cap = new THREE.Mesh(this.extCapGeo, this.extBracketMat);
-    cap.position.set(0, porchY + 0.06, frontZ + 0.22);
-    const bulb = new THREE.Mesh(this.extBulbGeo, this.extBulbMat);
-    bulb.position.set(0, porchY - 0.03, frontZ + 0.22);
-    g.add(bracket, cap, bulb);
-
-    const porchWallWash = new THREE.Mesh(this.extWallGlowGeo, this.extWallGlowMat);
-    porchWallWash.scale.set(Math.min(4.6, w * 0.85), Math.min(2.8, porchY + 0.5), 1);
-    porchWallWash.position.set(0, porchY * 0.52, frontZ + 0.12);
-    porchWallWash.renderOrder = 3;
-    g.add(porchWallWash);
-
-    const porchGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
+    this.pushExtInstance('bracket', 0, porchY + 0.14, frontZ + 0.1);
+    this.pushExtInstance('cap', 0, porchY + 0.06, frontZ + 0.22);
+    this.pushExtInstance('bulb', 0, porchY - 0.03, frontZ + 0.22);
+    this.pushExtInstance(
+      'wallGlow',
+      0,
+      porchY * 0.52,
+      frontZ + 0.12,
+      Math.min(4.6, w * 0.85),
+      Math.min(2.8, porchY + 0.5),
+      1
+    );
     const porchSpread = isCommercial ? Math.min(6.4, w + 1.8) : Math.min(4.8, w * 0.95 + 1.2);
-    porchGround.scale.set(porchSpread, 1, porchSpread * 0.85);
-    porchGround.position.set(0, 0.06 - baseY, frontZ + 1.05);
-    porchGround.renderOrder = 2;
-    g.add(porchGround);
+    this.pushExtInstance('groundGlow', 0, 0.06 - baseY, frontZ + 1.05, porchSpread, 1, porchSpread * 0.85);
 
     if (isCommercial) {
       // 2. Lampu papan nama warung / toko (warm fascia sign bar + wide storefront glow)
       const signW = THREE.MathUtils.clamp(w * 0.78, 2.2, 11.5);
       const signY = Math.min(3.35, Math.max(2.65, h * 0.78));
-      const signBar = new THREE.Mesh(this.extSignBarGeo, this.extSignMat);
-      signBar.scale.set(signW, 1, 1);
-      signBar.position.set(0, signY, frontZ + 0.24);
-      g.add(signBar);
-
-      const signGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
-      signGround.scale.set(signW + 2.4, 1, 4.4);
-      signGround.position.set(0, 0.065 - baseY, frontZ + 1.5);
-      signGround.renderOrder = 2;
-      g.add(signGround);
+      this.pushExtInstance('signBar', 0, signY, frontZ + 0.24, signW, 1, 1);
+      this.pushExtInstance('groundGlow', 0, 0.065 - baseY, frontZ + 1.5, signW + 2.4, 1, 4.4);
     } else {
       // 3. Lampu pagar (two warm gate-post lamps flanking the front yard)
       const gateOffsetX = Math.min(3.1, Math.max(1.35, w * 0.38));
       const gateZ = frontZ + 1.35;
       for (const side of [-1, 1] as const) {
         const px = side * gateOffsetX;
-        const post = new THREE.Mesh(this.extPostGeo, this.extPostMat);
-        post.position.set(px, 0.66, gateZ);
-        const gBulb = new THREE.Mesh(this.extBulbGeo, this.extBulbMat);
-        gBulb.scale.setScalar(1.08);
-        gBulb.position.set(px, 1.4, gateZ);
-        const gCap = new THREE.Mesh(this.extGateCapGeo, this.extBracketMat);
-        gCap.position.set(px, 1.54, gateZ);
-        g.add(post, gBulb, gCap);
-
-        const gGround = new THREE.Mesh(this.extGroundGlowGeo, this.extGroundGlowMat);
-        gGround.scale.set(2.8, 1, 2.8);
-        gGround.position.set(px, 0.062 - baseY, gateZ);
-        gGround.renderOrder = 2;
-        g.add(gGround);
+        this.pushExtInstance('post', px, 0.66, gateZ);
+        this.pushExtInstance('bulb', px, 1.4, gateZ, 1.08, 1.08, 1.08);
+        this.pushExtInstance('gateCap', px, 1.54, gateZ);
+        this.pushExtInstance('groundGlow', px, 0.062 - baseY, gateZ, 2.8, 1, 2.8);
       }
     }
-
-    this.worldGroup.add(g);
 
     // Register world-space anchor for the pooled PointLights
     const sinR = Math.sin(rotY);
@@ -2376,6 +2506,45 @@ export class KampungEngine {
       z: cz + cosR * localZ,
       power: isCommercial ? 1.25 : 0.95,
     });
+  }
+
+  private flushExteriorLightInstances() {
+    const specs: Array<{
+      key: 'bracket' | 'cap' | 'bulb' | 'post' | 'gateCap' | 'signBar' | 'groundGlow' | 'wallGlow';
+      geo: THREE.BufferGeometry | null;
+      mat: THREE.Material | null;
+      renderOrder?: number;
+    }> = [
+      { key: 'bracket', geo: this.extBracketGeo, mat: this.extBracketMat },
+      { key: 'cap', geo: this.extCapGeo, mat: this.extBracketMat },
+      { key: 'bulb', geo: this.extBulbGeo, mat: this.extBulbMat },
+      { key: 'post', geo: this.extPostGeo, mat: this.extPostMat },
+      { key: 'gateCap', geo: this.extGateCapGeo, mat: this.extBracketMat },
+      { key: 'signBar', geo: this.extSignBarGeo, mat: this.extSignMat },
+      { key: 'groundGlow', geo: this.extGroundGlowGeo, mat: this.extGroundGlowMat, renderOrder: 2 },
+      { key: 'wallGlow', geo: this.extWallGlowGeo, mat: this.extWallGlowMat, renderOrder: 3 },
+    ];
+
+    for (const s of specs) {
+      const data = this.extBatches[s.key];
+      const count = data.length / 16;
+      if (count <= 0 || !s.geo || !s.mat) continue;
+      const inst = new THREE.InstancedMesh(s.geo, s.mat, count);
+      for (let i = 0; i < count; i++) {
+        this.extMatTmp.fromArray(data, i * 16);
+        inst.setMatrixAt(i, this.extMatTmp);
+      }
+      inst.count = count;
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      inst.frustumCulled = false;
+      inst.matrixAutoUpdate = false;
+      inst.updateMatrix();
+      if (s.renderOrder !== undefined) inst.renderOrder = s.renderOrder;
+      this.worldGroup.add(inst);
+    }
   }
 
   private updateExteriorLights(dt: number) {
@@ -2415,10 +2584,12 @@ export class KampungEngine {
     this.extPoolTimer = 0.25;
 
     const poolLimit =
-      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 4 : 6;
+      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 3 : 4;
     const anchors = this.extLightAnchors;
-    const picked: number[] = [];
-    const pickedDist: number[] = [];
+    const picked = this.poolPickedIdx;
+    const pickedDist = this.poolPickedDist;
+    picked.length = 0;
+    pickedDist.length = 0;
 
     for (let i = 0; i < anchors.length; i++) {
       const a = anchors[i];
@@ -2478,15 +2649,24 @@ export class KampungEngine {
     this.clearGroup(this.worldGroup);
     this.colliders = [];
     this.buildingObjects = [];
-    this.occlusionMeshes = [];
     this.occluders = [];
     this.blockedSet.clear();
     this.npcRigs = [];
-    this.nightLights = [];
+    this.nightLightAnchors = [];
+    this.nightPoolTimer = 0;
+    this.lastLampStateKey = '';
     this.lampBulbMats = [];
     this.windowMats = [];
     this.extLightAnchors = [];
     this.extPoolTimer = 0;
+    this.extBatches.bracket.length = 0;
+    this.extBatches.cap.length = 0;
+    this.extBatches.bulb.length = 0;
+    this.extBatches.post.length = 0;
+    this.extBatches.gateCap.length = 0;
+    this.extBatches.signBar.length = 0;
+    this.extBatches.groundGlow.length = 0;
+    this.extBatches.wallGlow.length = 0;
     this.wetRoadMats = [];
     this.wetRoadBaseRoughness = [];
     this.wetRoadBaseColors = [];
@@ -3246,15 +3426,26 @@ export class KampungEngine {
         }
         this.kentonganMesh = pk.kentonganMesh;
         this.lampBulbMats.push(pk.lampBulb);
-        const posLight = new THREE.PointLight(
-          0xffcf6e,
+        const pkScale =
+          b.polygon.length === 4 && (bw > 14 || bd > 12)
+            ? Math.min(2.2, Math.max(0.75, Math.min(bw / 8.5, bd / 7)))
+            : 1;
+        const pkScaleY = pkScale !== 1 ? Math.min(1.4, Math.max(0.85, pkScale * 0.9)) : 1;
+        this.registerLocalNightLight(
+          b.cx,
           0,
+          b.cz,
+          buildingRotY,
+          pkScale,
+          pkScaleY,
+          pkScale,
+          0,
+          this.facilityLevels.poskamling === 3 ? 4.4 : 2.8,
+          0.8,
+          0xffcf6e,
           this.facilityLevels.poskamling === 3 ? 18 : 14,
           1.7
         );
-        posLight.position.set(0, this.facilityLevels.poskamling === 3 ? 4.4 : 2.8, 0.8);
-        pk.group.add(posLight);
-        this.nightLights.push(posLight);
         obj = pk.group;
         badgeColor = '#a3e635';
       } else if (ov?.kind === 'warung') {
@@ -3266,10 +3457,26 @@ export class KampungEngine {
           w.group.scale.set(s, Math.min(1.4, Math.max(0.85, s * 0.9)), s);
         }
         this.lampBulbMats.push(w.lampBulb);
-        const wLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
-        wLight.position.set(2, 2.4, 0);
-        w.group.add(wLight);
-        this.nightLights.push(wLight);
+        const wScale =
+          b.polygon.length === 4 && (bw > 14 || bd > 12)
+            ? Math.min(2.1, Math.max(0.75, Math.min(bw / 8.5, bd / 7)))
+            : 1;
+        const wScaleY = wScale !== 1 ? Math.min(1.4, Math.max(0.85, wScale * 0.9)) : 1;
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          buildingRotY,
+          wScale,
+          wScaleY,
+          wScale,
+          2,
+          2.4,
+          0,
+          0xffd27d,
+          13,
+          1.8
+        );
         this.spawnSteamEmitter(
           this.steamGroup,
           this.steamParticles,
@@ -3297,10 +3504,22 @@ export class KampungEngine {
           wm.group.scale.set(wmScale, Math.min(1.4, Math.max(0.85, wmScale * 0.9)), wmScale);
         }
         wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
-        const wmLight = new THREE.PointLight(0xfff4d6, 0, 16, 1.5);
-        wmLight.position.set(0, 2.5, 3.2);
-        wm.group.add(wmLight);
-        this.nightLights.push(wmLight);
+        const wmScaleY = wmScale !== 1 ? Math.min(1.4, Math.max(0.85, wmScale * 0.9)) : 1;
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          buildingRotY,
+          wmScale,
+          wmScaleY,
+          wmScale,
+          0,
+          2.5,
+          3.2,
+          0xfff4d6,
+          16,
+          1.5
+        );
         // Spawn Cak Mat (Warung Madura NPC) right in front of the counter facing outward!
         const cakProfile = NPC_PROFILES.find((n) => n.id === 'cak_madura');
         if (cakProfile) {
@@ -3349,10 +3568,26 @@ export class KampungEngine {
         br.group.position.set(b.cx, 0, b.cz);
         br.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(br.lampBulb);
-        const brLight = new THREE.PointLight(0xffd27d, 0, 18, 1.6);
-        brLight.position.set(0, 3.0, 1.0);
-        br.group.add(brLight);
-        this.nightLights.push(brLight);
+        const brSx =
+          bw >= 18 || bd >= 15 || bw <= 6.5
+            ? Math.min(2.6, Math.max(0.68, Math.min(bw / 10, bd / 8.5)))
+            : 1;
+        const brSy = brSx !== 1 ? Math.min(1.6, Math.max(0.8, b.height / 5.0)) : 1;
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          buildingRotY,
+          brSx,
+          brSy,
+          brSx,
+          0,
+          3.0,
+          1.0,
+          0xffd27d,
+          18,
+          1.6
+        );
         obj = br.group;
         badgeColor = '#eab308';
       } else if (!ov && b.landmarkType === 'dome') {
@@ -3435,10 +3670,21 @@ export class KampungEngine {
           this.windowMatScales.set(mm.lampBulbs[0], 0.85 + ((Math.abs(Math.round(b.cx + b.cz)) % 5) * 0.1));
         }
         mm.lampBulbs.slice(1).forEach((m) => this.lampBulbMats.push(m));
-        const mmLight = new THREE.PointLight(0xfff4d4, 0, 16, 1.6);
-        mmLight.position.set(0, 3.2, edgeD / 2 + 1.8);
-        mm.group.add(mmLight);
-        this.nightLights.push(mmLight);
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          rotY,
+          1,
+          1,
+          1,
+          0,
+          3.2,
+          edgeD / 2 + 1.8,
+          0xfff4d4,
+          16,
+          1.6
+        );
         obj = mm.group;
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = rotY;
@@ -3461,10 +3707,21 @@ export class KampungEngine {
           this.renderer.capabilities.getMaxAnisotropy()
         );
         cm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
-        const cmLight = new THREE.PointLight(cm.lightHex, 0, 16, 1.5);
-        cmLight.position.set(0, 3.0, Math.max(edgeD, 4.8) / 2 + 1.8);
-        cm.group.add(cmLight);
-        this.nightLights.push(cmLight);
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          rotY,
+          1,
+          1,
+          1,
+          0,
+          3.0,
+          Math.max(edgeD, 4.8) / 2 + 1.8,
+          cm.lightHex,
+          16,
+          1.5
+        );
         obj = cm.group;
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = rotY;
@@ -3498,15 +3755,14 @@ export class KampungEngine {
         const jm = buildJembatan(edgeW, edgeD, ov.label || b.name, ov.style);
         jm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
         if (jm.lampBulbs.length > 0) {
-          const bridgeLight = new THREE.PointLight(
+          this.registerNightLightAnchor(
+            b.cx,
+            2.4,
+            b.cz,
             ov.style === 'modern_led' ? 0x7dd3fc : 0xffe8a3,
-            0,
             18,
             1.4
           );
-          bridgeLight.position.set(0, 2.4, 0);
-          jm.group.add(bridgeLight);
-          this.nightLights.push(bridgeLight);
         }
         obj = jm.group;
         obj.position.set(b.cx, 0, b.cz);
@@ -3532,15 +3788,14 @@ export class KampungEngine {
           ov.style
         );
         jpo.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
-        const jpoLight = new THREE.PointLight(
+        this.registerNightLightAnchor(
+          b.cx,
+          Math.max(3.6, Math.min(7.0, b.height || 4.6)) + 1.8,
+          b.cz,
           ov.style === 'modern_led' ? 0x7dd3fc : 0xffe8a3,
-          0,
           22,
           1.35
         );
-        jpoLight.position.set(0, Math.max(3.6, Math.min(7.0, b.height || 4.6)) + 1.8, 0);
-        jpo.group.add(jpoLight);
-        this.nightLights.push(jpoLight);
         obj = jpo.group;
         obj.position.set(b.cx, 0, b.cz);
         obj.rotation.y = buildingRotY;
@@ -3587,16 +3842,6 @@ export class KampungEngine {
         pju.group.rotation.y = buildingRotY;
         this.lampBulbMats.push(pju.lampBulb);
         this.lampBulbScales.set(pju.lampBulb, pju.spec.bulbScale);
-        const pjuLight = new THREE.PointLight(
-          pju.spec.id === 'super'
-            ? 0xfff8e1
-            : pju.spec.id === 'besar'
-              ? 0xfff0c2
-              : 0xffe8a3,
-          0,
-          pju.spec.distance,
-          pju.spec.decay
-        );
         const headZ =
           pju.spec.id === 'super'
             ? 2.12
@@ -3605,10 +3850,26 @@ export class KampungEngine {
               : pju.spec.id === 'kecil'
                 ? 1.12
                 : 1.55;
-        pjuLight.position.set(0, pju.spec.height + 0.12, headZ);
-        pju.group.add(pjuLight);
-        this.nightLights.push(pjuLight);
-        this.nightLightScales.set(pjuLight, pju.spec.intensityScale);
+        this.registerLocalNightLight(
+          b.cx,
+          0,
+          b.cz,
+          buildingRotY,
+          1,
+          1,
+          1,
+          0,
+          pju.spec.height + 0.12,
+          headZ,
+          pju.spec.id === 'super'
+            ? 0xfff8e1
+            : pju.spec.id === 'besar'
+              ? 0xfff0c2
+              : 0xffe8a3,
+          pju.spec.distance,
+          pju.spec.decay,
+          pju.spec.intensityScale
+        );
         obj = pju.group;
         badgeColor = '#facc15';
       } else if (ov?.kind === 'aset_3d') {
@@ -3631,15 +3892,14 @@ export class KampungEngine {
             spec.id === 'pecel_lele_tent' ||
             spec.id === 'coffee_shop_glass'
           ) {
-            const cLight = new THREE.PointLight(
+            this.registerNightLightAnchor(
+              b.cx,
+              Math.min(targetH * 0.9, 5.5),
+              b.cz,
               spec.id === 'traffic_light' ? 0xffe8a3 : 0xfff0cc,
-              0,
               spec.id === 'fuel_station' ? 24 : 16,
               1.45
             );
-            cLight.position.set(0, Math.min(targetH * 0.9, 5.5), 0);
-            obj.add(cLight);
-            this.nightLights.push(cLight);
           }
           obj.position.set(b.cx, isWalkableZone ? 0.03 : 0, b.cz);
           obj.rotation.y = buildingRotY;
@@ -3915,9 +4175,10 @@ export class KampungEngine {
       if (!isWalkableZone && !obj.userData.__isInstancedCatalogHost) {
         const seenMats = new Set<THREE.Material>();
         const recMats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }> = [];
+        const recMeshes: THREE.Mesh[] = [];
         obj.traverse((child) => {
           if (child instanceof THREE.Mesh && !(child instanceof THREE.Sprite)) {
-            this.occlusionMeshes.push(child);
+            recMeshes.push(child);
             const list = Array.isArray(child.material) ? child.material : [child.material];
             for (const m of list) {
               if (!m || seenMats.has(m)) continue;
@@ -3931,7 +4192,16 @@ export class KampungEngine {
           }
         });
         if (recMats.length > 0) {
-          this.occluders.push({ root: obj, mats: recMats, opacity: 1 });
+          const halfDiag = Math.hypot(bw, bd) * 0.5 + 1.5;
+          this.occluders.push({
+            root: obj,
+            mats: recMats,
+            opacity: 1,
+            cx: b.cx,
+            cz: b.cz,
+            radius: halfDiag,
+            meshes: recMeshes,
+          });
         }
       }
 
@@ -4215,15 +4485,14 @@ export class KampungEngine {
             this.lampBulbMats.push(lamp.bulbMat);
 
             if (dynLightCount < maxDynLights && Math.hypot(lx, lz) < 75) {
-              const pt = new THREE.PointLight(
+              this.registerNightLightAnchor(
+                lx,
+                lampLv === 3 ? 5.2 : 4.2,
+                lz,
                 lampLv >= 2 ? 0xffdd94 : 0xffcf70,
-                0,
                 lampLv === 3 ? 22 : lampLv === 2 ? 18 : 14,
                 1.6
               );
-              pt.position.set(lx, lampLv === 3 ? 5.2 : 4.2, lz);
-              this.worldGroup.add(pt);
-              this.nightLights.push(pt);
               dynLightCount++;
             }
             if (placedLamps.length >= 24) break;
@@ -4261,6 +4530,7 @@ export class KampungEngine {
         this.buildingObjects.push(tree);
       }
 
+      this.flushExteriorLightInstances();
       this.applyTaskVisuals();
       this.rebuildTraffic();
       this.ensurePlayerUnstuck(false);
@@ -4319,19 +4589,14 @@ export class KampungEngine {
       }
       this.kentonganMesh = poskamling.kentonganMesh;
       this.lampBulbMats.push(poskamling.lampBulb);
-      const posLight = new THREE.PointLight(
+      this.registerNightLightAnchor(
+        A.poskamling.x,
+        this.facilityLevels.poskamling === 3 ? 4.4 : 2.8,
+        A.poskamling.z + 0.5,
         0xffcf6e,
-        0,
         this.facilityLevels.poskamling === 3 ? 18 : 14,
         1.7
       );
-      posLight.position.set(
-        A.poskamling.x,
-        this.facilityLevels.poskamling === 3 ? 4.4 : 2.8,
-        A.poskamling.z + 0.5
-      );
-      this.worldGroup.add(posLight);
-      this.nightLights.push(posLight);
     }
 
     if (!overriddenKinds.has('warung') && !this.overrides.starter_warung?.demolished) {
@@ -4362,10 +4627,14 @@ export class KampungEngine {
         this.worldGroup.add(sp);
       }
       this.lampBulbMats.push(warung.lampBulb);
-      const warungLight = new THREE.PointLight(0xffd27d, 0, 13, 1.8);
-      warungLight.position.set(A.warung_sri.x + 2.2, 2.4, A.warung_sri.z);
-      this.worldGroup.add(warungLight);
-      this.nightLights.push(warungLight);
+      this.registerNightLightAnchor(
+        A.warung_sri.x + 2.2,
+        2.4,
+        A.warung_sri.z,
+        0xffd27d,
+        13,
+        1.8
+      );
       this.spawnSteamEmitter(
         this.steamGroup,
         this.steamParticles,
@@ -4405,10 +4674,7 @@ export class KampungEngine {
       this.buildingObjects.push(wm.group);
       this.attachExteriorBuildingLights(wmX, 0, wmZ, wmRotY, 5.8, 4.4, 3.6, 'warung_madura');
       wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
-      const wmLight = new THREE.PointLight(0xfff4d6, 0, 16, 1.5);
-      wmLight.position.set(wmX, 2.5, wmZ + 3.2);
-      this.worldGroup.add(wmLight);
-      this.nightLights.push(wmLight);
+      this.registerNightLightAnchor(wmX, 2.5, wmZ + 3.2, 0xfff4d6, 16, 1.5);
       this.colliders.push({
         kind: 'box',
         minX: wmX - 2.9,
@@ -4682,15 +4948,14 @@ export class KampungEngine {
       this.buildingObjects.push(lamp.group);
       this.lampBulbMats.push(lamp.bulbMat);
       if (i < (this.facilityLevels.penerangan >= 2 ? 5 : 3)) {
-        const pt = new THREE.PointLight(
+        this.registerNightLightAnchor(
+          lx + 0.8,
+          this.facilityLevels.penerangan === 3 ? 5.0 : 3.8,
+          lz,
           0xffcf70,
-          0,
           this.facilityLevels.penerangan === 3 ? 20 : this.facilityLevels.penerangan === 2 ? 17 : 15,
           1.7
         );
-        pt.position.set(lx + 0.8, this.facilityLevels.penerangan === 3 ? 5.0 : 3.8, lz);
-        this.worldGroup.add(pt);
-        this.nightLights.push(pt);
       }
     });
 
@@ -4848,6 +5113,8 @@ export class KampungEngine {
         this.buildingObjects.push(single);
       }
     }
+
+    this.flushExteriorLightInstances();
 
     // Freeze static world matrices & enforce frustum culling (skipping dynamic NPCs/fish/props)
     const dynamicNodes = new Set<THREE.Object3D>();
@@ -5233,8 +5500,9 @@ export class KampungEngine {
       const pz = seg.az + (seg.bz - seg.az) * v.t + leftZ * v.laneOffset;
       v.x = px;
       v.z = pz;
-      const distFromPlayer = Math.hypot(px - this.playerX, pz - this.playerZ);
-      const inLod = distFromPlayer <= this.lodDistance;
+      const dxLod = px - this.playerX;
+      const dzLod = pz - this.playerZ;
+      const inLod = dxLod * dxLod + dzLod * dzLod <= this.lodDistance * this.lodDistance;
       v.group.visible = inLod;
       if (!inLod) continue;
       v.group.position.set(px, 0, pz);
@@ -5407,42 +5675,56 @@ export class KampungEngine {
   private syncAdSlots(elapsed: number, dt: number, isRain: boolean) {
     const allSlots = this.state.adSlots ?? [];
     const now = Date.now();
-    const activeSlots = allSlots.filter(
-      (s) => s.enabled && (!s.expiresAt || s.expiresAt >= now)
-    );
-    const placedSlots = activeSlots.filter((s) => s.kind !== 'kendaraan');
-    const vehicleSlots = activeSlots.filter((s) => s.kind === 'kendaraan');
-
-    const placedSig = placedSlots
-      .map(
-        (s) =>
-          `${s.id}:${s.updatedAt}:${s.kind}:${s.style}:${s.mediaType}:${s.x}:${s.z}:${s.y ?? ''}:${s.rotY}:${s.width}:${s.height}:${s.opacity}:${s.mediaUrl}:${(s.slideUrls ?? []).join(',')}`
-      )
-      .join('|');
-    if (placedSig !== this.lastAdSig) {
-      this.lastAdSig = placedSig;
-      this.clearAdInstances();
-      for (const slot of placedSlots) {
-        const inst = buildAdSlotInstance(slot);
-        this.adGroup.add(inst.group);
-        this.adInstances.push(inst);
+    const needsAdReconcile =
+      allSlots !== this.lastAdSlotsRef ||
+      this.vehicles.length !== this.lastAdVehicleCount ||
+      now - this.lastAdExpireCheck > 1000;
+    if (needsAdReconcile) {
+      this.lastAdSlotsRef = allSlots;
+      this.lastAdVehicleCount = this.vehicles.length;
+      this.lastAdExpireCheck = now;
+      this.cachedPlacedSlots = [];
+      this.cachedVehicleSlots = [];
+      for (let i = 0; i < allSlots.length; i++) {
+        const s = allSlots[i];
+        if (!s.enabled || (s.expiresAt && s.expiresAt < now)) continue;
+        if (s.kind === 'kendaraan') this.cachedVehicleSlots.push(s);
+        else this.cachedPlacedSlots.push(s);
       }
-    }
+      const placedSlots = this.cachedPlacedSlots;
+      const vehicleSlots = this.cachedVehicleSlots;
 
-    const vehSig = `${this.vehicles.length}#${vehicleSlots
-      .map((s) => `${s.id}:${s.updatedAt}:${s.mediaUrl}`)
-      .join('|')}`;
-    if (vehSig !== this.lastVehicleAdSig) {
-      this.lastVehicleAdSig = vehSig;
-      this.clearVehicleWraps();
-      if (vehicleSlots.length > 0 && this.vehicles.length > 0) {
-        this.vehicles.forEach((v, idx) => {
-          // Wrap cars & half of motorcycles so streets look vibrant and authentic
-          if (v.kind === 'mobil' || idx % 2 === 0) {
-            const slot = vehicleSlots[idx % vehicleSlots.length];
-            this.vehicleWrapCleanups.push(attachVehicleAdWrap(v.group, v.kind, slot));
-          }
-        });
+      const placedSig = placedSlots
+        .map(
+          (s) =>
+            `${s.id}:${s.updatedAt}:${s.kind}:${s.style}:${s.mediaType}:${s.x}:${s.z}:${s.y ?? ''}:${s.rotY}:${s.width}:${s.height}:${s.opacity}:${s.mediaUrl}:${(s.slideUrls ?? []).join(',')}`
+        )
+        .join('|');
+      if (placedSig !== this.lastAdSig) {
+        this.lastAdSig = placedSig;
+        this.clearAdInstances();
+        for (const slot of placedSlots) {
+          const inst = buildAdSlotInstance(slot);
+          this.adGroup.add(inst.group);
+          this.adInstances.push(inst);
+        }
+      }
+
+      const vehSig = `${this.vehicles.length}#${vehicleSlots
+        .map((s) => `${s.id}:${s.updatedAt}:${s.mediaUrl}`)
+        .join('|')}`;
+      if (vehSig !== this.lastVehicleAdSig) {
+        this.lastVehicleAdSig = vehSig;
+        this.clearVehicleWraps();
+        if (vehicleSlots.length > 0 && this.vehicles.length > 0) {
+          this.vehicles.forEach((v, idx) => {
+            // Wrap cars & half of motorcycles so streets look vibrant and authentic
+            if (v.kind === 'mobil' || idx % 2 === 0) {
+              const slot = vehicleSlots[idx % vehicleSlots.length];
+              this.vehicleWrapCleanups.push(attachVehicleAdWrap(v.group, v.kind, slot));
+            }
+          });
+        }
       }
     }
 
@@ -5596,9 +5878,9 @@ export class KampungEngine {
   private updateBuildingOcclusion(dt: number, active: boolean): boolean {
     let centerBlocked = this.lastCenterBlocked;
 
-    if (active && this.occlusionMeshes.length > 0) {
+    if (active && this.occluders.length > 0) {
       this.occlusionTimer += dt;
-      const interval = this.isMobileDevice ? 0.09 : 0.04;
+      const interval = this.isMobileDevice ? 0.11 : 0.06;
       if (this.occlusionTimer >= interval) {
         this.occlusionTimer = 0;
         this.blockedSet.clear();
@@ -5608,31 +5890,51 @@ export class KampungEngine {
         const dist = this.rayDir.length();
 
         if (dist > 1.2) {
-          this.rayDir.divideScalar(dist);
-          this.raySide.crossVectors(this.rayDir, this.rayUp).normalize();
-          const maxDist = Math.max(0.5, dist - 0.35);
-
-          this.raycaster.camera = this.camera;
-          const offsets = [0, -0.55, 0.55];
-          for (let i = 0; i < offsets.length; i++) {
-            const orig =
-              i === 0
-                ? this.rayOrigin
-                : _vCamTarget.copy(this.rayOrigin).addScaledVector(this.raySide, offsets[i]);
-            this.raycaster.set(orig, this.rayDir);
-            this.raycaster.near = 0.25;
-            this.raycaster.far = maxDist;
-            const hits = this.raycaster.intersectObjects(this.occlusionMeshes, false);
-            for (let h = 0; h < hits.length; h++) {
-              const root = this.findBuildingRoot(hits[h].object);
-              if (root) {
-                this.blockedSet.add(root);
-                if (i === 0) centerBlocked = true;
+          // Spatial pre-filter: only raycast buildings within camera-to-player reach
+          const candidates = this.occlusionCandidates;
+          candidates.length = 0;
+          const midX = (this.playerX + this.camera.position.x) * 0.5;
+          const midZ = (this.playerZ + this.camera.position.z) * 0.5;
+          const reachBase = dist * 0.5 + 3.0;
+          for (let i = 0; i < this.occluders.length; i++) {
+            const occ = this.occluders[i];
+            const dx = occ.cx - midX;
+            const dz = occ.cz - midZ;
+            const maxR = reachBase + occ.radius;
+            if (dx * dx + dz * dz <= maxR * maxR) {
+              for (let m = 0; m < occ.meshes.length; m++) {
+                candidates.push(occ.meshes[m]);
               }
             }
           }
-          this.raycaster.near = 0;
-          this.raycaster.far = Infinity;
+
+          if (candidates.length > 0) {
+            this.rayDir.divideScalar(dist);
+            this.raySide.crossVectors(this.rayDir, this.rayUp).normalize();
+            const maxDist = Math.max(0.5, dist - 0.35);
+
+            this.raycaster.camera = this.camera;
+            const offsets = [0, -0.55, 0.55];
+            for (let i = 0; i < offsets.length; i++) {
+              const orig =
+                i === 0
+                  ? this.rayOrigin
+                  : _vCamTarget.copy(this.rayOrigin).addScaledVector(this.raySide, offsets[i]);
+              this.raycaster.set(orig, this.rayDir);
+              this.raycaster.near = 0.25;
+              this.raycaster.far = maxDist;
+              const hits = this.raycaster.intersectObjects(candidates, false);
+              for (let h = 0; h < hits.length; h++) {
+                const root = this.findBuildingRoot(hits[h].object);
+                if (root) {
+                  this.blockedSet.add(root);
+                  if (i === 0) centerBlocked = true;
+                }
+              }
+            }
+            this.raycaster.near = 0;
+            this.raycaster.far = Infinity;
+          }
         }
         this.lastCenterBlocked = centerBlocked;
       }
@@ -6216,16 +6518,18 @@ export class KampungEngine {
       this.facilityLevels.penerangan === 3 ? 1.55 : this.facilityLevels.penerangan === 2 ? 1.25 : 1.0;
     const lampFactor = isRain ? Math.max(nightFactor, 0.65) : nightFactor;
     const targetLamp = lampFactor * 18 * kasBonus * lampUpgradeBonus;
-    for (const pt of this.nightLights) {
-      pt.intensity = targetLamp * (this.nightLightScales.get(pt) ?? 1.0);
-    }
-    for (const bm of this.lampBulbMats) {
-      const bScale = this.lampBulbScales.get(bm) ?? 1.0;
-      bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
-    }
-    for (const wm of this.windowMats) {
-      const wScale = this.windowMatScales.get(wm) ?? 1.0;
-      wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
+    this.updateNightLightPool(dt, targetLamp);
+    const lampStateKey = `${lampFactor.toFixed(3)}_${kasBonus.toFixed(3)}_${lampUpgradeBonus.toFixed(2)}`;
+    if (lampStateKey !== this.lastLampStateKey) {
+      this.lastLampStateKey = lampStateKey;
+      for (const bm of this.lampBulbMats) {
+        const bScale = this.lampBulbScales.get(bm) ?? 1.0;
+        bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
+      }
+      for (const wm of this.windowMats) {
+        const wScale = this.windowMatScales.get(wm) ?? 1.0;
+        wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
+      }
     }
     // Update exterior porch / gate / sign-board lights strictly on 17:30–05:30 schedule
     this.updateExteriorLights(dt);
