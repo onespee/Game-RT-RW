@@ -38,8 +38,11 @@ import {
   SlidersHorizontal,
   LayoutGrid,
   Mountain,
+  Activity,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
+import { PerfDebugOverlay } from './components/PerfDebugOverlay';
+import type { PerfDebugStats } from './game/KampungEngine';
 import {
   HORIZON_CREDIT,
   HorizonDebugFrame,
@@ -512,6 +515,14 @@ export default function App() {
   });
   const [debugOverrideCoords, setDebugOverrideCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [horizonDebugFrame, setHorizonDebugFrame] = useState<HorizonDebugFrame | null>(null);
+  const [perfDebug, setPerfDebug] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('oyi_perf_debug_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [perfStats, setPerfStats] = useState<PerfDebugStats | null>(null);
 
   const selectedRoomCenter = useMemo(
     () => rooms.find((r) => r.code === roomCode)?.center,
@@ -1481,6 +1492,7 @@ export default function App() {
           regionLat: regionCenter.lat,
           regionLon: regionCenter.lon,
           horizonDebug,
+          perfDebug,
           debugOverrideCoords,
           damagedFacilities,
           stolenProps,
@@ -1499,6 +1511,7 @@ export default function App() {
           onTrafficEvent: (ev) => onTrafficEventRef.current(ev),
           onFloodChange: setFloodStatus,
           onFpsUpdate: setFpsDisplay,
+          onPerfStats: setPerfStats,
           onAvatarLoadState: setAvatarLoadState,
           onHorizonDebugFrame: setHorizonDebugFrame,
         }
@@ -1609,6 +1622,7 @@ export default function App() {
       regionLat: regionCenter.lat,
       regionLon: regionCenter.lon,
       horizonDebug,
+      perfDebug,
       debugOverrideCoords,
       damagedFacilities,
       stolenProps,
@@ -1656,6 +1670,7 @@ export default function App() {
     regionCenter.lat,
     regionCenter.lon,
     horizonDebug,
+    perfDebug,
     debugOverrideCoords,
     damagedFacilities,
     stolenProps,
@@ -5593,6 +5608,33 @@ export default function App() {
                               </span>
                             </button>
 
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.playTap();
+                                setPerfDebug((prev) => {
+                                  const next = !prev;
+                                  try {
+                                    localStorage.setItem('oyi_perf_debug_v1', next ? '1' : '0');
+                                  } catch {
+                                    // ignore storage errors
+                                  }
+                                  if (!next) setPerfStats(null);
+                                  return next;
+                                });
+                              }}
+                              className={`flex w-full items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[10.5px] font-semibold active:scale-95 ${
+                                perfDebug
+                                  ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
+                                  : 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
+                              }`}
+                            >
+                              <Activity className="h-3.5 w-3.5 text-emerald-300" />
+                              <span>
+                                {perfDebug ? 'Matikan Debug Performa' : 'Debug Performa (FPS)'}
+                              </span>
+                            </button>
+
                             <p className="pt-1 text-center text-[8.5px] leading-snug text-white/45">
                               {HORIZON_CREDIT}
                             </p>
@@ -5744,6 +5786,22 @@ export default function App() {
                     localStorage.setItem('oyi_horizon_debug_v1', '0');
                   } catch {
                     // ignore
+                  }
+                }}
+              />
+            )}
+
+            {perfDebug && (
+              <PerfDebugOverlay
+                stats={perfStats}
+                onClose={() => {
+                  audio.playTap();
+                  setPerfDebug(false);
+                  setPerfStats(null);
+                  try {
+                    localStorage.setItem('oyi_perf_debug_v1', '0');
+                  } catch {
+                    // ignore storage errors
                   }
                 }}
               />

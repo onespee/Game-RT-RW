@@ -99,7 +99,6 @@ import {
   buildStreetLamp,
   buildTanamanHias,
   buildTanamanSayur,
-  buildTree,
   buildTroublemakerRig,
   buildVehicleMesh,
   buildWarungMadura,
@@ -107,6 +106,10 @@ import {
   CharacterRig,
   createRiverTexture,
 } from './models';
+import {
+  InstancedTreeSystem,
+  pickTreeSpeciesFromSeed,
+} from './treeSystem';
 
 export interface ThreatEventPayload {
   type: 'spawned' | 'hit' | 'defeated' | 'escaped';
@@ -140,8 +143,20 @@ export interface EngineCallbacks {
     connectedDrains: number;
   }) => void;
   onFpsUpdate?: (fps: number) => void;
+  onPerfStats?: (stats: PerfDebugStats | null) => void;
   onAvatarLoadState?: (state: { status: 'idle' | AvatarLoadStatus; presetId: string | null }) => void;
   onHorizonDebugFrame?: (frame: HorizonDebugFrame | null) => void;
+}
+
+export interface PerfDebugStats {
+  fps: number;
+  frameMs: number;
+  calls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  pixelRatio: number;
+  usingComposer: boolean;
 }
 
 export interface EngineStateSync {
@@ -171,6 +186,7 @@ export interface EngineStateSync {
   regionLat?: number;
   regionLon?: number;
   horizonDebug?: boolean;
+  perfDebug?: boolean;
   debugOverrideCoords?: { lat: number; lon: number } | null;
   damagedFacilities?: FacilityDamage[];
   stolenProps?: string[];
@@ -313,6 +329,7 @@ export class KampungEngine {
   private skyDome: SkyDomeHandle;
   private horizonMountains: HorizonMountainsHandle;
   private atmosphereParticles: AtmosphereParticlesHandle;
+  private treeSystem: InstancedTreeSystem;
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -322,6 +339,10 @@ export class KampungEngine {
   private cachedMoonPhase = 0.5;
   private horizonDebugTimer = 0;
   private prevHorizonDebug = false;
+  private prevPerfDebug = false;
+  private perfDebugTimer = 0;
+  private perfDebugAccumTime = 0;
+  private perfDebugAccumFrames = 0;
   private composer: EffectComposer | null = null;
   private bokehPass: BokehPass | null = null;
   private dofFocusCurrent = 11.5;
@@ -845,6 +866,16 @@ export class KampungEngine {
     this.textures = createProceduralTextures(
       this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
     );
+    this.treeSystem = new InstancedTreeSystem(
+      this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
+    );
+    this.treeSystem.setLodConfig({
+      nearDist: 48,
+      farDist: 175,
+      castShadow: !this.isSoftwareGl,
+    });
+    this.scene.add(this.treeSystem.group);
+    this.scene.add(this.treeSystem.proxyGroup);
 
     // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
     this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
@@ -2827,6 +2858,7 @@ export class KampungEngine {
       this.threatSpawnCooldown = 58 + Math.random() * 20;
     }
     this.clearGroup(this.worldGroup);
+    this.treeSystem.clear();
     this.colliders = [];
     this.buildingObjects = [];
     this.walkableMeshes = [];
@@ -5201,17 +5233,19 @@ export class KampungEngine {
         const treeId = `auto_tree_h_${idx}`;
         if (this.overrides[treeId]?.demolished) continue;
         const [tx, tz, ts] = horizonTrees[idx];
-        const tree = buildTree(ts, this.textures, idx + 100);
-        tree.position.set(tx, 0, tz);
-        tree.userData = {
-          buildingId: treeId,
-          targetLabel: `Pohon #${idx + 1}`,
-          targetKind: 'tanaman_hias' as BuildingKind,
-        };
-        this.worldGroup.add(tree);
-        this.buildingObjects.push(tree);
+        const proxy = this.treeSystem.addTree({
+          id: treeId,
+          label: `Pohon #${idx + 1}`,
+          species: pickTreeSpeciesFromSeed(idx + 100, false),
+          x: tx,
+          z: tz,
+          scale: ts * 0.85,
+          seed: idx + 100,
+        });
+        this.buildingObjects.push(proxy);
       }
 
+      this.treeSystem.finalize(this.playerX, this.playerZ);
       this.flushExteriorLightInstances();
       this.applyTaskVisuals();
       this.rebuildTraffic();
@@ -5599,16 +5633,17 @@ export class KampungEngine {
     bananaSpots.forEach(([bx, bz, bh, br], idx) => {
       const pid = `prop_pisang_${idx + 1}`;
       if (this.overrides[pid]?.demolished) return;
-      const banana = createAsiaPropGroup(ASIA_MODEL_URLS.bananaPlant, bh);
-      banana.position.set(bx, 0, bz);
-      banana.rotation.y = br;
-      banana.userData = {
-        buildingId: pid,
-        targetLabel: `Pohon Pisang #${idx + 1}`,
-        targetKind: 'tanaman_hias' as BuildingKind,
-      };
-      this.worldGroup.add(banana);
-      this.buildingObjects.push(banana);
+      const proxy = this.treeSystem.addTree({
+        id: pid,
+        label: `Pohon Pisang #${idx + 1}`,
+        species: 'pisang',
+        x: bx,
+        z: bz,
+        scale: Math.max(0.75, bh / 3.15),
+        rotY: br,
+        seed: 500 + idx,
+      });
+      this.buildingObjects.push(proxy);
     });
 
     // Street lamps (key center lamp doubles as Pemuda's role task!)
@@ -5666,16 +5701,18 @@ export class KampungEngine {
       const treeId = `auto_tree_r_${idx}`;
       if (this.overrides[treeId]?.demolished) continue;
       const [tx, tz, ts] = treeRing[idx];
-      const tree = buildTree(ts, this.textures, idx + 1);
-      tree.position.set(tx, 0, tz);
-      tree.userData = {
-        buildingId: treeId,
-        targetLabel: `Pohon #${idx + 1}`,
-        targetKind: 'tanaman_hias' as BuildingKind,
-      };
-      this.worldGroup.add(tree);
-      this.buildingObjects.push(tree);
+      const proxy = this.treeSystem.addTree({
+        id: treeId,
+        label: `Pohon #${idx + 1}`,
+        species: pickTreeSpeciesFromSeed(idx + 1, true),
+        x: tx,
+        z: tz,
+        scale: ts,
+        seed: idx + 1,
+      });
+      this.buildingObjects.push(proxy);
     }
+    this.treeSystem.finalize(this.playerX, this.playerZ);
 
     // GPU-instanced crossed grass tufts field (2 draw calls total, varied scale & natural color tints)
     {
@@ -7312,6 +7349,9 @@ export class KampungEngine {
     // Animated sprite-sequence steam/smoke wisps (warung, bakso cart, damaged facilities)
     this.updateSteamParticles(dt, elapsed);
 
+    // Instanced trees wind sway shader uniform & 3-tier distance LOD
+    this.treeSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
+
     // Sync subtle bloom & cinematic color grading
     if (this.bloomPass) {
       const targetStrength = isRain
@@ -8162,10 +8202,48 @@ export class KampungEngine {
         this.callbacks.onHorizonDebugFrame?.(null);
       }
 
+      if (this.state.perfDebug) {
+        if (!this.prevPerfDebug) {
+          this.prevPerfDebug = true;
+          this.perfDebugTimer = 0.35;
+          this.perfDebugAccumTime = 0;
+          this.perfDebugAccumFrames = 0;
+          this.renderer.info.autoReset = false;
+        }
+        this.renderer.info.reset();
+      } else if (this.prevPerfDebug) {
+        this.prevPerfDebug = false;
+        this.renderer.info.autoReset = true;
+        this.callbacks.onPerfStats?.(null);
+      }
+
       if (useComposer && this.composer) {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
+      }
+
+      if (this.state.perfDebug) {
+        this.perfDebugTimer += rawDt;
+        this.perfDebugAccumTime += rawDt;
+        this.perfDebugAccumFrames += 1;
+        if (this.perfDebugTimer >= 0.35) {
+          const avgDt = this.perfDebugAccumTime / Math.max(1, this.perfDebugAccumFrames);
+          const fps = Math.max(1, Math.min(144, Math.round(1 / Math.max(avgDt, 1e-4))));
+          this.perfDebugTimer = 0;
+          this.perfDebugAccumTime = 0;
+          this.perfDebugAccumFrames = 0;
+          this.callbacks.onPerfStats?.({
+            fps,
+            frameMs: Math.round(avgDt * 10000) / 10,
+            calls: this.renderer.info.render.calls,
+            triangles: this.renderer.info.render.triangles,
+            geometries: this.renderer.info.memory.geometries,
+            textures: this.renderer.info.memory.textures,
+            pixelRatio: this.renderer.getPixelRatio(),
+            usingComposer: Boolean(useComposer && this.composer),
+          });
+        }
       }
     } catch (err) {
       console.error('[KampungEngine] tick error:', err);
@@ -8410,6 +8488,8 @@ export class KampungEngine {
     this.skyDome.dispose();
     this.horizonMountains.dispose();
     this.atmosphereParticles.dispose();
+    this.scene.remove(this.treeSystem.group, this.treeSystem.proxyGroup);
+    this.treeSystem.dispose();
     this.envTarget?.dispose();
     this.bokehPass?.dispose();
     this.bloomPass?.dispose();
