@@ -18,6 +18,8 @@ import {
 } from '../game/types';
 import { DemolishRequestModal } from './DemolishRequestModal';
 import { BuildingPreviewCanvas } from './BuildingPreviewCanvas';
+import { BuildingCategoryFilter } from './BuildingCategoryFilter';
+import { BuildingCategoryId, matchesBuildingFilter } from '../game/buildingCategories';
 
 interface AdminBuildingModalProps {
   building: MapBuilding;
@@ -114,6 +116,11 @@ export function AdminBuildingModal({
   const [updatingWatt, setUpdatingWatt] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemolish, setShowDemolish] = useState(false);
+  const [kindQuery, setKindQuery] = useState('');
+  const [kindCategory, setKindCategory] = useState<BuildingCategoryId>('semua');
+  const filteredKindOptions = KIND_OPTIONS.filter((opt) =>
+    matchesBuildingFilter(opt, kindCategory, kindQuery)
+  );
 
   const showIndoPicker = isHouseKindForStyle(kind) || isRukoKindForStyle(kind);
   const validStyleSet = isRukoKindForStyle(kind) ? RUKO_STYLE_SET : HOUSE_STYLE_SET;
@@ -347,33 +354,56 @@ export function AdminBuildingModal({
             </div>
           )}
 
-          <div>
+          <div className="space-y-1.5">
             <span className="text-xs font-semibold text-white/80">Jenis Bangunan 3D</span>
-            <div className="mt-1 grid grid-cols-2 gap-1.5">
-              {KIND_OPTIONS.map((opt) => {
-                const active = kind === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setKind(opt.id)}
-                    className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
-                      active
-                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                        : 'border-white/12 bg-[#1e2733] text-white/85 hover:bg-[#273342]'
-                    }`}
-                  >
-                    <p className="text-xs font-bold leading-tight">{opt.label}</p>
-                    <p
-                      className={`text-[10px] leading-tight mt-0.5 ${
-                        active ? 'text-[#12161c]/75' : 'text-white/50'
+            <BuildingCategoryFilter
+              query={kindQuery}
+              onQueryChange={setKindQuery}
+              category={kindCategory}
+              onCategoryChange={setKindCategory}
+              accent="amber"
+            />
+            <div className="thin-scroll mt-1 grid max-h-[210px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+              {filteredKindOptions.length > 0 ? (
+                filteredKindOptions.map((opt) => {
+                  const active = kind === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setKind(opt.id)}
+                      className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                          : 'border-white/12 bg-[#1e2733] text-white/85 hover:bg-[#273342]'
                       }`}
                     >
-                      {opt.note}
-                    </p>
+                      <p className="text-xs font-bold leading-tight">{opt.label}</p>
+                      <p
+                        className={`text-[10px] leading-tight mt-0.5 ${
+                          active ? 'text-[#12161c]/75' : 'text-white/50'
+                        }`}
+                      >
+                        {opt.note}
+                      </p>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="col-span-2 rounded-xl border border-white/10 bg-[#1e2733]/60 px-3 py-3 text-center text-[11px] text-white/65">
+                  Tidak ada bangunan yang cocok.{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKindQuery('');
+                      setKindCategory('semua');
+                    }}
+                    className="font-bold text-[#f2b705] underline"
+                  >
+                    Tampilkan semua
                   </button>
-                );
-              })}
+                </div>
+              )}
             </div>
           </div>
 

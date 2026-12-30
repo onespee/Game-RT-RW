@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { DemolishRequestModal } from './DemolishRequestModal';
 import { BuildingPreviewCanvas } from './BuildingPreviewCanvas';
+import { BuildingCategoryFilter } from './BuildingCategoryFilter';
+import { BuildingCategoryId, matchesBuildingFilter } from '../game/buildingCategories';
 import {
   BRIDGE_STYLE_OPTIONS,
   BUILDING_COLOR_PRESETS,
@@ -711,6 +713,11 @@ export function FullMapModal({
     catalogCategory === 'semua'
       ? MODEL_CATALOG
       : MODEL_CATALOG.filter((m) => m.category === catalogCategory);
+  const [buildingKindQuery, setBuildingKindQuery] = useState('');
+  const [buildingKindCategory, setBuildingKindCategory] = useState<BuildingCategoryId>('semua');
+  const filteredKindOptions = KIND_OPTIONS.filter((opt) =>
+    matchesBuildingFilter(opt, buildingKindCategory, buildingKindQuery)
+  );
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -2230,25 +2237,47 @@ export function FullMapModal({
             <div className="space-y-2">
               {!draftBuilding ? (
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap gap-1">
-                    {KIND_OPTIONS.map((opt) => {
-                      const active = lastKind === opt.id;
-                      const rw = BUILDING_REWARDS[opt.id]?.reward ?? 0;
-                      return (
+                  <BuildingCategoryFilter
+                    query={buildingKindQuery}
+                    onQueryChange={setBuildingKindQuery}
+                    category={buildingKindCategory}
+                    onCategoryChange={setBuildingKindCategory}
+                  />
+                  <div className="thin-scroll flex max-h-[104px] flex-wrap gap-1 overflow-y-auto pr-0.5">
+                    {filteredKindOptions.length > 0 ? (
+                      filteredKindOptions.map((opt) => {
+                        const active = lastKind === opt.id;
+                        const rw = BUILDING_REWARDS[opt.id]?.reward ?? 0;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setLastKind(opt.id)}
+                            className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors whitespace-nowrap ${
+                              active
+                                ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
+                                : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                            }`}
+                          >
+                            {opt.label} (+{formatRupiah(rw)})
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="w-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-center text-[10px] text-white/65">
+                        Tidak ditemukan.{' '}
                         <button
-                          key={opt.id}
                           type="button"
-                          onClick={() => setLastKind(opt.id)}
-                          className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors whitespace-nowrap ${
-                            active
-                              ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
-                              : 'border-white/15 bg-white/5 text-white/80'
-                          }`}
+                          onClick={() => {
+                            setBuildingKindQuery('');
+                            setBuildingKindCategory('semua');
+                          }}
+                          className="font-bold text-[#4ade80] underline"
                         >
-                          {opt.label} (+{formatRupiah(rw)})
+                          Reset
                         </button>
-                      );
-                    })}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -2340,55 +2369,77 @@ export function FullMapModal({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-3 gap-1">
-                    {KIND_OPTIONS.map((opt) => {
-                      const active = draftBuilding.kind === opt.id;
-                      return (
+                  <BuildingCategoryFilter
+                    query={buildingKindQuery}
+                    onQueryChange={setBuildingKindQuery}
+                    category={buildingKindCategory}
+                    onCategoryChange={setBuildingKindCategory}
+                  />
+                  <div className="thin-scroll grid max-h-[126px] grid-cols-2 sm:grid-cols-3 gap-1 overflow-y-auto pr-0.5">
+                    {filteredKindOptions.length > 0 ? (
+                      filteredKindOptions.map((opt) => {
+                        const active = draftBuilding.kind === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setDraftBuilding((prev) => {
+                                if (!prev) return null;
+                                const nextSize =
+                                  opt.id === 'aset_3d'
+                                    ? {
+                                        width: selectedCatalogSpec.width,
+                                        depth: selectedCatalogSpec.depth,
+                                      }
+                                    : getDefaultSizeForKind(opt.id);
+                                return {
+                                  ...prev,
+                                  kind: opt.id,
+                                  height: opt.id === 'aset_3d' ? selectedCatalogSpec.height : opt.defaultH,
+                                  style:
+                                    opt.id === 'aset_3d'
+                                      ? `glb:${selectedCatalogSpec.id}`
+                                      : prev.style,
+                                  label:
+                                    opt.id === 'aset_3d'
+                                      ? selectedCatalogSpec.label
+                                      : !prev.label.trim() && opt.id === 'minimarket'
+                                        ? 'Indomaret'
+                                        : !prev.label.trim() && opt.id === 'warung_madura'
+                                          ? 'Warung Madura 24 Jam'
+                                          : !prev.label.trim() && isCommercialKind(opt.id)
+                                            ? COMMERCIAL_META[opt.id].defaultLabel
+                                            : prev.label,
+                                  ...nextSize,
+                                };
+                              })
+                            }
+                            className={`rounded-lg border px-1.5 py-1 text-[10px] font-bold transition-colors truncate ${
+                              active
+                                ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
+                                : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                            }`}
+                          >
+                            {opt.label} · +{formatRupiah(BUILDING_REWARDS[opt.id]?.reward ?? 0)}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="col-span-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-center text-[10px] text-white/65">
+                        Tidak ditemukan.{' '}
                         <button
-                          key={opt.id}
                           type="button"
-                          onClick={() =>
-                            setDraftBuilding((prev) => {
-                              if (!prev) return null;
-                              const nextSize =
-                                opt.id === 'aset_3d'
-                                  ? {
-                                      width: selectedCatalogSpec.width,
-                                      depth: selectedCatalogSpec.depth,
-                                    }
-                                  : getDefaultSizeForKind(opt.id);
-                              return {
-                                ...prev,
-                                kind: opt.id,
-                                height: opt.id === 'aset_3d' ? selectedCatalogSpec.height : opt.defaultH,
-                                style:
-                                  opt.id === 'aset_3d'
-                                    ? `glb:${selectedCatalogSpec.id}`
-                                    : prev.style,
-                                label:
-                                  opt.id === 'aset_3d'
-                                    ? selectedCatalogSpec.label
-                                    : !prev.label.trim() && opt.id === 'minimarket'
-                                      ? 'Indomaret'
-                                      : !prev.label.trim() && opt.id === 'warung_madura'
-                                        ? 'Warung Madura 24 Jam'
-                                        : !prev.label.trim() && isCommercialKind(opt.id)
-                                          ? COMMERCIAL_META[opt.id].defaultLabel
-                                          : prev.label,
-                                ...nextSize,
-                              };
-                            })
-                          }
-                          className={`rounded-lg border px-1.5 py-1 text-[10px] font-bold transition-colors truncate ${
-                            active
-                              ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
-                              : 'border-white/15 bg-white/5 text-white/80'
-                          }`}
+                          onClick={() => {
+                            setBuildingKindQuery('');
+                            setBuildingKindCategory('semua');
+                          }}
+                          className="font-bold text-[#4ade80] underline"
                         >
-                          {opt.label} · +{formatRupiah(BUILDING_REWARDS[opt.id]?.reward ?? 0)}
+                          Reset
                         </button>
-                      );
-                    })}
+                      </div>
+                    )}
                   </div>
                   {draftBuilding.kind === 'aset_3d' && (
                     <div className="space-y-1.5 rounded-xl border border-[#a855f7]/35 bg-[#120e1c]/90 p-2">
