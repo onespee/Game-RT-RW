@@ -451,7 +451,7 @@ export function CaturGame({
       setHistory([]);
       setSelected(null);
       finishedNotifiedRef.current = false;
-      setLastMoveNote(myColor === 'w' ? 'Giliran Anda (Putih).' : `Menunggu ${opponentName} (Putih).`);
+      setLastMoveNote(myColor === 'w' ? 'Giliran Anda (Putih).' : `Sek loading, woles... Menunggu ${opponentName} (Putih).`);
       if (broadcast && mode === 'multiplayer' && onSendAction) {
         onSendAction({ kind: 'chess_reset' });
       }

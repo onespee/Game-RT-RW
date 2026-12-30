@@ -119,7 +119,7 @@ export function HorizonDebugOverlay({
             Tile:{' '}
             {frame
               ? frame.status === 'loading'
-                ? 'Memuat...'
+                ? 'Sek loading, woles...'
                 : frame.status === 'error'
                   ? 'Gagal'
                   : `${frame.tilesLoaded}/${frame.tilesTotal} (${frame.maxElevDeg}°)`

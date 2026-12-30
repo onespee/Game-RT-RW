@@ -230,7 +230,7 @@ export function BalaiRtModal({
                           onClick={() => onInvitePeer(selectedGame, p.id, p.name)}
                           className="rounded-md bg-[#38bdf8] px-2.5 py-1 text-[11px] font-bold text-[#0f172a]"
                         >
-                          {waitingInviteTo === p.id ? 'Menunggu...' : 'Ajak Main'}
+                          {waitingInviteTo === p.id ? 'Sek loading, woles...' : 'Ajak Main'}
                         </button>
                       </div>
                     </div>

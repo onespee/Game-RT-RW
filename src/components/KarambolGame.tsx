@@ -333,7 +333,7 @@ export function KarambolGame({
       setWinner(null);
       setIsMoving(false);
       placeStrikerForTurn(0, SIZE / 2);
-      setStatusText(mySeat === 0 ? 'Giliran Anda (Putih).' : `Menunggu ${opponentName} (Putih).`);
+      setStatusText(mySeat === 0 ? 'Giliran Anda (Putih).' : `Sek loading, woles... Menunggu ${opponentName} (Putih).`);
       if (broadcast && mode === 'multiplayer' && onSendAction) {
         onSendAction({ kind: 'karambol_reset' });
       }

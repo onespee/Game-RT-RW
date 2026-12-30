@@ -955,7 +955,7 @@ export function AdminReviewModal({
                     className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[#38bdf8] px-3 text-xs font-extrabold text-[#0f172a] hover:bg-[#7dd3fc] active:scale-[0.99] disabled:opacity-60"
                   >
                     <FileDown className="h-3.5 w-3.5" />
-                    {exportingDocx ? 'Menyiapkan dokumen...' : 'Unduh Obrolan (.docx)'}
+                    {exportingDocx ? 'Sek loading, woles...' : 'Unduh Obrolan (.docx)'}
                   </button>
                   {exportNotice && (
                     <p
@@ -1023,7 +1023,7 @@ export function AdminReviewModal({
                   className="h-11 w-full rounded-xl bg-[#25a366] text-sm font-bold text-white disabled:opacity-60"
                 >
                   {authBusy
-                    ? 'Memproses...'
+                    ? 'Sek loading, woles...'
                     : adminStatus.source === 'unclaimed'
                       ? 'Simpan & Masuk Pak Wali'
                       : 'Masuk Pak Wali'}

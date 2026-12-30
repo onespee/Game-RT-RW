@@ -291,7 +291,7 @@ export function AdTransformBar({
         >
           <Check className="h-4 w-4" />
           {state.saving
-            ? 'Menyimpan...'
+            ? 'Sek loading, woles...'
             : state.isDraft
               ? 'Pakai Posisi & Ukuran Ini'
               : 'Simpan Posisi Iklan'}

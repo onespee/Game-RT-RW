@@ -579,7 +579,7 @@ export function AdminAdsModal({
                     <div className="flex items-center gap-2">
                       <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20">
                         <Upload className="h-3.5 w-3.5" />
-                        <span>{uploading ? 'Mengunggah...' : 'Unggah Gambar'}</span>
+                        <span>{uploading ? 'Sek loading, woles...' : 'Unggah Gambar'}</span>
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
@@ -623,7 +623,7 @@ export function AdminAdsModal({
                     <div className="flex items-center gap-2">
                       <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20">
                         <Film className="h-3.5 w-3.5" />
-                        <span>{uploading ? 'Mengunggah...' : 'Unggah MP4 / WebM'}</span>
+                        <span>{uploading ? 'Sek loading, woles...' : 'Unggah MP4 / WebM'}</span>
                         <input
                           type="file"
                           accept="video/mp4,video/webm"
@@ -649,7 +649,7 @@ export function AdminAdsModal({
                     <div className="flex items-center gap-2">
                       <label className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20">
                         <Plus className="h-3.5 w-3.5" />
-                        <span>{uploading ? 'Mengunggah...' : 'Tambah Slide'}</span>
+                        <span>{uploading ? 'Sek loading, woles...' : 'Tambah Slide'}</span>
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
@@ -866,7 +866,7 @@ export function AdminAdsModal({
                   disabled={busy || uploading}
                   className="rounded-xl bg-[#fcd34d] px-4 py-1.5 text-xs font-bold text-[#151b23] hover:bg-[#fde047] disabled:opacity-50"
                 >
-                  {busy ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Pasang Iklan'}
+                  {busy ? 'Sek loading, woles...' : editingId ? 'Simpan Perubahan' : 'Pasang Iklan'}
                 </button>
               </div>
             </form>

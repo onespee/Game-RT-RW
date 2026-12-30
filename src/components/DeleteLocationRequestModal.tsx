@@ -170,7 +170,7 @@ export function DeleteLocationRequestModal({
               <Trash2 className="h-3.5 w-3.5" />
               <span>
                 {busy
-                  ? 'Memproses...'
+                  ? 'Sek loading, woles...'
                   : isAdmin
                     ? 'Hapus Sekarang'
                     : 'Kirim Pengajuan'}

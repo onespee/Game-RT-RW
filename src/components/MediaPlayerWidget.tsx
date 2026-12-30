@@ -653,7 +653,7 @@ export function MediaPlayerWidget({
                         {activeStation.name}
                       </p>
                       <p className="text-[10px] text-white/65">
-                        {radioBusy ? 'Menghubungkan...' : 'Sedang diputar'}
+                        {radioBusy ? 'Sek loading, woles...' : 'Sedang diputar'}
                       </p>
                     </div>
                     <button

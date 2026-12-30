@@ -455,7 +455,7 @@ export function CreateLocationModal({
                   className="flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-[#6ee7b7] disabled:opacity-50"
                 >
                   <LocateFixed className="h-3 w-3" />
-                  <span>{locating ? 'Mencari...' : 'GPS'}</span>
+                  <span>{locating ? 'Sek loading, woles...' : 'GPS'}</span>
                 </button>
               </div>
             </div>

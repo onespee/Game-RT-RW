@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
+import { LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
 import type { PerfDebugStats } from './game/KampungEngine';
 import {
   HORIZON_CREDIT,
@@ -3937,7 +3938,7 @@ export default function App() {
         setEditingBuilding(null);
         showToast({
           title: 'Usulan terkirim!',
-          body: 'Menunggu persetujuan Pak Wali sebelum bangunan berubah di peta.',
+          body: `${LOADING_TEXT} Menunggu persetujuan Pak Wali sebelum bangunan berubah di peta.`,
           tone: 'good',
         });
         return null;
@@ -3980,7 +3981,7 @@ export default function App() {
         setProposals(res.proposals);
         showToast({
           title: 'Permohonan ijin terkirim!',
-          body: 'Menunggu persetujuan Pak Wali sebelum bangunan dihancurkan.',
+          body: `${LOADING_TEXT} Menunggu persetujuan Pak Wali sebelum bangunan dihancurkan.`,
           tone: 'good',
         });
         return null;
@@ -4243,7 +4244,7 @@ export default function App() {
     if (!sent) {
       showToast({
         title: 'Koneksi sedang terputus',
-        body: 'Menunggu tersambung ulang ke ruang RT...',
+        body: `${LOADING_TEXT} Menunggu tersambung ulang ke ruang RT...`,
         tone: 'warn',
       });
     }
@@ -5324,6 +5325,10 @@ export default function App() {
         {/* Dedicated Isolated WebGL Mount */}
         <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
+        {engineWanted && !engineReady && !contextLost && screen !== 'title' && (
+          <LoadingOverlay subtitle="Menyiapkan dunia 3D Dinoyo..." />
+        )}
+
         {contextLost && (
           <div className="pointer-events-auto absolute inset-0 z-[80] flex flex-col items-center justify-center bg-[#12161c] p-6 text-center">
             <p className="font-display text-lg font-bold text-white">Tampilan 3D dijeda</p>
@@ -5735,7 +5740,7 @@ export default function App() {
                                   >
                                     <FileDown className="h-3.5 w-3.5 shrink-0" />
                                     <span className="truncate">
-                                      {exportingDocx ? 'Membuat...' : 'Obrolan .docx'}
+                                      {exportingDocx ? LOADING_TEXT : 'Obrolan .docx'}
                                     </span>
                                   </button>
                                 </>
@@ -6181,7 +6186,7 @@ export default function App() {
             )}
 
             {mediaMounted && (
-              <Suspense fallback={null}>
+              <Suspense fallback={mediaOpen ? <LoadingOverlay compact /> : null}>
                 <MediaPlayerWidget
                   open={mediaOpen}
                   onOpen={() => setMediaOpen(true)}
@@ -6532,7 +6537,7 @@ export default function App() {
                     mpRef.current?.sendGameInvite(game, peerId);
                     showToast({
                       title: 'Undangan terkirim',
-                      body: `Menunggu ${peerName} menerima ${game === 'karambol' ? 'Karambol' : 'Catur'}.`,
+                      body: `${LOADING_TEXT} Menunggu ${peerName} menerima ${game === 'karambol' ? 'Karambol' : 'Catur'}.`,
                       tone: 'info',
                     });
                   }}
@@ -6657,7 +6662,7 @@ export default function App() {
             )}
 
             {fullMapOpen && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <FullMapModal
                 map={mapData}
                 overrides={effectiveOverrides}
@@ -6725,7 +6730,7 @@ export default function App() {
             )}
 
             {editingBuilding && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <AdminBuildingModal
                 building={editingBuilding}
                 existing={overrides[editingBuilding.id]}
@@ -6983,7 +6988,7 @@ export default function App() {
                     className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#4ade80] text-xs font-bold text-[#0e1f14] active:scale-[0.98] disabled:opacity-60"
                   >
                     <Check className="h-4 w-4" />
-                    {transformingBuilding.saving ? 'Menyimpan...' : 'Simpan Posisi'}
+                    {transformingBuilding.saving ? LOADING_TEXT : 'Simpan Posisi'}
                   </button>
                 </div>
               </div>
@@ -7152,14 +7157,14 @@ export default function App() {
                     className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#38bdf8] text-xs font-bold text-[#082f49] active:scale-[0.98] disabled:opacity-60"
                   >
                     <Check className="h-4 w-4" />
-                    {editingRoad.saving ? 'Menyimpan...' : 'Simpan Lebar'}
+                    {editingRoad.saving ? LOADING_TEXT : 'Simpan Lebar'}
                   </button>
                 </div>
               </div>
             )}
 
             {demolishTarget && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <DemolishRequestModal
                 buildingId={demolishTarget.id}
                 buildingLabel={demolishTarget.label}
@@ -7340,7 +7345,7 @@ export default function App() {
             )}
 
             {miniGame && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <MiniGameBar
                   miniGame={miniGame}
                   onTap={handleMiniGameTap}
@@ -7350,7 +7355,7 @@ export default function App() {
             )}
 
             {dialogue && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <DialoguePanel
                   session={dialogue}
                   dompet={dompet}
@@ -7361,7 +7366,7 @@ export default function App() {
             )}
 
             {phoneOpen && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<LoadingOverlay compact />}>
                 <PhoneDrawer
                   messages={messages}
                   missions={missions}
@@ -7402,7 +7407,7 @@ export default function App() {
 
         {/* Day Summary Modal */}
         {screen === 'summary' && summaryData && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <DaySummaryModal
               summary={summaryData}
               onNextDay={() =>
@@ -7425,7 +7430,7 @@ export default function App() {
 
         {/* Global Location & Admin Modals (accessible from both TitleScreen and Gameplay) */}
         {createLocationOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <CreateLocationModal
               defaultCreatorName={playerName.trim() || authUser?.name || ''}
               onCreate={handleCreateLocation}
@@ -7435,7 +7440,7 @@ export default function App() {
         )}
 
         {deleteTargetRoom && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <DeleteLocationRequestModal
               room={deleteTargetRoom}
               isAdmin={adminStatus.authenticated}
@@ -7448,7 +7453,7 @@ export default function App() {
         )}
 
         {reviewOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <AdminReviewModal
               map={mapData}
               proposals={proposals}
@@ -7472,7 +7477,7 @@ export default function App() {
         )}
 
         {announcementModalOpen && announcements.length > 0 && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <MayorAnnouncementModal
               announcements={announcements}
               highlightId={highlightAnnouncementId}
@@ -7501,7 +7506,7 @@ export default function App() {
         )}
 
         {adsModalOpen && adminStatus.authenticated && adminToken && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <AdminAdsModal
               open={adsModalOpen}
               onClose={() => {
@@ -7522,7 +7527,7 @@ export default function App() {
         )}
 
         {activeAdInfo && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingOverlay compact />}>
             <AdInfoPopup
               slot={activeAdInfo}
               onClose={() => setActiveAdInfo(null)}

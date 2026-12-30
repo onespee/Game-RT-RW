@@ -600,7 +600,7 @@ export function TitleScreen({
                 )
               ) : authConfigLoading ? (
                 <div className="flex min-w-0 items-center justify-between gap-2 text-[10px] text-white/60">
-                  <span className="min-w-0 truncate">Memeriksa login Google...</span>
+                  <span className="min-w-0 truncate">Sek loading, woles...</span>
                   <span className="shrink-0 font-semibold text-white/55">Tunggu</span>
                 </div>
               ) : authConfig.configured ? (
@@ -623,9 +623,9 @@ export function TitleScreen({
                   ) : (
                     <p className="max-w-full text-center text-[10px] leading-snug text-white/50">
                       {authBusy
-                        ? 'Memverifikasi akun Google...'
+                        ? 'Sek loading, woles...'
                         : gisState === 'loading'
-                          ? 'Memuat tombol login Google...'
+                          ? 'Sek loading, woles...'
                           : 'Masuk Gmail agar progres tersimpan, atau lanjut sebagai tamu.'}
                     </p>
                   )}
@@ -1132,7 +1132,7 @@ export function TitleScreen({
                       {avatarLoadState?.status === 'loading' && (
                         <div className="flex items-center gap-2 rounded-lg border border-[#f2b705]/35 bg-[#f2b705]/12 px-2.5 py-1.5 text-[10px] font-semibold text-[#fcd34d]">
                           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                          <span>Memuat model 3D karakter...</span>
+                          <span>Sek loading, woles...</span>
                         </div>
                       )}
 

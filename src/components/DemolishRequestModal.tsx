@@ -245,7 +245,7 @@ export function DemolishRequestModal({
                 className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-500 text-xs font-bold text-white active:scale-[0.98] disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                {busy ? 'Mengirim...' : 'Kirim Ijin ke Pak Wali'}
+                {busy ? 'Sek loading, woles...' : 'Kirim Ijin ke Pak Wali'}
               </button>
             </div>
           </form>

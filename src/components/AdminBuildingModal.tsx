@@ -442,7 +442,7 @@ export function AdminBuildingModal({
             className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#f2b705] text-sm font-bold text-[#12161c] active:scale-[0.98] disabled:opacity-60"
           >
             <Check className="h-4 w-4" />
-            {submitting ? 'Menyimpan...' : 'Simpan Label'}
+            {submitting ? 'Sek loading, woles...' : 'Simpan Label'}
           </button>
         </div>
       </form>
