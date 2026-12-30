@@ -3705,7 +3705,18 @@ export class KampungEngine {
           const uz = dz / len;
           const nx = dz / len;
           const nz = -dx / len;
-          const cuts = getTrotoarCutsForSegment(a.x, a.z, ux, uz, nx, nz, len, r.width, gangMouths);
+          const cuts = getTrotoarCutsForSegment(
+            a.x,
+            a.z,
+            ux,
+            uz,
+            nx,
+            nz,
+            len,
+            r.width,
+            gangMouths,
+            gangRoadsForMouths
+          );
           const spans = subtractCutIntervals(0, len, cuts, 0.25);
           const kampungSide = detectKampungSide(r.id, mx, mz, ux, uz, nx, nz, r.width * 0.5);
           const roadSide: 1 | -1 = kampungSide === 1 ? -1 : 1;
@@ -4191,8 +4202,9 @@ export class KampungEngine {
     if (gangMouths.length > 0) {
       const apronGroup = new THREE.Group();
       apronGroup.name = 'gang_mouth_aprons';
+      const apronLen = this.worldScale > 1.2 ? 4.8 : 3.2;
       for (const gm of gangMouths) {
-        const apronGeo = buildGangMouthApronGeo(gm, 3.2);
+        const apronGeo = buildGangMouthApronGeo(gm, apronLen);
         const apronMesh = new THREE.Mesh(apronGeo, this.hexPaving.material);
         apronMesh.receiveShadow = true;
         apronGroup.add(apronMesh);

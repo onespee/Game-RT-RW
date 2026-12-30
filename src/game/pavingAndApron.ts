@@ -554,25 +554,38 @@ export function classifyRoadKind(r: MapRoad): {
   isArterial: boolean;
   isGang: boolean;
 } {
-  const isTrotoar = r.kind === 'trotoar';
-  const isSungai = r.kind === 'sungai';
-  const isSaluran = r.kind === 'saluran_air';
-  const isGangKecil = r.kind === 'gang_kecil';
-  const isSpecial = isTrotoar || isSungai || isSaluran || isGangKecil;
+  const k = r.kind;
+  const isTrotoar = k === 'trotoar';
+  const isSungai = k === 'sungai';
+  const isSaluran = k === 'saluran_air';
+  const isExplicitGang =
+    k === 'gang_kecil' ||
+    k === 'gang_sedang' ||
+    k === 'custom_gang' ||
+    k === 'residential' ||
+    k === 'service' ||
+    k === 'living_street' ||
+    k === 'footway' ||
+    k === 'path' ||
+    k === 'pedestrian' ||
+    k === 'alley' ||
+    k === 'track' ||
+    k === 'unclassified';
+  const isSpecial = isTrotoar || isSungai || isSaluran || isExplicitGang;
   const isJalanRaya =
     !isSpecial &&
-    (r.kind === 'jalan_raya' ||
-      r.kind === 'primary' ||
-      r.kind === 'trunk' ||
-      r.kind === 'secondary' ||
-      r.kind === 'tertiary' ||
+    (k === 'jalan_raya' ||
+      k === 'primary' ||
+      k === 'trunk' ||
+      k === 'secondary' ||
+      k === 'tertiary' ||
       (r.width || 0) >= 6.0);
   const isArterial =
     isJalanRaya &&
-    (r.kind === 'jalan_raya' ||
-      r.kind === 'primary' ||
-      r.kind === 'trunk' ||
-      r.kind === 'secondary' ||
+    (k === 'jalan_raya' ||
+      k === 'primary' ||
+      k === 'trunk' ||
+      k === 'secondary' ||
       (r.width || 0) >= 7.5);
   const isGang = !isTrotoar && !isSungai && !isSaluran && !isJalanRaya;
   return { isTrotoar, isSungai, isSaluran, isJalanRaya, isArterial, isGang };
@@ -691,7 +704,7 @@ export function detectGangMouths(
           if (tProj < -0.5 || tProj > ms.len + 0.5) return;
           const signedLat = rx * ms.nx + rz * ms.nz;
           const absLat = Math.abs(signedLat);
-          const maxReach = ms.width * 0.5 + 4.8;
+          const maxReach = ms.width * 0.5 + 7.5;
           if (absLat > maxReach) return;
           // Ensure gang isn't running completely parallel right next to the road
           const sinTheta = Math.abs(inwardX * ms.uz - inwardZ * ms.ux);
@@ -788,7 +801,9 @@ export function subtractCutIntervals(
 }
 
 /**
- * Computes cut intervals along a trotoar segment `(ax,az)->(bx,bz)` caused by any gang mouth.
+ * Computes cut intervals along a trotoar segment `(ax,az)->(bx,bz)` caused by any gang mouth
+ * OR by any gang polyline directly crossing/touching the trotoar segment (handles scaled maps,
+ * curved sidewalks, and player-drawn trotoar beside any road type).
  */
 export function getTrotoarCutsForSegment(
   ax: number,
@@ -799,7 +814,8 @@ export function getTrotoarCutsForSegment(
   nz: number,
   len: number,
   trotoarWidth: number,
-  mouths: GangMouth[]
+  mouths: GangMouth[],
+  gangRoads?: Array<{ road: MapRoad; topY: number }>
 ): Array<[number, number]> {
   const cuts: Array<[number, number]> = [];
   const midX = ax + ux * (len * 0.5);
@@ -818,11 +834,60 @@ export function getTrotoarCutsForSegment(
     const tProj = rx * ux + rz * uz;
     if (tProj < -m.cutHalfAlongRoad - 1.0 || tProj > len + m.cutHalfAlongRoad + 1.0) continue;
     const lat = Math.abs(rx * nx + rz * nz);
-    // Trotoar runs alongside road edge: allow up to roadHalfWidth + trotoarWidth + 2.6m
-    if (lat <= m.roadHalfWidth + trotoarWidth + 2.6) {
+    // Trotoar runs alongside road edge (generous for 1.55x scaled maps!)
+    if (lat <= m.roadHalfWidth + trotoarWidth + 4.5) {
       cuts.push([tProj - m.cutHalfAlongRoad, tProj + m.cutHalfAlongRoad]);
     }
   }
+
+  // Also detect direct gang <-> trotoar intersections and endpoints so no sidewalk ever stays blocked
+  if (gangRoads && gangRoads.length > 0) {
+    const bx = ax + ux * len;
+    const bz = az + uz * len;
+    for (const { road } of gangRoads) {
+      const pts = road.points;
+      if (pts.length < 2) continue;
+      const gWidth = Math.max(1.4, road.width || 3.2);
+      const cutHalfWidth = gWidth * 0.5 + 0.3;
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ga = pts[i];
+        const gb = pts[i + 1];
+        const gdx = gb.x - ga.x;
+        const gdz = gb.z - ga.z;
+        const glen = Math.hypot(gdx, gdz);
+        if (glen < 0.25) continue;
+        const gux = gdx / glen;
+        const guz = gdz / glen;
+
+        const sinTheta = Math.abs(gux * uz - guz * ux);
+        if (sinTheta < 0.3) continue;
+        const cutHalfAlong = Math.min(gWidth * 1.45, cutHalfWidth / Math.max(0.52, sinTheta));
+
+        const hit = segmentIntersect2D(ax, az, bx, bz, ga.x, ga.z, gb.x, gb.z);
+        if (hit) {
+          const tProj = hit.t * len;
+          cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+          continue;
+        }
+
+        // Check if gang endpoint touches/stops right inside or beside this trotoar
+        const checkEp = (ep: { x: number; z: number }) => {
+          const rx = ep.x - ax;
+          const rz = ep.z - az;
+          const tProj = rx * ux + rz * uz;
+          if (tProj < -cutHalfAlong - 0.5 || tProj > len + cutHalfAlong + 0.5) return;
+          const absLat = Math.abs(rx * nx + rz * nz);
+          if (absLat <= trotoarWidth * 0.5 + 2.5) {
+            cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+          }
+        };
+        if (i === 0) checkEp(ga);
+        if (i === pts.length - 2) checkEp(gb);
+      }
+    }
+  }
+
   return cuts;
 }
 
