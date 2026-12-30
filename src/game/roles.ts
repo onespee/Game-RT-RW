@@ -686,6 +686,7 @@ export interface BuildStartOption {
 }
 
 export const BUILD_START_OPTIONS: BuildStartOption[] = [
+  { id: 'explore', label: 'Keliling dulu', reward: 0 },
   { id: 'rumah_pemain', label: 'Rumah Anda', reward: BUILDING_REWARDS.rumah_pemain.reward },
   { id: 'house', label: 'Rumah Warga', reward: BUILDING_REWARDS.house.reward },
   { id: 'road', label: 'Jalan Gang', reward: ROAD_BUILD_REWARD },
@@ -697,7 +698,6 @@ export const BUILD_START_OPTIONS: BuildStartOption[] = [
   { id: 'gapura', label: 'Gapura', reward: BUILDING_REWARDS.gapura.reward },
   { id: 'billboard', label: 'Billboard', reward: BUILDING_REWARDS.billboard.reward },
   { id: 'ruko', label: 'Ruko', reward: BUILDING_REWARDS.ruko.reward },
-  { id: 'explore', label: 'Keliling dulu', reward: 0 },
 ];
 
 export interface BuildOrderItem {

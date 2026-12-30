@@ -619,7 +619,7 @@ export default function App() {
   const [messages, setMessages] = useState<PhoneMessage[]>(() => createInitialGroupWa('07:05'));
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [fullMapOpen, setFullMapOpen] = useState(false);
-  const [startBuildChoice, setStartBuildChoice] = useState<BuildStartChoice>('rumah_pemain');
+  const [startBuildChoice, setStartBuildChoice] = useState<BuildStartChoice>('explore');
   const [mapInitialTarget, setMapInitialTarget] = useState<BuildStartChoice | null>(null);
   const [mapInitialEditId, setMapInitialEditId] = useState<string | null>(null);
   const [duesPaidMonth, setDuesPaidMonth] = useState<number>(() => loadSave()?.duesPaidMonth ?? 0);
