@@ -689,14 +689,21 @@ function buildConcretePbr(size: number, maxAnisotropy: number) {
   };
 }
 
-export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
-  const grassSet = buildGrassPbr(256, maxAnisotropy);
-  const asphaltSet = buildAsphaltPbr(256, maxAnisotropy);
-  const roofSet = buildRoofPbr(256, maxAnisotropy);
-  const plasterSet = buildPlasterPbr(128, maxAnisotropy);
-  const soilSet = buildSoilPbr(256, maxAnisotropy);
-  const concreteSet = buildConcretePbr(256, maxAnisotropy);
-  const riverNormal = buildRiverNormal(256, maxAnisotropy);
+export function createProceduralTextures(
+  maxAnisotropy: number,
+  options?: { lowMem?: boolean }
+): ProceduralTextures {
+  const lowMem = Boolean(options?.lowMem);
+  const pbrSize = lowMem ? 128 : 256;
+  const plasterSize = lowMem ? 64 : 128;
+  const riverSize = lowMem ? 128 : 256;
+  const grassSet = buildGrassPbr(pbrSize, maxAnisotropy);
+  const asphaltSet = buildAsphaltPbr(pbrSize, maxAnisotropy);
+  const roofSet = buildRoofPbr(pbrSize, maxAnisotropy);
+  const plasterSet = buildPlasterPbr(plasterSize, maxAnisotropy);
+  const soilSet = buildSoilPbr(pbrSize, maxAnisotropy);
+  const concreteSet = buildConcretePbr(pbrSize, maxAnisotropy);
+  const riverNormal = buildRiverNormal(riverSize, maxAnisotropy);
 
   // Sarung plaid motif for Bapak
   const sarC = document.createElement('canvas');

@@ -250,7 +250,14 @@ export const PRESET_CLOTH_TINT_OPTIONS: Array<{ label: string; hex: number; css:
 
 export const PLAYER_MAX_TEX_SIZE = 1024;
 export const NPC_MAX_TEX_SIZE = 512;
+export const LOW_RAM_PLAYER_MAX_TEX_SIZE = 512;
+export const LOW_RAM_NPC_MAX_TEX_SIZE = 256;
 const MAX_CACHED_PRESETS = 3;
+let maxCachedPresetsLimit = MAX_CACHED_PRESETS;
+
+export function setLowMemoryCharCache(enabled: boolean): void {
+  maxCachedPresetsLimit = enabled ? 1 : MAX_CACHED_PRESETS;
+}
 
 const COLOR_TEX_SLOTS = ['map', 'emissiveMap'] as const;
 const DATA_TEX_SLOTS = [
@@ -588,7 +595,7 @@ export function disposeUnusedPresetAssets(forceAll = false): void {
 
   let total = resolvedAssets.size;
   for (const a of unused) {
-    if (total <= MAX_CACHED_PRESETS) break;
+    if (total <= maxCachedPresetsLimit) break;
     disposeCachedAsset(a);
     total -= 1;
   }
@@ -925,6 +932,7 @@ export function attachPresetAvatarToRig(
   isAlive: () => boolean,
   options?: {
     isNpc?: boolean;
+    maxTexOverride?: number;
     onStatus?: (status: AvatarLoadStatus) => void;
   }
 ): void {
@@ -936,7 +944,8 @@ export function attachPresetAvatarToRig(
     return;
   }
 
-  const maxTexSize = options?.isNpc ? NPC_MAX_TEX_SIZE : PLAYER_MAX_TEX_SIZE;
+  const maxTexSize =
+    options?.maxTexOverride ?? (options?.isNpc ? NPC_MAX_TEX_SIZE : PLAYER_MAX_TEX_SIZE);
 
   // Keep procedural body visible while downloading so fallback is seamless
   rig.bodyPivot.visible = true;

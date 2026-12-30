@@ -113,6 +113,10 @@ import {
   saveAppearance,
 } from './game/appearance';
 import {
+  getDefaultGraphicsQuality,
+  GRAPHICS_QUALITY_STORAGE_KEY,
+} from './game/deviceProfile';
+import {
   AuthConfig,
   AuthUser,
   fetchAuthConfig,
@@ -653,19 +657,11 @@ export default function App() {
       return false;
     }
   });
-  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => {
-    try {
-      const saved = localStorage.getItem('oyi_graphics_quality_v1');
-      if (saved === 'rendah' || saved === 'sedang' || saved === 'tinggi') return saved;
-    } catch {
-      // ignore storage errors
-    }
-    const isSmallOrTouch =
-      typeof window !== 'undefined' &&
-      ((typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
-        Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820);
-    return isSmallOrTouch ? 'sedang' : 'tinggi';
-  });
+  const initialGraphicsChoice = useMemo(() => getDefaultGraphicsQuality(), []);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
+    () => initialGraphicsChoice.quality
+  );
+  const autoLowRamNotifiedRef = useRef(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
@@ -933,6 +929,21 @@ export default function App() {
       });
     };
   }, [showToast]);
+
+  useEffect(() => {
+    if (
+      screen === 'playing' &&
+      initialGraphicsChoice.autoLowRam &&
+      !autoLowRamNotifiedRef.current
+    ) {
+      autoLowRamNotifiedRef.current = true;
+      showToast({
+        title: 'Mode super ringan aktif',
+        body: 'Otomatis menyesuaikan RAM perangkat agar tetap lancar. Bisa diubah di menu Grafis.',
+        tone: 'info',
+      });
+    }
+  }, [screen, initialGraphicsChoice.autoLowRam, showToast]);
 
   const showFloodInfoToast = useCallback(() => {
     const missingDrain = !floodStatus.hasRiver || floodStatus.connectedDrains === 0;
@@ -5317,14 +5328,33 @@ export default function App() {
             <p className="mt-1 max-w-[280px] text-xs text-white/65">
               Perangkat sedang memulihkan konteks WebGL. Jika layar tetap hitam, ketuk tombol muat ulang di bawah.
             </p>
-            <button
-              type="button"
-              onClick={handleReloadGame}
-              className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#f2b705] px-4 py-2.5 text-xs font-extrabold text-[#12161c] shadow-lg hover:bg-[#fcd34d] active:scale-95"
-            >
-              <RotateCw className="h-4 w-4" />
-              Muat Ulang Game
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleReloadGame}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#f2b705] px-4 py-2.5 text-xs font-extrabold text-[#12161c] shadow-lg hover:bg-[#fcd34d] active:scale-95"
+              >
+                <RotateCw className="h-4 w-4" />
+                Muat Ulang Game
+              </button>
+              {graphicsQuality !== 'rendah' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, 'rendah');
+                    } catch {
+                      // ignore storage error
+                    }
+                    window.location.reload();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 active:scale-95"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  Gunakan Mode Ringan
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -5803,7 +5833,7 @@ export default function App() {
                                       setGraphicsQuality(opt.id);
                                       engineRef.current?.setGraphicsQuality(opt.id);
                                       try {
-                                        localStorage.setItem('oyi_graphics_quality_v1', opt.id);
+                                        localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, opt.id);
                                       } catch {
                                         // ignore storage errors
                                       }

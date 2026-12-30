@@ -88,8 +88,11 @@ function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
  * Generates a single shared 512px seamless hexagon paving material with albedo + normal map
  * (anisotropy 8, ~20cm per block, varied grays, occasional reddish terracotta blocks, grout & subtle moss).
  */
-export function createHexPavingMaterial(maxAnisotropy: number): HexPavingResources {
-  const size = 512;
+export function createHexPavingMaterial(
+  maxAnisotropy: number,
+  options?: { lowMem?: boolean }
+): HexPavingResources {
+  const size = options?.lowMem ? 256 : 512;
   const cols = 5;
   const rows = 6; // Even row count guarantees horizontal stagger wraps seamlessly vertically!
   const dx = size / cols;
