@@ -39,6 +39,9 @@ import {
   LayoutGrid,
   Mountain,
   Activity,
+  Minus,
+  Plus,
+  Map as MapIcon,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
@@ -284,6 +287,69 @@ const SAVE_KEY = 'warga_dinoyo_save_v1';
 const CENTER_STORAGE_KEY = 'warga_dinoyo_center_v2';
 const DAMAGE_STORAGE_KEY = 'warga_dinoyo_damage_v1';
 const SEEN_ANN_STORAGE_KEY = 'oyi_seen_announcement_id_v1';
+const ROAD_WIDTH_OVERRIDES_PREFIX = 'dinoyo_road_widths_v1_';
+
+function loadLocalRoadWidths(room: string): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(`${ROAD_WIDTH_OVERRIDES_PREFIX}${sanitizeRoomCode(room)}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0.8 && n <= 14) {
+        clean[k] = Math.round(n * 10) / 10;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalRoadWidths(room: string, widths: Record<string, number>) {
+  try {
+    const key = `${ROAD_WIDTH_OVERRIDES_PREFIX}${sanitizeRoomCode(room)}`;
+    if (Object.keys(widths).length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(widths));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function applyRoadWidthOverrides(base: MapDataset, widths: Record<string, number>): MapDataset {
+  const keys = Object.keys(widths);
+  if (keys.length === 0) return base;
+  let changed = false;
+  const roads = base.roads.map((r) => {
+    const ov = widths[r.id];
+    if (ov === undefined || !Number.isFinite(ov)) return r;
+    changed = true;
+    return { ...r, width: ov };
+  });
+  return changed ? { ...base, roads } : base;
+}
+
+const ROAD_KIND_LABEL_ID: Record<string, string> = {
+  jalan_raya: 'Jalan Raya',
+  gang_sedang: 'Gang Sedang',
+  gang_kecil: 'Gang Kecil',
+  trotoar: 'Trotoar',
+  sungai: 'Sungai',
+  saluran_air: 'Saluran Air',
+  custom_gang: 'Gang',
+  residential: 'Jalan Gang',
+  service: 'Gang Kecil',
+  living_street: 'Gang',
+  footway: 'Jalur Pejalan',
+  path: 'Gang Kecil',
+  pedestrian: 'Jalur Pejalan',
+  alley: 'Gang',
+};
 
 function loadSavedDamages(): FacilityDamage[] {
   try {
@@ -465,6 +531,11 @@ export default function App() {
   );
   const [customRoads, setCustomRoads] = useState<CustomRoad[]>([]);
   const [customBuildings, setCustomBuildings] = useState<CustomBuilding[]>([]);
+  const [localRoadWidths, setLocalRoadWidths] = useState<Record<string, number>>(() =>
+    loadLocalRoadWidths(roomCode)
+  );
+  const localRoadWidthsRef = useRef<Record<string, number>>(localRoadWidths);
+  localRoadWidthsRef.current = localRoadWidths;
   const [facilityLevels, setFacilityLevels] = useState<FacilityLevels>({
     ...DEFAULT_FACILITY_LEVELS,
   });
@@ -477,14 +548,14 @@ export default function App() {
   );
   const mapData = useMemo(() => {
     const merged = mergeCustomBuildingsIntoMap(
-      mergeCustomRoadsIntoMap(rawMapData, customRoads),
+      mergeCustomRoadsIntoMap(applyRoadWidthOverrides(rawMapData, localRoadWidths), customRoads),
       customBuildings
     );
     return {
       ...merged,
       buildings: merged.buildings.filter((b) => !effectiveOverrides[b.id]?.demolished),
     };
-  }, [rawMapData, customRoads, customBuildings, effectiveOverrides]);
+  }, [rawMapData, customRoads, customBuildings, effectiveOverrides, localRoadWidths]);
   const worldFacilities = useMemo(
     () => computeWorldFacilities(customRoads, customBuildings),
     [customRoads, customBuildings]
@@ -622,6 +693,7 @@ export default function App() {
   const [startBuildChoice, setStartBuildChoice] = useState<BuildStartChoice>('explore');
   const [mapInitialTarget, setMapInitialTarget] = useState<BuildStartChoice | null>(null);
   const [mapInitialEditId, setMapInitialEditId] = useState<string | null>(null);
+  const [mapInitialEditRoadId, setMapInitialEditRoadId] = useState<string | null>(null);
   const [duesPaidMonth, setDuesPaidMonth] = useState<number>(() => loadSave()?.duesPaidMonth ?? 0);
   const [proposeMode, setProposeMode] = useState(false);
   const [demolishMode, setDemolishMode] = useState(false);
@@ -633,6 +705,17 @@ export default function App() {
   const [alleyCamMode, setAlleyCamMode] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [editingBuilding, setEditingBuilding] = useState<MapBuilding | null>(null);
+  const [editingRoad, setEditingRoad] = useState<{
+    id: string;
+    name: string;
+    kind: string;
+    isCustom: boolean;
+    origWidth: number;
+    width: number;
+    minWidth: number;
+    suggestedGapuraWidth: number | null;
+    saving: boolean;
+  } | null>(null);
   const [transformingBuilding, setTransformingBuilding] = useState<{
     id: string;
     label: string;
@@ -712,6 +795,9 @@ export default function App() {
   // Keep refs mirrored for WebSocket event handlers
   useEffect(() => {
     roomCodeRef.current = roomCode;
+    const loaded = loadLocalRoadWidths(roomCode);
+    localRoadWidthsRef.current = loaded;
+    setLocalRoadWidths(loaded);
   }, [roomCode]);
   useEffect(() => {
     rawMapDataRef.current = rawMapData;
@@ -1049,14 +1135,19 @@ export default function App() {
             ...loadedOverrides,
             ...deriveOverridesFromCustomBuildings(customBuildingsRef.current),
           };
+          const lw = localRoadWidthsRef.current;
           const merged = mergeCustomBuildingsIntoMap(
-            mergeCustomRoadsIntoMap(realRoadsBase, customRoadsRef.current),
+            mergeCustomRoadsIntoMap(
+              applyRoadWidthOverrides(realRoadsBase, lw),
+              customRoadsRef.current
+            ),
             customBuildingsRef.current
           );
           engineRef.current.updateFacilityLevels(facilityLevelsRef.current);
           engineRef.current.updateMap(
             { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-            mergedOv
+            mergedOv,
+            Object.keys(lw)
           );
         }
       }
@@ -1085,13 +1176,15 @@ export default function App() {
         ...nextOverrides,
         ...deriveOverridesFromCustomBuildings(nextBuildings),
       };
+      const lw = localRoadWidthsRef.current;
       const merged = mergeCustomBuildingsIntoMap(
-        mergeCustomRoadsIntoMap(nextBase, nextRoads),
+        mergeCustomRoadsIntoMap(applyRoadWidthOverrides(nextBase, lw), nextRoads),
         nextBuildings
       );
       eng.updateMap(
         { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-        mergedOv
+        mergedOv,
+        Object.keys(lw)
       );
     };
 
@@ -2993,9 +3086,9 @@ export default function App() {
     setProposeMode((prev) => {
       const next = !prev;
       showToast({
-        title: next ? 'Mode Ubah Nama aktif' : 'Mode Ubah Nama selesai',
+        title: next ? 'Mode Edit Bangunan & Jalan aktif' : 'Mode Edit selesai',
         body: next
-          ? 'Ketuk Masjid, Musala, Poskamling, Balai RT, Warung, Gapura, atau bangunan di 3D untuk mengubah nama & papan bangunannya.'
+          ? 'Ketuk bangunan untuk ubah nama, atau ketuk jalan gang untuk melebarkan & mengepaskan dengan gapura.'
           : 'Kembali ke mode bermain biasa.',
         tone: next ? 'good' : 'info',
       });
@@ -3070,13 +3163,15 @@ export default function App() {
         ...nextOverrides,
         ...deriveOverridesFromCustomBuildings(nextBuildings),
       };
+      const lw = localRoadWidthsRef.current;
       const merged = mergeCustomBuildingsIntoMap(
-        mergeCustomRoadsIntoMap(nextBase, nextRoads),
+        mergeCustomRoadsIntoMap(applyRoadWidthOverrides(nextBase, lw), nextRoads),
         nextBuildings
       );
       engineRef.current?.updateMap(
         { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-        mergedOv
+        mergedOv,
+        Object.keys(lw)
       );
     },
     []
@@ -3180,7 +3275,7 @@ export default function App() {
   const handleUpdateCustomRoad = useCallback(
     async (
       id: string,
-      input: { color?: string | null; style?: string | null }
+      input: { color?: string | null; style?: string | null; width?: number; name?: string }
     ): Promise<string | null> => {
       if (!authTokenRef.current && !adminTokenRef.current) {
         return GUEST_BUILD_LOCK_MSG;
@@ -3196,6 +3291,68 @@ export default function App() {
     },
     [rawMapData, customBuildings, overrides, syncCustomWorld]
   );
+
+  const handleSetLocalRoadWidth = useCallback(
+    (roadId: string, width: number | null) => {
+      const code = sanitizeRoomCode(roomCodeRef.current);
+      const next = { ...localRoadWidthsRef.current };
+      if (width === null) {
+        delete next[roadId];
+      } else {
+        next[roadId] = Math.round(Math.min(14, Math.max(0.8, width)) * 10) / 10;
+      }
+      localRoadWidthsRef.current = next;
+      setLocalRoadWidths(next);
+      saveLocalRoadWidths(code, next);
+      audio.playTap();
+      syncCustomWorld(rawMapData, customRoads, customBuildings, overrides);
+    },
+    [rawMapData, customRoads, customBuildings, overrides, syncCustomWorld]
+  );
+
+  const handlePreviewRoadWidth = useCallback((nextWidth: number) => {
+    setEditingRoad((prev) => {
+      if (!prev) return prev;
+      const clamped = Math.round(Math.min(14, Math.max(prev.minWidth, nextWidth)) * 10) / 10;
+      engineRef.current?.updateRoadWidthPreview(prev.id, clamped);
+      return { ...prev, width: clamped };
+    });
+  }, []);
+
+  const handleCancelRoadEdit = useCallback(() => {
+    setEditingRoad((prev) => {
+      if (prev) {
+        engineRef.current?.updateRoadWidthPreview(prev.id, prev.origWidth);
+      }
+      return null;
+    });
+  }, []);
+
+  const handleSaveRoadEdit = useCallback(async () => {
+    if (!editingRoad || editingRoad.saving) return;
+    setEditingRoad((prev) => (prev ? { ...prev, saving: true } : prev));
+    if (editingRoad.isCustom) {
+      const err = await handleUpdateCustomRoad(editingRoad.id, { width: editingRoad.width });
+      if (err) {
+        setEditingRoad((prev) => (prev ? { ...prev, saving: false } : prev));
+        showToast({ title: 'Gagal menyimpan lebar', body: err, tone: 'warn' });
+        return;
+      }
+      showToast({
+        title: 'Lebar gang diperbarui',
+        body: `${editingRoad.name} sekarang ${editingRoad.width.toFixed(1)} m (tersinkron ke semua warga).`,
+        tone: 'good',
+      });
+    } else {
+      handleSetLocalRoadWidth(editingRoad.id, editingRoad.width);
+      showToast({
+        title: 'Lebar gang diperbarui',
+        body: `${editingRoad.name} sekarang ${editingRoad.width.toFixed(1)} m (tersimpan lokal di ruangan ini).`,
+        tone: 'good',
+      });
+    }
+    setEditingRoad(null);
+  }, [editingRoad, handleUpdateCustomRoad, handleSetLocalRoadWidth, showToast]);
 
   const handleDeleteCustomRoad = useCallback(
     async (id: string) => {
@@ -4895,11 +5052,38 @@ export default function App() {
               });
             }
           } else {
-            showToast({
-              title: 'Bangunan belum kena',
-              body: 'Arahkan kamera sedikit lebih dekat lalu ketuk dinding atau atap bangunan.',
-              tone: 'info',
-            });
+            const roadHit = engineRef.current?.pickRoadAtClientPoint(e.clientX, e.clientY);
+            if (roadHit) {
+              const cr = customRoadsRef.current.find((r) => r.id === roadHit.rawId);
+              const kind = cr?.kind ?? roadHit.kind;
+              const minWidth = kind === 'saluran_air' ? 0.8 : 1.5;
+              const origWidth = cr
+                ? cr.width
+                : (localRoadWidthsRef.current[roadHit.rawId] ??
+                    engineRef.current?.getRawRoadWidthFromDisplayed(kind, roadHit.width) ??
+                    roadHit.width);
+              const suggestedGapuraWidth =
+                engineRef.current?.getSuggestedGapuraWidthForRoad(roadHit.rawId) ?? null;
+              audio.playTap();
+              setEditingBuilding(null);
+              setEditingRoad({
+                id: roadHit.rawId,
+                name: cr?.name || roadHit.label,
+                kind,
+                isCustom: Boolean(cr),
+                origWidth: Math.round(origWidth * 10) / 10,
+                width: Math.round(origWidth * 10) / 10,
+                minWidth,
+                suggestedGapuraWidth,
+                saving: false,
+              });
+            } else {
+              showToast({
+                title: 'Bangunan atau jalan belum kena',
+                body: 'Ketuk dinding/atap bangunan, atau ketuk langsung permukaan jalan gang untuk mengubah lebarnya.',
+                tone: 'info',
+              });
+            }
           }
         }
       }
@@ -6322,6 +6506,7 @@ export default function App() {
                 onPostLocalAnnouncement={handlePostLocalAnnouncement}
                 onCreateCustomRoad={handleCreateCustomRoad}
                 onUpdateCustomRoad={handleUpdateCustomRoad}
+                onSetLocalRoadWidth={handleSetLocalRoadWidth}
                 onDeleteCustomRoad={handleDeleteCustomRoad}
                 onCreateCustomBuilding={handleCreateCustomBuilding}
                 onUpdateCustomBuilding={handleUpdateCustomBuilding}
@@ -6342,6 +6527,7 @@ export default function App() {
                 distanceMeters={distanceMeters}
                 initialBuildTarget={mapInitialTarget}
                 initialEditBuildingId={mapInitialEditId}
+                initialEditRoadId={mapInitialEditRoadId}
                 isAdmin={adminStatus.authenticated}
                 isGuest={!authUser && !adminStatus.authenticated}
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
@@ -6355,6 +6541,7 @@ export default function App() {
                   setFullMapOpen(false);
                   setMapInitialTarget(null);
                   setMapInitialEditId(null);
+                  setMapInitialEditRoadId(null);
                 }}
               />
               </Suspense>
@@ -6620,6 +6807,139 @@ export default function App() {
                   >
                     <Check className="h-4 w-4" />
                     {transformingBuilding.saving ? 'Menyimpan...' : 'Simpan Posisi'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {editingRoad && (
+              <div
+                className="pointer-events-auto absolute inset-x-2 bottom-2 pb-safe z-40 mx-auto max-w-[460px] rounded-2xl border border-[#38bdf8]/45 bg-[#121821]/95 px-3 py-2.5 text-[#f4f6f8] shadow-2xl"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-xs font-bold leading-tight text-[#7dd3fc]">
+                        {editingRoad.name}
+                      </p>
+                      <span className="shrink-0 rounded-md border border-white/15 bg-white/8 px-1.5 py-0.5 text-[9px] font-bold text-white/75">
+                        {ROAD_KIND_LABEL_ID[editingRoad.kind] ?? editingRoad.kind}
+                      </span>
+                    </div>
+                    <p className="text-[10px] leading-tight text-white/60">
+                      Geser kamera untuk cek gapura &amp; trotoar ·{' '}
+                      {editingRoad.isCustom ? 'Sinkron realtime' : 'Tersimpan lokal'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-lg border border-[#38bdf8]/35 bg-[#0c1d2b] px-2 py-1 font-mono text-xs font-bold text-[#bae6fd]">
+                      {editingRoad.width.toFixed(1)} m
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = editingRoad.id;
+                        handleCancelRoadEdit();
+                        setMapInitialEditRoadId(id);
+                        setFullMapOpen(true);
+                      }}
+                      className="flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/8 px-2 text-[10px] font-bold text-white/85 hover:bg-white/15"
+                    >
+                      <MapIcon className="h-3 w-3" />
+                      Peta
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live width slider */}
+                <div className="mt-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Perkecil lebar jalan 0.5m"
+                    onClick={() => {
+                      audio.playTap();
+                      handlePreviewRoadWidth(editingRoad.width - 0.5);
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    min={editingRoad.minWidth}
+                    max={14}
+                    step={0.1}
+                    value={editingRoad.width}
+                    onChange={(e) => handlePreviewRoadWidth(Number(e.target.value))}
+                    aria-label="Atur lebar jalan gang"
+                    className="h-2 flex-1 cursor-pointer accent-[#38bdf8]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Perlebar jalan 0.5m"
+                    onClick={() => {
+                      audio.playTap();
+                      handlePreviewRoadWidth(editingRoad.width + 0.5);
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Quick width presets */}
+                <div className="mt-1.5 flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {editingRoad.suggestedGapuraWidth !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        handlePreviewRoadWidth(editingRoad.suggestedGapuraWidth!);
+                      }}
+                      className="shrink-0 rounded-lg border border-[#facc15]/60 bg-[#facc15]/20 px-2 py-1 text-[10px] font-bold text-[#fde047] hover:bg-[#facc15]/30"
+                    >
+                      Pas Gapura ({editingRoad.suggestedGapuraWidth.toFixed(1)}m)
+                    </button>
+                  )}
+                  {[3.0, 4.5, 5.5, 7.0, 9.0].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        handlePreviewRoadWidth(preset);
+                      }}
+                      className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                        Math.abs(editingRoad.width - preset) < 0.08
+                          ? 'border-[#38bdf8] bg-[#38bdf8] text-[#082f49]'
+                          : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/12'
+                      }`}
+                    >
+                      {preset.toFixed(1)}m
+                    </button>
+                  ))}
+                </div>
+
+                {/* Cancel & Save */}
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={editingRoad.saving}
+                    onClick={handleCancelRoadEdit}
+                    className="flex h-9 items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/8 px-3.5 text-xs font-bold text-white/90 hover:bg-white/15 disabled:opacity-60"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={editingRoad.saving}
+                    onClick={() => void handleSaveRoadEdit()}
+                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#38bdf8] text-xs font-bold text-[#082f49] active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <Check className="h-4 w-4" />
+                    {editingRoad.saving ? 'Menyimpan...' : 'Simpan Lebar'}
                   </button>
                 </div>
               </div>

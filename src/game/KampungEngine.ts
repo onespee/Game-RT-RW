@@ -359,6 +359,14 @@ export class KampungEngine {
   private litterSystem: InstancedLitterSystem;
   private hexPaving: HexPavingResources;
   private currentGangMouths: GangMouth[] = [];
+  private currentGapuraSizes: Array<{
+    x: number;
+    z: number;
+    spanDirX: number;
+    spanDirZ: number;
+    innerWidth: number;
+  }> = [];
+  private roadWidthOverrideIds = new Set<string>();
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -1617,6 +1625,43 @@ export class KampungEngine {
     return null;
   }
 
+  public pickRoadAtClientPoint(clientX: number, clientY: number): {
+    id: string;
+    rawId: string;
+    label: string;
+    kind: string;
+    width: number;
+  } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.near = 0;
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.buildingObjects, true);
+    for (const hit of hits) {
+      const target = this.extractTargetFromHit(hit.object, hit.instanceId);
+      if (!target || !target.id.startsWith('road_')) continue;
+      const rawId = target.id.slice(5);
+      const road = this.map.roads.find((r) => r.id === rawId || `road_${r.id}` === target.id);
+      if (!road) continue;
+      this.flashSelectionRing(target.root, 0x38bdf8, {
+        x: hit.point.x,
+        z: hit.point.z,
+        radius: Math.max(1.8, Math.min(8, road.width * 0.55 + 0.6)),
+      });
+      return {
+        id: target.id,
+        rawId: road.id,
+        label: road.name?.trim() || target.label || road.id,
+        kind: road.kind,
+        width: road.width,
+      };
+    }
+    return null;
+  }
+
   public pickDemolishTargetAtClientPoint(
     clientX: number,
     clientY: number
@@ -2088,6 +2133,69 @@ export class KampungEngine {
     return { fwdX, fwdZ, rightX, rightZ };
   }
 
+  private getRoadWidthMultiplier(kind: string, isScaled: boolean): number {
+    if (kind === 'trunk' || kind === 'primary' || kind === 'secondary' || kind === 'jalan_raya') {
+      return isScaled ? 1.5 : 1.25;
+    }
+    if (kind === 'tertiary') return isScaled ? 1.35 : 1.2;
+    if (kind === 'trotoar') return isScaled ? 1.2 : 1.05;
+    if (kind === 'saluran_air') return isScaled ? 1.15 : 1.0;
+    if (kind === 'sungai') return isScaled ? 1.3 : 1.1;
+    if (
+      kind === 'gang_kecil' ||
+      kind === 'service' ||
+      kind === 'living_street' ||
+      kind === 'footway' ||
+      kind === 'path' ||
+      kind === 'pedestrian' ||
+      kind === 'alley'
+    ) {
+      return isScaled ? 1.12 : 1.0;
+    }
+    return isScaled ? 1.15 : 1.0;
+  }
+
+  private computeExpandedRoadWidth(
+    r: MapRoad,
+    isScaled: boolean,
+    isExplicitlyResized: boolean
+  ): number {
+    const k = r.kind;
+    const mult = this.getRoadWidthMultiplier(k, isScaled);
+    if (isExplicitlyResized) {
+      const minW = k === 'saluran_air' ? 0.8 : 1.5;
+      const maxW = k === 'sungai' ? 22.0 : 20.0;
+      return Math.min(maxW, Math.max(minW, r.width * mult));
+    }
+    if (k === 'trunk' || k === 'primary' || k === 'secondary' || k === 'jalan_raya') {
+      return Math.min(18.0, Math.max(13.0, r.width * mult));
+    }
+    if (k === 'tertiary') {
+      return Math.min(13.5, Math.max(9.6, r.width * mult));
+    }
+    if (k === 'trotoar') {
+      return Math.min(4.8, Math.max(2.0, r.width * mult));
+    }
+    if (k === 'saluran_air') {
+      return Math.min(4.5, Math.max(1.2, r.width * mult));
+    }
+    if (k === 'sungai') {
+      return Math.min(18.0, Math.max(4.0, r.width * mult));
+    }
+    if (
+      k === 'gang_kecil' ||
+      k === 'service' ||
+      k === 'living_street' ||
+      k === 'footway' ||
+      k === 'path' ||
+      k === 'pedestrian' ||
+      k === 'alley'
+    ) {
+      return Math.min(4.6, Math.max(3.2, r.width * mult));
+    }
+    return Math.min(6.8, Math.max(4.8, r.width * mult));
+  }
+
   private expandMapForPlayability(raw: MapDataset): MapDataset {
     // Expand tight real-world kampung alleys in 3D space while keeping Google Maps/OSM 1:1 accurate
     const isScaled = raw.source === 'osm_live' || raw.source === 'custom_empty';
@@ -2096,31 +2204,9 @@ export class KampungEngine {
     this.worldScale = scale;
 
     const roads = raw.roads.map((r) => {
-      const k = r.kind;
-      let width: number;
-      if (k === 'trunk' || k === 'primary' || k === 'secondary' || k === 'jalan_raya') {
-        width = Math.min(18.0, Math.max(13.0, r.width * (isScaled ? 1.5 : 1.25)));
-      } else if (k === 'tertiary') {
-        width = Math.min(13.5, Math.max(9.6, r.width * (isScaled ? 1.35 : 1.2)));
-      } else if (k === 'trotoar') {
-        width = Math.min(4.8, Math.max(2.0, r.width * (isScaled ? 1.2 : 1.05)));
-      } else if (k === 'saluran_air') {
-        width = Math.min(4.5, Math.max(1.2, r.width * (isScaled ? 1.15 : 1.0)));
-      } else if (k === 'sungai') {
-        width = Math.min(18.0, Math.max(4.0, r.width * (isScaled ? 1.3 : 1.1)));
-      } else if (
-        k === 'gang_kecil' ||
-        k === 'service' ||
-        k === 'living_street' ||
-        k === 'footway' ||
-        k === 'path' ||
-        k === 'pedestrian' ||
-        k === 'alley'
-      ) {
-        width = Math.min(4.6, Math.max(3.2, r.width * (isScaled ? 1.12 : 1.0)));
-      } else {
-        width = Math.min(6.8, Math.max(4.8, r.width * (isScaled ? 1.15 : 1.0)));
-      }
+      const isExplicitlyResized =
+        r.id.startsWith('cr_') || this.roadWidthOverrideIds.has(r.id);
+      const width = this.computeExpandedRoadWidth(r, isScaled, isExplicitlyResized);
       return {
         ...r,
         width,
@@ -2158,12 +2244,75 @@ export class KampungEngine {
     };
   }
 
-  public updateMap(nextMap: MapDataset, nextOverrides?: Record<string, BuildingOverride>) {
+  public updateMap(
+    nextMap: MapDataset,
+    nextOverrides?: Record<string, BuildingOverride>,
+    explicitRoadWidthIds?: string[]
+  ) {
+    if (explicitRoadWidthIds) {
+      this.roadWidthOverrideIds = new Set(explicitRoadWidthIds);
+    }
     this.map = this.expandMapForPlayability(nextMap);
     if (nextOverrides) this.overrides = { ...nextOverrides };
     this.buildWorld();
     this.rebuildBoundaryVisuals();
     this.rebuildPlayer(this.playerRole);
+  }
+
+  public getRawRoadWidthFromDisplayed(kind: string, displayedWidth: number): number {
+    const isScaled = this.map.source === 'osm_live' || this.map.source === 'custom_empty';
+    const mult = this.getRoadWidthMultiplier(kind, isScaled);
+    const minW = kind === 'saluran_air' ? 0.8 : 1.5;
+    return Math.round(Math.min(14, Math.max(minW, displayedWidth / mult)) * 10) / 10;
+  }
+
+  public getSuggestedGapuraWidthForRoad(roadId: string): number | null {
+    const rawId = roadId.startsWith('road_') ? roadId.slice(5) : roadId;
+    const road = this.map.roads.find((r) => r.id === rawId);
+    if (!road || road.points.length < 2 || this.currentGapuraSizes.length === 0) return null;
+
+    let bestDist = Infinity;
+    let bestInner = -1;
+    const maxDist = Math.max(5.0, road.width * 0.75 + 2.8);
+
+    for (const g of this.currentGapuraSizes) {
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const lenSq = dx * dx + dz * dz;
+        if (lenSq < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((g.x - a.x) * dx + (g.z - a.z) * dz) / lenSq));
+        const px = a.x + dx * t;
+        const pz = a.z + dz * t;
+        const d = Math.hypot(g.x - px, g.z - pz);
+        if (d <= maxDist && d < bestDist) {
+          bestDist = d;
+          bestInner = g.innerWidth;
+        }
+      }
+    }
+    if (bestInner <= 0) return null;
+    return this.getRawRoadWidthFromDisplayed(road.kind, bestInner);
+  }
+
+  public updateRoadWidthPreview(roadId: string, rawWidth: number): boolean {
+    const rawId = roadId.startsWith('road_') ? roadId.slice(5) : roadId;
+    const idx = this.map.roads.findIndex((r) => r.id === rawId);
+    if (idx === -1) return false;
+    const isScaled = this.map.source === 'osm_live' || this.map.source === 'custom_empty';
+    const prev = this.map.roads[idx];
+    const minW = prev.kind === 'saluran_air' ? 0.8 : 1.5;
+    const clampedRaw = Math.round(Math.min(14, Math.max(minW, rawWidth)) * 10) / 10;
+    const nextWidth = this.computeExpandedRoadWidth({ ...prev, width: clampedRaw }, isScaled, true);
+    if (Math.abs(prev.width - nextWidth) < 0.01) return true;
+    const nextRoads = [...this.map.roads];
+    nextRoads[idx] = { ...prev, width: nextWidth };
+    this.roadWidthOverrideIds.add(rawId);
+    this.map = { ...this.map, roads: nextRoads };
+    this.buildWorld();
+    return true;
   }
 
   public updateBoundary(boundary?: TerritoryPoint[] | null) {
@@ -3452,6 +3601,13 @@ export class KampungEngine {
     // Collect actual gapura footprints so gang-mouth cutouts (trotoar, kanstin, marka tepi, apron)
     // match the real gapura pillar width rather than cutting inside the pillars!
     const gapuraFootprints: GapuraFootprint[] = [];
+    const gapuraSizes: Array<{
+      x: number;
+      z: number;
+      spanDirX: number;
+      spanDirZ: number;
+      innerWidth: number;
+    }> = [];
     const gapuraLv = Math.max(1, Math.min(3, Math.floor(this.facilityLevels.gapura || 1)));
     const gapuraWScale = gapuraLv >= 2 ? 1.12 : 1.0;
     for (const b of this.map.buildings) {
@@ -3482,6 +3638,13 @@ export class KampungEngine {
         spanDirZ,
         halfWidth: outerHalf + 0.15,
       });
+      gapuraSizes.push({
+        x: b.cx,
+        z: b.cz,
+        spanDirX,
+        spanDirZ,
+        innerWidth: Math.max(2.0, span - 0.65),
+      });
     }
     if (this.map.source !== 'custom_empty' && !this.overrides.starter_gapura?.demolished) {
       // buildPortalGang: poles at ±2.9m (width 0.32m -> outer 3.06m), beam 6.4m (±3.20m)
@@ -3492,10 +3655,18 @@ export class KampungEngine {
         spanDirZ: 0,
         halfWidth: 3.2,
       });
+      gapuraSizes.push({
+        x: 0,
+        z: 21.8,
+        spanDirX: 1,
+        spanDirZ: 0,
+        innerWidth: 5.48,
+      });
     }
     applyGapuraWidthsToMouths(gangMouths, gapuraFootprints);
 
     this.currentGangMouths = gangMouths;
+    this.currentGapuraSizes = gapuraSizes;
     const relocateOutsideGangMouths = (
       x: number,
       z: number,

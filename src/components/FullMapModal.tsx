@@ -13,8 +13,10 @@ import {
   LocateFixed,
   MapPin,
   Megaphone,
+  Minus,
   Move,
   Pentagon,
+  Plus,
   RotateCcw,
   RotateCw,
   Route,
@@ -97,8 +99,9 @@ interface FullMapModalProps {
   }) => Promise<string | null>;
   onUpdateCustomRoad?: (
     id: string,
-    input: { color?: string | null; style?: string | null }
+    input: { color?: string | null; style?: string | null; width?: number; name?: string }
   ) => Promise<string | null>;
+  onSetLocalRoadWidth?: (roadId: string, width: number | null) => void;
   onDeleteCustomRoad: (id: string) => Promise<void>;
   onCreateCustomBuilding: (input: {
     label: string;
@@ -131,6 +134,7 @@ interface FullMapModalProps {
   distanceMeters: number | null;
   initialBuildTarget?: BuildStartChoice | null;
   initialEditBuildingId?: string | null;
+  initialEditRoadId?: string | null;
   isAdmin?: boolean;
   isGuest?: boolean;
   defaultSubmittedBy?: string;
@@ -530,6 +534,7 @@ export function FullMapModal({
   onPostLocalAnnouncement,
   onCreateCustomRoad,
   onUpdateCustomRoad,
+  onSetLocalRoadWidth,
   onDeleteCustomRoad,
   onCreateCustomBuilding,
   onUpdateCustomBuilding,
@@ -544,6 +549,7 @@ export function FullMapModal({
   distanceMeters,
   initialBuildTarget,
   initialEditBuildingId,
+  initialEditRoadId,
   isAdmin = false,
   isGuest = false,
   defaultSubmittedBy = 'Warga Dinoyo',
@@ -589,7 +595,18 @@ export function FullMapModal({
   const [draftRoadWidth, setDraftRoadWidth] = useState(5.2);
   const [draftRoadStyle, setDraftRoadStyle] = useState<TrotoarStyle>('standar');
   const [draftRoadColor, setDraftRoadColor] = useState<string>('');
-  const [editingRoadColorId, setEditingRoadColorId] = useState<string | null>(null);
+  const [editingRoadColorId, setEditingRoadColorId] = useState<string | null>(
+    () => initialEditRoadId ?? null
+  );
+  const [roadWidthDraft, setRoadWidthDraft] = useState<number | null>(null);
+  useEffect(() => {
+    if (initialEditRoadId) {
+      setEditingRoadColorId(initialEditRoadId);
+    }
+  }, [initialEditRoadId]);
+  useEffect(() => {
+    setRoadWidthDraft(null);
+  }, [editingRoadColorId]);
 
   // Building placement/edit state
   const [buildingShapeMode, setBuildingShapeMode] = useState<'rect' | 'polygon'>(() =>
@@ -935,20 +952,29 @@ export function FullMapModal({
       ) {
         continue;
       }
-      L.polyline(
+      const isBaseSelected = editingRoadColorId === r.id;
+      const basePoly = L.polyline(
         r.points.map((pt) => localToLatLon(pt.x, pt.z, map.center)),
         {
-          color: '#38bdf8',
-          weight: Math.max(2.5, r.width * 0.55),
-          opacity: 0.52,
-          interactive: false,
+          color: isBaseSelected ? '#fde047' : '#38bdf8',
+          weight: Math.max(isBaseSelected ? 5 : 2.5, r.width * (isBaseSelected ? 0.95 : 0.55)),
+          opacity: isBaseSelected ? 0.95 : 0.52,
+          interactive: Boolean(onSetLocalRoadWidth),
         }
       ).addTo(group);
+      if (onSetLocalRoadWidth) {
+        basePoly.on('click', (ev) => {
+          if (modeRef.current !== 'none') return;
+          L.DomEvent.stopPropagation(ev);
+          setEditingRoadColorId((prev) => (prev === r.id ? null : r.id));
+        });
+      }
     }
 
     for (const cr of customRoads) {
       if (cr.points.length < 2) continue;
       const rk = cr.kind ?? 'gang_sedang';
+      const isSelected = editingRoadColorId === cr.id;
       const coords = cr.points.map((pt) => [pt.lat, pt.lon] as [number, number]);
       const baseColor =
         rk === 'sungai'
@@ -975,10 +1001,19 @@ export function FullMapModal({
                   ? '#475569'
                   : '#cbd5e1';
 
+      if (isSelected) {
+        L.polyline(coords, {
+          color: '#fde047',
+          weight: Math.max(10, cr.width * 1.9 + 4),
+          opacity: 0.72,
+          interactive: false,
+        }).addTo(group);
+      }
       L.polyline(coords, {
         color: baseColor,
         weight: Math.max(rk === 'trotoar' || rk === 'saluran_air' ? 5 : 7, cr.width * 1.4),
         opacity: 0.8,
+        interactive: false,
       }).addTo(group);
       const line = L.polyline(coords, {
         color:
@@ -988,7 +1023,13 @@ export function FullMapModal({
         weight: Math.max(rk === 'trotoar' || rk === 'saluran_air' ? 3 : 4.5, cr.width),
         dashArray: rk === 'gang_kecil' ? '6,4' : rk === 'saluran_air' ? '5,4' : undefined,
         opacity: 0.94,
+        interactive: true,
       }).addTo(group);
+      line.on('click', (ev) => {
+        if (modeRef.current !== 'none') return;
+        L.DomEvent.stopPropagation(ev);
+        setEditingRoadColorId((prev) => (prev === cr.id ? null : cr.id));
+      });
       if (rk === 'jalan_raya') {
         L.polyline(coords, {
           color: '#fef08a',
@@ -1079,7 +1120,7 @@ export function FullMapModal({
       const tLatLng = localToLatLon(beaconTarget.x, beaconTarget.z, map.center);
       L.polyline([pLatLng, tLatLng], { color: '#f2b705', weight: 3, dashArray: '6,6' }).addTo(group);
     }
-  }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding?.editingId, beaconTarget, playerX, playerZ]);
+  }, [map, overrides, customRoads, customBuildings, draftPoints, draftBuilding?.editingId, beaconTarget, playerX, playerZ, editingRoadColorId, onSetLocalRoadWidth]);
 
   // Dedicated territory boundary polygon & live draggable editor layer
   useEffect(() => {
@@ -3130,7 +3171,6 @@ export function FullMapModal({
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   {customRoads.map((cr) => {
                     const meta = ROAD_KIND_META[cr.kind ?? 'gang_sedang'] ?? ROAD_KIND_META.gang_sedang;
-                    const canRecolor = cr.kind !== 'sungai' && cr.kind !== 'saluran_air';
                     const isPicking = editingRoadColorId === cr.id;
                     return (
                       <span
@@ -3139,30 +3179,23 @@ export function FullMapModal({
                           isPicking ? 'border-[#fcd34d] bg-[#1e293b]' : 'border-white/25 bg-[#1e293b]'
                         }`}
                       >
-                        {canRecolor && onUpdateCustomRoad ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingRoadColorId((prev) => (prev === cr.id ? null : cr.id))
-                            }
-                            className="inline-flex items-center gap-1"
-                            title="Klik untuk ganti warna jalur"
-                          >
-                            <span
-                              style={{ backgroundColor: cr.color || meta.color }}
-                              className="inline-block h-2.5 w-2.5 rounded-full border border-white/40"
-                            />
-                            {cr.name}
-                          </button>
-                        ) : (
-                          <>
-                            <span
-                              style={{ backgroundColor: cr.color || meta.color }}
-                              className="inline-block h-2 w-2 rounded-full"
-                            />
-                            {cr.name}
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingRoadColorId((prev) => (prev === cr.id ? null : cr.id))
+                          }
+                          className="inline-flex items-center gap-1"
+                          title="Klik untuk atur lebar & warna jalur"
+                        >
+                          <span
+                            style={{ backgroundColor: cr.color || meta.color }}
+                            className="inline-block h-2.5 w-2.5 rounded-full border border-white/40"
+                          />
+                          {cr.name}
+                          <span className="font-mono text-[9px] text-white/60">
+                            {cr.width.toFixed(1)}m
+                          </span>
+                        </button>
                         {canManageRoom && (
                           <button
                             type="button"
@@ -3194,64 +3227,157 @@ export function FullMapModal({
               )}
 
               {(() => {
-                if (!editingRoadColorId || !onUpdateCustomRoad) return null;
-                const targetRoad = customRoads.find((r) => r.id === editingRoadColorId);
-                if (!targetRoad || targetRoad.kind === 'sungai' || targetRoad.kind === 'saluran_air') {
-                  return null;
-                }
-                const applyColor = async (nextColor: string) => {
+                if (!editingRoadColorId) return null;
+                const customTarget = customRoads.find((r) => r.id === editingRoadColorId) ?? null;
+                const baseTarget = customTarget
+                  ? null
+                  : map.roads.find((r) => r.id === editingRoadColorId) ?? null;
+                if (!customTarget && !baseTarget) return null;
+                if (customTarget && !onUpdateCustomRoad) return null;
+                if (baseTarget && !onSetLocalRoadWidth) return null;
+
+                const targetName = customTarget?.name || baseTarget?.name || editingRoadColorId;
+                const targetKind = customTarget?.kind ?? baseTarget?.kind ?? 'gang_sedang';
+                const currentWidth = roadWidthDraft ?? customTarget?.width ?? baseTarget?.width ?? 5;
+                const minW = targetKind === 'saluran_air' ? 0.8 : 1.5;
+                const canRecolor =
+                  Boolean(customTarget) && targetKind !== 'sungai' && targetKind !== 'saluran_air';
+
+                const commitWidth = async (nextW: number) => {
+                  const clamped = Math.round(Math.min(14, Math.max(minW, nextW)) * 10) / 10;
+                  setRoadWidthDraft(clamped);
                   setFormError(null);
-                  const err = await onUpdateCustomRoad(targetRoad.id, { color: nextColor });
+                  if (customTarget && onUpdateCustomRoad) {
+                    const err = await onUpdateCustomRoad(customTarget.id, { width: clamped });
+                    if (err) setFormError(err);
+                  } else if (baseTarget && onSetLocalRoadWidth) {
+                    onSetLocalRoadWidth(baseTarget.id, clamped);
+                  }
+                  setRoadWidthDraft(null);
+                };
+
+                const applyColor = async (nextColor: string) => {
+                  if (!customTarget || !onUpdateCustomRoad) return;
+                  setFormError(null);
+                  const err = await onUpdateCustomRoad(customTarget.id, { color: nextColor });
                   if (err) setFormError(err);
                 };
+
                 return (
-                  <div className="flex items-center gap-1.5 rounded-xl border border-[#fcd34d]/40 bg-[#0f172a]/90 px-2 py-1.5 overflow-x-auto">
-                    <span className="shrink-0 text-[10px] font-bold text-[#fde68a]">
-                      Warna &ldquo;{targetRoad.name}&rdquo;:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void applyColor('')}
-                      className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
-                        !targetRoad.color
-                          ? 'border-white bg-white text-[#0f172a]'
-                          : 'border-white/20 bg-white/5 text-white/75'
-                      }`}
-                    >
-                      Default
-                    </button>
-                    {ROAD_COLOR_PRESETS.map((c) => {
-                      const active =
-                        (targetRoad.color ?? '').toLowerCase() === c.hex.toLowerCase();
-                      return (
+                  <div className="space-y-1.5 rounded-xl border border-[#fcd34d]/40 bg-[#0f172a]/90 px-2.5 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[10px] font-bold text-[#fde68a]">
+                        {targetName}
+                      </span>
+                      <span className="shrink-0 rounded border border-white/15 bg-white/8 px-1 py-0.5 text-[8.5px] font-bold text-white/70">
+                        {customTarget ? 'Realtime' : 'Lokal'}
+                      </span>
+                      <span className="ml-auto shrink-0 font-mono text-[10.5px] font-bold text-[#7dd3fc]">
+                        {currentWidth.toFixed(1)} m
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingRoadColorId(null)}
+                        aria-label="Tutup editor jalur"
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white/80 hover:bg-white/20"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {/* Width adjustment row */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="shrink-0 text-[9.5px] font-bold text-white/70">Lebar:</span>
+                      <button
+                        type="button"
+                        aria-label={`Perkecil lebar ${targetName}`}
+                        onClick={() => void commitWidth(currentWidth - 0.5)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white hover:bg-white/20"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <input
+                        type="range"
+                        min={minW}
+                        max={14}
+                        step={0.1}
+                        value={currentWidth}
+                        onChange={(e) => setRoadWidthDraft(Number(e.target.value))}
+                        onPointerUp={(e) =>
+                          void commitWidth(Number((e.target as HTMLInputElement).value))
+                        }
+                        onTouchEnd={(e) =>
+                          void commitWidth(Number((e.target as HTMLInputElement).value))
+                        }
+                        onKeyUp={(e) =>
+                          void commitWidth(Number((e.target as HTMLInputElement).value))
+                        }
+                        aria-label={`Atur lebar ${targetName}`}
+                        className="h-1.5 flex-1 cursor-pointer accent-[#38bdf8]"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Perlebar ${targetName}`}
+                        onClick={() => void commitWidth(currentWidth + 0.5)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white hover:bg-white/20"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                      {baseTarget && onSetLocalRoadWidth && (
                         <button
-                          key={c.hex}
                           type="button"
-                          onClick={() => void applyColor(c.hex)}
-                          title={c.label}
-                          aria-label={`Ubah warna ${targetRoad.name} ke ${c.label}`}
-                          className={`h-5 w-5 shrink-0 rounded-full border-2 transition-transform ${
-                            active ? 'border-white scale-110' : 'border-white/25'
+                          onClick={() => {
+                            onSetLocalRoadWidth(baseTarget.id, null);
+                            setRoadWidthDraft(null);
+                          }}
+                          className="shrink-0 rounded-md border border-white/20 bg-white/5 px-1.5 py-0.5 text-[9px] font-bold text-white/75 hover:bg-white/15"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Color picker row (for non-water custom roads) */}
+                    {canRecolor && customTarget && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
+                        <span className="shrink-0 text-[9.5px] font-bold text-white/70">Warna:</span>
+                        <button
+                          type="button"
+                          onClick={() => void applyColor('')}
+                          className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                            !customTarget.color
+                              ? 'border-white bg-white text-[#0f172a]'
+                              : 'border-white/20 bg-white/5 text-white/75'
                           }`}
-                          style={{ backgroundColor: c.hex }}
+                        >
+                          Default
+                        </button>
+                        {ROAD_COLOR_PRESETS.map((c) => {
+                          const active =
+                            (customTarget.color ?? '').toLowerCase() === c.hex.toLowerCase();
+                          return (
+                            <button
+                              key={c.hex}
+                              type="button"
+                              onClick={() => void applyColor(c.hex)}
+                              title={c.label}
+                              aria-label={`Ubah warna ${customTarget.name} ke ${c.label}`}
+                              className={`h-5 w-5 shrink-0 rounded-full border-2 transition-transform ${
+                                active ? 'border-white scale-110' : 'border-white/25'
+                              }`}
+                              style={{ backgroundColor: c.hex }}
+                            />
+                          );
+                        })}
+                        <input
+                          type="color"
+                          value={customTarget.color || '#64748b'}
+                          onChange={(e) => void applyColor(e.target.value)}
+                          aria-label={`Pilih warna custom untuk ${customTarget.name}`}
+                          className="h-5 w-6 shrink-0 cursor-pointer rounded border border-white/25 bg-transparent p-0"
                         />
-                      );
-                    })}
-                    <input
-                      type="color"
-                      value={targetRoad.color || '#64748b'}
-                      onChange={(e) => void applyColor(e.target.value)}
-                      aria-label={`Pilih warna custom untuk ${targetRoad.name}`}
-                      className="h-5 w-6 shrink-0 cursor-pointer rounded border border-white/25 bg-transparent p-0"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setEditingRoadColorId(null)}
-                      aria-label="Tutup pemilih warna"
-                      className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white/80 hover:bg-white/20"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

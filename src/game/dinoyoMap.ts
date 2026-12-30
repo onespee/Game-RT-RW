@@ -829,7 +829,7 @@ export async function createCustomRoad(
 
 export async function updateCustomRoad(
   id: string,
-  input: { color?: string | null; style?: string | null },
+  input: { color?: string | null; style?: string | null; width?: number; name?: string },
   room?: string
 ): Promise<{ ok: true; road: CustomRoad; roads: CustomRoad[] } | { ok: false; error: string }> {
   try {
@@ -848,7 +848,7 @@ export async function updateCustomRoad(
       roads?: CustomRoad[];
     };
     if (!res.ok || !json.road || !Array.isArray(json.roads)) {
-      return { ok: false, error: json.error || 'Gagal memperbarui warna jalur.' };
+      return { ok: false, error: json.error || 'Gagal memperbarui jalur.' };
     }
     saveLocalCustomRoads(json.roads, room);
     return { ok: true, road: json.road, roads: json.roads };

@@ -675,8 +675,24 @@ export class RoomDO extends DurableObject {
             ? undefined
             : sanitizeRoadStyle(body.style)
           : prev.style;
+      const minW = prev.kind === 'saluran_air' ? 0.8 : 1.5;
+      let nextWidth = prev.width;
+      if (body.width !== undefined) {
+        const rawW = Number(body.width);
+        if (!Number.isFinite(rawW)) {
+          return jsonError('Lebar jalur tidak valid.', 400);
+        }
+        nextWidth = Math.round(Math.min(14, Math.max(minW, rawW)) * 10) / 10;
+      }
+      let nextName = prev.name;
+      if (body.name !== undefined) {
+        const trimmed = String(body.name ?? '').trim().slice(0, 40);
+        if (trimmed) nextName = trimmed;
+      }
       const updated: StoredCustomRoad = {
         ...prev,
+        name: nextName,
+        width: nextWidth,
         ...(nextColor ? { color: nextColor } : { color: undefined }),
         ...(nextStyle ? { style: nextStyle } : { style: undefined }),
       };

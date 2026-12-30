@@ -2724,7 +2724,7 @@ async function startServer() {
     res.status(201).json({ ok: true, room: code, road, roads: nextRoads });
   });
 
-  // Requires Google login or Admin: Update a custom road's color/style
+  // Requires Google login or Admin: Update a custom road's width/name/color/style
   app.put('/api/osm/custom-roads/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
@@ -2752,8 +2752,25 @@ async function startServer() {
           ? undefined
           : sanitizeRoadStyle(body.style)
         : prev.style;
+    const minW = prev.kind === 'saluran_air' ? 0.8 : 1.5;
+    let nextWidth = prev.width;
+    if (body.width !== undefined) {
+      const rawW = Number(body.width);
+      if (!Number.isFinite(rawW)) {
+        res.status(400).json({ error: 'Lebar jalur tidak valid.' });
+        return;
+      }
+      nextWidth = Math.round(Math.min(14, Math.max(minW, rawW)) * 10) / 10;
+    }
+    let nextName = prev.name;
+    if (body.name !== undefined) {
+      const trimmed = String(body.name ?? '').trim().slice(0, 40);
+      if (trimmed) nextName = trimmed;
+    }
     const updated: StoredCustomRoad = {
       ...prev,
+      name: nextName,
+      width: nextWidth,
       ...(nextColor ? { color: nextColor } : { color: undefined }),
       ...(nextStyle ? { style: nextStyle } : { style: undefined }),
     };
