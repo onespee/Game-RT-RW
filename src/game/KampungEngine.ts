@@ -110,6 +110,10 @@ import {
   InstancedTreeSystem,
   pickTreeSpeciesFromSeed,
 } from './treeSystem';
+import {
+  GardenPlantKind,
+  InstancedGardenSystem,
+} from './gardenSystem';
 
 export interface ThreatEventPayload {
   type: 'spawned' | 'hit' | 'defeated' | 'escaped';
@@ -330,6 +334,7 @@ export class KampungEngine {
   private horizonMountains: HorizonMountainsHandle;
   private atmosphereParticles: AtmosphereParticlesHandle;
   private treeSystem: InstancedTreeSystem;
+  private gardenSystem: InstancedGardenSystem;
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -876,6 +881,11 @@ export class KampungEngine {
     });
     this.scene.add(this.treeSystem.group);
     this.scene.add(this.treeSystem.proxyGroup);
+    this.gardenSystem = new InstancedGardenSystem(
+      this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
+    );
+    this.gardenSystem.setConfig({ maxDist: 30, densityRatio: 1.0 });
+    this.scene.add(this.gardenSystem.group);
 
     // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
     this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
@@ -2859,6 +2869,7 @@ export class KampungEngine {
     }
     this.clearGroup(this.worldGroup);
     this.treeSystem.clear();
+    this.gardenSystem.clear();
     this.colliders = [];
     this.buildingObjects = [];
     this.walkableMeshes = [];
@@ -5714,43 +5725,11 @@ export class KampungEngine {
     }
     this.treeSystem.finalize(this.playerX, this.playerZ);
 
-    // GPU-instanced crossed grass tufts field (2 draw calls total, varied scale & natural color tints)
+    // GPU-instanced garden system (rumpun rumput, kembang sepatu, bougenville, melati in pots/beds, <= 30m culling)
     {
-      const tuftMax = 280;
-      const tuftGeo = new THREE.PlaneGeometry(0.82, 0.62);
-      tuftGeo.translate(0, 0.28, 0);
-      const tuftMat = new THREE.MeshStandardMaterial({
-        map: this.textures.grassTuftCutout,
-        alphaTest: 0.42,
-        transparent: false,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-        metalness: 0.0,
-      });
-      const instA = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftMax);
-      const instB = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftMax);
-      instA.receiveShadow = true;
-      instB.receiveShadow = true;
-      const dummy = new THREE.Object3D();
-      const tint = new THREE.Color();
-      const tintPalette = [0xffffff, 0xe8f7c4, 0xd4eda4, 0xf2f7d4, 0xc4e095];
-      let placed = 0;
-      const maxR = Math.min(115, Math.max(46, this.map.radius * 0.85));
-      for (let attempt = 0; attempt < tuftMax * 4 && placed < tuftMax; attempt++) {
-        const s1 = Math.sin(attempt * 12.9898 + 1.23) * 43758.5453;
-        const r1 = s1 - Math.floor(s1);
-        const s2 = Math.sin(attempt * 78.233 + 4.56) * 43758.5453;
-        const r2 = s2 - Math.floor(s2);
-        const s3 = Math.sin(attempt * 37.719 + 7.89) * 43758.5453;
-        const r3 = s3 - Math.floor(s3);
-        const ang = r1 * Math.PI * 2;
-        const rad = 12 + Math.sqrt(r2) * (maxR - 12);
-        const gx = Math.cos(ang) * rad;
-        const gz = Math.sin(ang) * rad;
-        // Skip footprints inside roads or buildings
-        if (this.collidersCheckSlide(gx, gz)) continue;
-        const onRoad = this.map.roads.some((rd) => {
-          const hw = (rd.width || 3) * 0.5 + 0.65;
+      const isOnAnyRoad = (gx: number, gz: number, pad = 0.65) =>
+        this.map.roads.some((rd) => {
+          const hw = (rd.width || 3) * 0.5 + pad;
           for (let i = 0; i < rd.points.length - 1; i++) {
             const a = rd.points[i];
             const b = rd.points[i + 1];
@@ -5758,37 +5737,109 @@ export class KampungEngine {
           }
           return false;
         });
-        if (onRoad) continue;
-        const scale = 0.72 + r3 * 0.75;
-        const rotY = r1 * Math.PI * 2;
-        dummy.position.set(gx, 0, gz);
-        dummy.rotation.set(0, rotY, 0);
-        dummy.scale.set(scale, scale * (0.85 + r2 * 0.35), scale);
-        dummy.updateMatrix();
-        instA.setMatrixAt(placed, dummy.matrix);
-        dummy.rotation.set(0, rotY + Math.PI * 0.5, 0);
-        dummy.updateMatrix();
-        instB.setMatrixAt(placed, dummy.matrix);
-        tint.setHex(tintPalette[placed % tintPalette.length]);
-        instA.setColorAt(placed, tint);
-        instB.setColorAt(placed, tint);
-        placed++;
+
+      const grassMax = 260;
+      const grassTints = [0xffffff, 0xe8f7c4, 0xd4eda4, 0xf2f7d4, 0xc4e095];
+      let placedGrass = 0;
+      const maxR = Math.min(115, Math.max(46, this.map.radius * 0.85));
+      for (let attempt = 0; attempt < grassMax * 4 && placedGrass < grassMax; attempt++) {
+        const s1 = Math.sin(attempt * 12.9898 + 1.23) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(attempt * 78.233 + 4.56) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+        const s3 = Math.sin(attempt * 37.719 + 7.89) * 43758.5453;
+        const r3 = s3 - Math.floor(s3);
+        const ang = r1 * Math.PI * 2;
+        const rad = 10 + Math.sqrt(r2) * (maxR - 10);
+        const gx = Math.cos(ang) * rad;
+        const gz = Math.sin(ang) * rad;
+        if (this.collidersCheckSlide(gx, gz)) continue;
+        if (isOnAnyRoad(gx, gz, 0.65)) continue;
+
+        this.gardenSystem.addPlant({
+          plant: 'rumput',
+          container: 'none',
+          x: gx,
+          y: 0,
+          z: gz,
+          scale: 0.72 + r3 * 0.68,
+          rotY: r1 * Math.PI * 2,
+          tintHex: grassTints[placedGrass % grassTints.length],
+        });
+        placedGrass++;
       }
-      this.grassTuftMaxCount = placed;
-      const ratio =
-        this.graphicsQuality === 'rendah' ? 0.3 : this.graphicsQuality === 'sedang' ? 0.65 : 1.0;
-      const activeTufts = Math.max(0, Math.round(placed * ratio));
-      instA.count = activeTufts;
-      instB.count = activeTufts;
-      instA.instanceMatrix.needsUpdate = true;
-      instB.instanceMatrix.needsUpdate = true;
-      if (instA.instanceColor) instA.instanceColor.needsUpdate = true;
-      if (instB.instanceColor) instB.instanceColor.needsUpdate = true;
-      instA.computeBoundingSphere();
-      instB.computeBoundingSphere();
-      this.grassTuftInstA = instA;
-      this.grassTuftInstB = instB;
-      this.worldGroup.add(instA, instB);
+
+      const flowerKinds: GardenPlantKind[] = ['kembang_sepatu', 'bougenville', 'melati'];
+      const flowerTints = [0xffffff, 0xf8f0ea, 0xeef7e8, 0xfff7e6];
+      let flowerIdx = 0;
+
+      const tryAddGardenShrub = (
+        gx: number,
+        gz: number,
+        container: 'pot' | 'bedengan',
+        rotY: number,
+        scale: number
+      ) => {
+        if (this.collidersCheckSlide(gx, gz)) return false;
+        if (isOnAnyRoad(gx, gz, 0.9)) return false;
+        this.gardenSystem.addPlant({
+          plant: flowerKinds[flowerIdx % flowerKinds.length],
+          container,
+          x: gx,
+          y: 0,
+          z: gz,
+          scale,
+          rotY,
+          tintHex: flowerTints[flowerIdx % flowerTints.length],
+        });
+        flowerIdx++;
+        return true;
+      };
+
+      // Small pots & soil beds tucked near existing landmark margins (no collision or position shift)
+      const landmarkSpots: Array<[number, number, 'pot' | 'bedengan', number]> = [
+        [A.rumah_pemain.x - 3.6, A.rumah_pemain.z + 1.8, 'bedengan', 0],
+        [A.rumah_pemain.x + 3.4, A.rumah_pemain.z + 2.2, 'pot', 0.4],
+        [A.rumah_pemain.x + 4.3, A.rumah_pemain.z + 1.9, 'pot', 1.8],
+        [A.warung_sri.x - 3.6, A.warung_sri.z + 2.4, 'pot', 0.9],
+        [A.warung_sri.x + 3.8, A.warung_sri.z + 2.1, 'bedengan', 0.2],
+        [A.musala.x - 4.4, A.musala.z + 3.1, 'bedengan', Math.PI * 0.5],
+        [A.musala.x + 4.2, A.musala.z + 2.8, 'pot', 2.2],
+        [A.poskamling.x - 2.6, A.poskamling.z + 1.8, 'pot', 1.1],
+        [A.poskamling.x + 2.5, A.poskamling.z + 1.6, 'pot', 2.7],
+      ];
+      for (const [lx, lz, cont, rot] of landmarkSpots) {
+        tryAddGardenShrub(lx, lz, cont, rot, cont === 'bedengan' ? 1.0 : 1.05);
+      }
+
+      // Potted / bedded flowering shrubs scattered alongside perimeter trees & yard margins
+      for (let i = 0; i < treeRing.length; i++) {
+        const [tx, tz] = treeRing[i];
+        const ang = (i * 2.1 + 0.5) % (Math.PI * 2);
+        const cont: 'pot' | 'bedengan' = i % 3 === 0 ? 'bedengan' : 'pot';
+        tryAddGardenShrub(
+          tx + Math.cos(ang) * 1.9,
+          tz + Math.sin(ang) * 1.9,
+          cont,
+          ang,
+          0.95 + (i % 3) * 0.1
+        );
+      }
+
+      for (let attempt = 0; attempt < 220 && flowerIdx < 76; attempt++) {
+        const s1 = Math.sin(attempt * 31.7 + 2.1) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(attempt * 59.3 + 5.7) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+        const ang = r1 * Math.PI * 2;
+        const rad = 7 + Math.sqrt(r2) * 42;
+        const gx = Math.cos(ang) * rad;
+        const gz = Math.sin(ang) * rad;
+        const cont: 'pot' | 'bedengan' = attempt % 4 === 0 ? 'bedengan' : 'pot';
+        tryAddGardenShrub(gx, gz, cont, r1 * Math.PI * 2, 0.88 + r2 * 0.28);
+      }
+
+      this.gardenSystem.finalize(this.playerX, this.playerZ);
     }
 
     // Spawn 4 julid NPCs + Mba Sri
@@ -7352,6 +7403,9 @@ export class KampungEngine {
     // Instanced trees wind sway shader uniform & 3-tier distance LOD
     this.treeSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
 
+    // Instanced garden wind sway & strict 30m distance culling
+    this.gardenSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
+
     // Sync subtle bloom & cinematic color grading
     if (this.bloomPass) {
       const targetStrength = isRain
@@ -8490,6 +8544,8 @@ export class KampungEngine {
     this.atmosphereParticles.dispose();
     this.scene.remove(this.treeSystem.group, this.treeSystem.proxyGroup);
     this.treeSystem.dispose();
+    this.scene.remove(this.gardenSystem.group);
+    this.gardenSystem.dispose();
     this.envTarget?.dispose();
     this.bokehPass?.dispose();
     this.bloomPass?.dispose();
