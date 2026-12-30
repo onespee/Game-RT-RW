@@ -34,6 +34,16 @@ export interface GangMouth {
   gangTopY: number;
 }
 
+export interface GapuraFootprint {
+  x: number;
+  z: number;
+  /** Unit direction along the gapura's pillar-to-pillar span */
+  spanDirX: number;
+  spanDirZ: number;
+  /** Half-width covering the gapura's outer pillars plus small clearance */
+  halfWidth: number;
+}
+
 export interface RoadSegRef {
   roadId: string;
   ax: number;
@@ -285,10 +295,10 @@ export function createHexPavingMaterial(maxAnisotropy: number): HexPavingResourc
   const material = new THREE.MeshStandardMaterial({
     map: albedoTex,
     normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.88,
-    metalness: 0.02,
-    envMapIntensity: 0.85,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.42,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
@@ -743,6 +753,36 @@ export function detectGangMouths(
   return mouths;
 }
 
+/**
+ * Expands any GangMouth whose opening hosts a gapura so trotoar, kanstin, white edge lines,
+ * and paving apron match the actual gapura pillar span instead of cutting inside the pillars.
+ */
+export function applyGapuraWidthsToMouths(
+  mouths: GangMouth[],
+  gapuras: GapuraFootprint[]
+): void {
+  if (mouths.length === 0 || gapuras.length === 0) return;
+  for (const m of mouths) {
+    for (const gp of gapuras) {
+      const dx = gp.x - m.x;
+      const dz = gp.z - m.z;
+      const spanAlign = Math.abs(gp.spanDirX * m.roadDirX + gp.spanDirZ * m.roadDirZ);
+      if (spanAlign < 0.4) continue;
+      const along = Math.abs(dx * m.roadDirX + dz * m.roadDirZ);
+      const out = dx * m.sideDirX + dz * m.sideDirZ;
+      if (
+        along <= Math.max(m.cutHalfAlongRoad, gp.halfWidth) + 2.0 &&
+        out >= -1.0 &&
+        out <= m.roadHalfWidth + 14.0
+      ) {
+        const gpHalfAlongRoad = gp.halfWidth / Math.max(0.52, spanAlign);
+        m.cutHalfWidth = Math.max(m.cutHalfWidth, gp.halfWidth);
+        m.cutHalfAlongRoad = Math.max(m.cutHalfAlongRoad, gpHalfAlongRoad);
+      }
+    }
+  }
+}
+
 export interface Span1D {
   start: number;
   end: number;
@@ -815,7 +855,8 @@ export function getTrotoarCutsForSegment(
   len: number,
   trotoarWidth: number,
   mouths: GangMouth[],
-  gangRoads?: Array<{ road: MapRoad; topY: number }>
+  gangRoads?: Array<{ road: MapRoad; topY: number }>,
+  gapuras?: GapuraFootprint[]
 ): Array<[number, number]> {
   const cuts: Array<[number, number]> = [];
   const midX = ax + ux * (len * 0.5);
@@ -888,6 +929,160 @@ export function getTrotoarCutsForSegment(
     }
   }
 
+  // Ensure any gapura sitting directly across/beside this trotoar clears its full pillar span
+  if (gapuras && gapuras.length > 0) {
+    for (const gp of gapuras) {
+      const spanAlign = Math.abs(gp.spanDirX * ux + gp.spanDirZ * uz);
+      if (spanAlign < 0.4) continue;
+      const rx = gp.x - ax;
+      const rz = gp.z - az;
+      const tProj = rx * ux + rz * uz;
+      const cutHalf = gp.halfWidth / Math.max(0.52, spanAlign);
+      if (tProj < -cutHalf - 0.5 || tProj > len + cutHalf + 0.5) continue;
+      const absLat = Math.abs(rx * nx + rz * nz);
+      if (absLat <= trotoarWidth * 0.5 + 8.5) {
+        cuts.push([tProj - cutHalf, tProj + cutHalf]);
+      }
+    }
+  }
+
+  return cuts;
+}
+
+/**
+ * Computes exact cut intervals along ONE side curb/edge line (`side: -1 | 1`) of a main road
+ * segment `(ax,az)->(bx,bz)` by combining:
+ * 1) All detected gang mouths on the matching side (across split road IDs too),
+ * 2) Direct curb-line intersections & near-curb endpoints with EVERY gang polyline,
+ * 3) Direct curb-line intersections with OTHER main road segments (crossroads/T-junctions).
+ */
+export function getMainRoadSideCutsForSegment(
+  roadId: string,
+  ax: number,
+  az: number,
+  ux: number,
+  uz: number,
+  nx: number,
+  nz: number,
+  len: number,
+  curbOffset: number,
+  side: -1 | 1,
+  mouths: GangMouth[],
+  gangRoads: Array<{ road: MapRoad; topY: number }>,
+  allMainSegs: RoadSegRef[],
+  gapuras?: GapuraFootprint[]
+): Array<[number, number]> {
+  const cuts: Array<[number, number]> = [];
+  const cx0 = ax + nx * curbOffset * side;
+  const cz0 = az + nz * curbOffset * side;
+  const cx1 = cx0 + ux * len;
+  const cz1 = cz0 + uz * len;
+
+  // 1) Pre-detected gang mouths near this curb line (NOT restricted to matching roadId)
+  for (const gm of mouths) {
+    const rxm = gm.x - ax;
+    const rzm = gm.z - az;
+    const tProj = rxm * ux + rzm * uz;
+    if (tProj < -gm.cutHalfAlongRoad - 0.6 || tProj > len + gm.cutHalfAlongRoad + 0.6) continue;
+    const parallel = Math.abs(ux * gm.roadDirX + uz * gm.roadDirZ);
+    if (parallel < 0.4) continue;
+    const sideAlign = gm.sideDirX * (nx * side) + gm.sideDirZ * (nz * side);
+    if (sideAlign < 0.35) continue;
+    // Check perpendicular distance from mouth centerline point to this main road segment axis
+    const lat = Math.abs(rxm * nx + rzm * nz);
+    if (lat > curbOffset + 2.5) continue;
+    cuts.push([tProj - gm.cutHalfAlongRoad, tProj + gm.cutHalfAlongRoad]);
+  }
+
+  // 2) Direct curb-line intersection & endpoint touch against EVERY gang road
+  for (const { road } of gangRoads) {
+    const pts = road.points;
+    if (pts.length < 2) continue;
+    const gWidth = Math.max(1.4, road.width || 3.2);
+    const cutHalfWidth = gWidth * 0.5 + 0.3;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ga = pts[i];
+      const gb = pts[i + 1];
+      const gdx = gb.x - ga.x;
+      const gdz = gb.z - ga.z;
+      const glen = Math.hypot(gdx, gdz);
+      if (glen < 0.25) continue;
+      const gux = gdx / glen;
+      const guz = gdz / glen;
+
+      const sinTheta = Math.abs(gux * uz - guz * ux);
+      if (sinTheta < 0.3) continue;
+      const cutHalfAlong = Math.min(gWidth * 1.45, cutHalfWidth / Math.max(0.52, sinTheta));
+
+      const hit = segmentIntersect2D(cx0, cz0, cx1, cz1, ga.x, ga.z, gb.x, gb.z);
+      if (hit) {
+        const tProj = hit.t * len;
+        cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+        continue;
+      }
+
+      // Check gang endpoint stopping near or flush at this curb line
+      const checkEp = (ep: { x: number; z: number }) => {
+        const rx = ep.x - cx0;
+        const rz = ep.z - cz0;
+        const tProj = rx * ux + rz * uz;
+        if (tProj < -cutHalfAlong - 0.5 || tProj > len + cutHalfAlong + 0.5) return;
+        const absLat = Math.abs(rx * nx + rz * nz);
+        if (absLat <= 3.2) {
+          cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+        }
+      };
+      if (i === 0) checkEp(ga);
+      if (i === pts.length - 2) checkEp(gb);
+    }
+  }
+
+  // 3) Direct curb-line intersection with OTHER main roads (openings at main-road junctions)
+  for (const ms of allMainSegs) {
+    if (ms.roadId === roadId) continue;
+    const sinTheta = Math.abs(ms.ux * uz - ms.uz * ux);
+    if (sinTheta < 0.32) continue;
+    const cutHalfWidth = ms.width * 0.5 + 0.3;
+    const cutHalfAlong = Math.min(ms.width * 1.25, cutHalfWidth / Math.max(0.52, sinTheta));
+    const hit = segmentIntersect2D(cx0, cz0, cx1, cz1, ms.ax, ms.az, ms.bx, ms.bz);
+    if (hit) {
+      const tProj = hit.t * len;
+      cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+      continue;
+    }
+    // Check junction vertex of other main road touching this curb line
+    for (const [ex, ez] of [
+      [ms.ax, ms.az],
+      [ms.bx, ms.bz],
+    ]) {
+      const rx = ex - cx0;
+      const rz = ez - cz0;
+      const tProj = rx * ux + rz * uz;
+      if (tProj < -cutHalfAlong - 0.5 || tProj > len + cutHalfAlong + 0.5) continue;
+      if (Math.abs(rx * nx + rz * nz) <= ms.width * 0.5 + 1.5) {
+        cuts.push([tProj - cutHalfAlong, tProj + cutHalfAlong]);
+      }
+    }
+  }
+
+  // 4) Direct gapura footprint clearing matching side curb line
+  if (gapuras && gapuras.length > 0) {
+    for (const gp of gapuras) {
+      const spanAlign = Math.abs(gp.spanDirX * ux + gp.spanDirZ * uz);
+      if (spanAlign < 0.4) continue;
+      const rx = gp.x - ax;
+      const rz = gp.z - az;
+      const tProj = rx * ux + rz * uz;
+      const cutHalf = gp.halfWidth / Math.max(0.52, spanAlign);
+      if (tProj < -cutHalf - 0.5 || tProj > len + cutHalf + 0.5) continue;
+      const signedOut = (rx * nx + rz * nz) * side;
+      if (signedOut >= -1.0 && signedOut <= curbOffset + 12.0) {
+        cuts.push([tProj - cutHalf, tProj + cutHalf]);
+      }
+    }
+  }
+
   return cuts;
 }
 
@@ -939,8 +1134,8 @@ export function buildGangMouthApronGeo(m: GangMouth, apronLength = 3.2): THREE.B
   const tx = m.roadDirX; // tangent along road edge
   const tz = m.roadDirZ;
 
-  // Start slightly tucked onto asphalt edge so zero seam/crack
-  const dStart = Math.max(0.2, m.roadHalfWidth - 0.25);
+  // Start slightly tucked under asphalt edge so zero seam/crack
+  const dStart = Math.max(0.0, m.roadHalfWidth - 0.38);
   const dEnd = m.roadHalfWidth + apronLength;
   const segs = 5;
 
@@ -994,9 +1189,10 @@ export function buildGangMouthApronGeo(m: GangMouth, apronLength = 3.2): THREE.B
     const y0 = sampleY(t0);
     const y1 = sampleY(t1);
 
-    // Subtle flare wider at the asphalt edge (+0.3m each side matching sidewalk cutout!)
-    const w0 = halfW + 0.3 * (1 - t0 * 0.7);
-    const w1 = halfW + 0.3 * (1 - t1 * 0.7);
+    // Flare matches exact cut opening (`cutHalfAlongRoad`) at asphalt edge and blends cleanly into gang width
+    const edgeHalfW = Math.max(halfW + 0.3, m.cutHalfAlongRoad);
+    const w0 = halfW + (edgeHalfW - halfW) * (1 - smoothstep(t0));
+    const w1 = halfW + (edgeHalfW - halfW) * (1 - smoothstep(t1));
 
     const pL0: [number, number, number] = [m.x + ux * d0 - tx * w0, y0, m.z + uz * d0 - tz * w0];
     const pR0: [number, number, number] = [m.x + ux * d0 + tx * w0, y0, m.z + uz * d0 + tz * w0];

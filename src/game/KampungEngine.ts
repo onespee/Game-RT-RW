@@ -58,12 +58,15 @@ import {
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  applyGapuraWidthsToMouths,
   buildContinuousGangRibbonGeo,
   buildGangMouthApronGeo,
   classifyRoadKind,
   createHexPavingMaterial,
   detectGangMouths,
   GangMouth,
+  GapuraFootprint,
+  getMainRoadSideCutsForSegment,
   getTrotoarCutsForSegment,
   HexPavingResources,
   relocateFurnitureDistance,
@@ -2993,40 +2996,40 @@ export class KampungEngine {
       this.wetRoadBaseColors.push(mat.color.clone());
       return mat;
     };
-    const roadBaseR = jalanLv === 3 ? 0.84 : jalanLv === 2 ? 0.92 : 0.98;
+    const roadBaseR = jalanLv === 3 ? 0.92 : jalanLv === 2 ? 0.95 : 0.98;
     const roadMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
         color: jalanLv === 3 ? 0x66707c : jalanLv === 2 ? 0x9fa8b4 : 0xffffff,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.7, 0.7),
+        normalScale: new THREE.Vector2(0.28, 0.28),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
         aoMapIntensity: 0.52,
         roughness: roadBaseR,
-        clearcoat: 0.04,
-        clearcoatRoughness: 0.35,
-        envMapIntensity: 1.05,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.9,
+        envMapIntensity: 0.42,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
       roadBaseR
     );
-    const customBaseR = jalanLv === 3 ? 0.82 : jalanLv === 2 ? 0.88 : 0.96;
+    const customBaseR = jalanLv === 3 ? 0.92 : jalanLv === 2 ? 0.95 : 0.98;
     const customRoadMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
         color: jalanLv === 3 ? 0x5c6672 : jalanLv === 2 ? 0x96a0ac : 0xf4f7fa,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.65, 0.65),
+        normalScale: new THREE.Vector2(0.26, 0.26),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
         aoMapIntensity: 0.48,
         roughness: customBaseR,
-        clearcoat: 0.04,
-        clearcoatRoughness: 0.35,
-        envMapIntensity: 1.05,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.9,
+        envMapIntensity: 0.42,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -3097,17 +3100,19 @@ export class KampungEngine {
       polygonOffsetUnits: -7,
     });
     const kanstinWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xeef2f6,
-      roughness: 0.84,
-      metalness: 0.03,
+      color: 0xe2e6eb,
+      roughness: 0.93,
+      metalness: 0.0,
+      envMapIntensity: 0.4,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
     const kanstinDarkMat = new THREE.MeshStandardMaterial({
       color: 0x1e242c,
-      roughness: 0.88,
-      metalness: 0.04,
+      roughness: 0.95,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
@@ -3155,27 +3160,28 @@ export class KampungEngine {
         color: 0xe2e8f0,
         map: this.textures.concrete,
         normalMap: this.textures.concreteNormal,
-        normalScale: new THREE.Vector2(0.62, 0.62),
+        normalScale: new THREE.Vector2(0.26, 0.26),
         roughnessMap: this.textures.concreteRoughness,
         aoMap: this.textures.concreteAo,
         aoMapIntensity: 0.5,
-        roughness: 0.9,
-        clearcoat: 0.03,
-        clearcoatRoughness: 0.38,
-        envMapIntensity: 0.95,
+        roughness: 0.94,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.9,
+        envMapIntensity: 0.4,
         polygonOffset: true,
         polygonOffsetFactor: -3,
         polygonOffsetUnits: -4,
       }),
-      0.9
+      0.94
     );
     const trotoarCurbMat = new THREE.MeshStandardMaterial({
       color: 0x3b4859,
       map: this.textures.concrete,
       normalMap: this.textures.concreteNormal,
-      normalScale: new THREE.Vector2(0.42, 0.42),
+      normalScale: new THREE.Vector2(0.22, 0.22),
       roughnessMap: this.textures.concreteRoughness,
-      roughness: 0.92,
+      roughness: 0.95,
+      envMapIntensity: 0.38,
     });
     const riverBankMat = new THREE.MeshStandardMaterial({
       color: 0x707f91,
@@ -3215,19 +3221,19 @@ export class KampungEngine {
         color: 0x2f3640,
         map: this.textures.asphalt,
         normalMap: this.textures.asphaltNormal,
-        normalScale: new THREE.Vector2(0.68, 0.68),
+        normalScale: new THREE.Vector2(0.28, 0.28),
         roughnessMap: this.textures.asphaltRoughness,
         aoMap: this.textures.asphaltAo,
         aoMapIntensity: 0.48,
-        roughness: 0.8,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 1.18,
+        roughness: 0.92,
+        clearcoat: 0.0,
+        clearcoatRoughness: 0.9,
+        envMapIntensity: 0.44,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       }),
-      0.8
+      0.92
     );
 
     const activeVehicleRoads = this.map.roads
@@ -3442,16 +3448,54 @@ export class KampungEngine {
       }
     }
     const gangMouths = detectGangMouths(mainSegsForMouths, gangRoadsForMouths);
-    this.currentGangMouths = gangMouths;
-    const mouthsByRoad = new Map<string, GangMouth[]>();
-    for (const gm of gangMouths) {
-      let arr = mouthsByRoad.get(gm.roadId);
-      if (!arr) {
-        arr = [];
-        mouthsByRoad.set(gm.roadId, arr);
+
+    // Collect actual gapura footprints so gang-mouth cutouts (trotoar, kanstin, marka tepi, apron)
+    // match the real gapura pillar width rather than cutting inside the pillars!
+    const gapuraFootprints: GapuraFootprint[] = [];
+    const gapuraLv = Math.max(1, Math.min(3, Math.floor(this.facilityLevels.gapura || 1)));
+    const gapuraWScale = gapuraLv >= 2 ? 1.12 : 1.0;
+    for (const b of this.map.buildings) {
+      const ov = this.overrides[b.id];
+      if (ov?.demolished || ov?.kind !== 'gapura') continue;
+      const p0 = b.polygon[0];
+      const p1 = b.polygon[1];
+      let edgeW = 6.4;
+      let spanDirX = 1;
+      let spanDirZ = 0;
+      if (p0 && p1) {
+        const pdx = p1.x - p0.x;
+        const pdz = p1.z - p0.z;
+        const plen = Math.hypot(pdx, pdz);
+        if (plen > 0.1) {
+          edgeW = plen;
+          spanDirX = pdx / plen;
+          spanDirZ = pdz / plen;
+        }
       }
-      arr.push(gm);
+      const span = Math.min(13.5, Math.max(6.2, Math.max(6.4, edgeW * 0.95)));
+      const half = span * 0.5;
+      const outerHalf = gapuraLv === 3 ? half + 1.35 + 0.46 * 0.82 : half + 0.46 * gapuraWScale;
+      gapuraFootprints.push({
+        x: b.cx,
+        z: b.cz,
+        spanDirX,
+        spanDirZ,
+        halfWidth: outerHalf + 0.15,
+      });
     }
+    if (this.map.source !== 'custom_empty' && !this.overrides.starter_gapura?.demolished) {
+      // buildPortalGang: poles at ±2.9m (width 0.32m -> outer 3.06m), beam 6.4m (±3.20m)
+      gapuraFootprints.push({
+        x: 0,
+        z: 21.8,
+        spanDirX: 1,
+        spanDirZ: 0,
+        halfWidth: 3.2,
+      });
+    }
+    applyGapuraWidthsToMouths(gangMouths, gapuraFootprints);
+
+    this.currentGangMouths = gangMouths;
     const relocateOutsideGangMouths = (
       x: number,
       z: number,
@@ -3715,7 +3759,8 @@ export class KampungEngine {
             len,
             r.width,
             gangMouths,
-            gangRoadsForMouths
+            gangRoadsForMouths,
+            gapuraFootprints
           );
           const spans = subtractCutIntervals(0, len, cuts, 0.25);
           const kampungSide = detectKampungSide(r.id, mx, mz, ux, uz, nx, nz, r.width * 0.5);
@@ -3865,56 +3910,66 @@ export class KampungEngine {
           }
         }
 
-        // Gather side-specific gang-mouth cutouts for this main road segment (kanstin + marka tepi)
+        // Gather side-specific cutouts for this main road segment across ALL gangs, mouths, and cross-roads
         const mainSegSideCuts: Record<-1 | 1, Array<[number, number]>> = { [-1]: [], [1]: [] };
         if (isJalanRaya && len >= 3.2) {
-          const mouthsOnRoad = mouthsByRoad.get(r.id);
-          if (mouthsOnRoad && mouthsOnRoad.length > 0) {
-            const uxCut = dx / len;
-            const uzCut = dz / len;
-            const nxCut = uzCut;
-            const nzCut = -uxCut;
-            for (const gm of mouthsOnRoad) {
-              const rxm = gm.x - a.x;
-              const rzm = gm.z - a.z;
-              const tProj = rxm * uxCut + rzm * uzCut;
-              if (tProj < -gm.cutHalfAlongRoad - 0.5 || tProj > len + gm.cutHalfAlongRoad + 0.5) continue;
-              const sideAlign = gm.sideDirX * nxCut + gm.sideDirZ * nzCut;
-              if (Math.abs(sideAlign) < 0.3) continue;
-              const segSide: 1 | -1 = sideAlign >= 0 ? 1 : -1;
-              mainSegSideCuts[segSide].push([tProj - gm.cutHalfAlongRoad, tProj + gm.cutHalfAlongRoad]);
-            }
+          const uxCut = dx / len;
+          const uzCut = dz / len;
+          const nxCut = uzCut;
+          const nzCut = -uxCut;
+          const curbOffset = r.width / 2 + 0.14;
+          for (const side of [-1, 1] as const) {
+            mainSegSideCuts[side] = getMainRoadSideCutsForSegment(
+              r.id,
+              a.x,
+              a.z,
+              uxCut,
+              uzCut,
+              nxCut,
+              nzCut,
+              len,
+              curbOffset,
+              side,
+              gangMouths,
+              gangRoadsForMouths,
+              mainSegsForMouths,
+              gapuraFootprints
+            );
           }
         }
 
-        // Curbs: iconic black-and-white painted `kanstin` on main roads (opened at gang mouths!)
+        // Curbs: iconic black-and-white painted `kanstin` rebuilt strictly inside kept spans (zero overhang into gang mouths!)
         if (isJalanRaya && len >= 3.2) {
           const nx = dz / len;
           const nz = -dx / len;
           const curbOffset = r.width / 2 + 0.14;
           const blockLen = 1.15;
-          const nBlocks = Math.max(2, Math.floor(len / blockLen));
-          const actualLen = len / nBlocks;
           const ux = dx / len;
           const uz = dz / len;
           for (const side of [-1, 1] as const) {
-            const sCuts = mainSegSideCuts[side];
-            for (let bi = 0; bi < nBlocks; bi++) {
-              const dMid = (bi + 0.5) * actualLen;
-              if (sCuts.some(([c0, c1]) => dMid >= c0 && dMid <= c1)) continue;
-              const cx = a.x + ux * dMid + nx * curbOffset * side;
-              const cz = a.z + uz * dMid + nz * curbOffset * side;
-              const isWhiteBlock = isArterial ? bi % 2 === 0 : bi % 3 === 0;
-              pushMark(
-                isWhiteBlock ? kanstinWhiteMats : kanstinDarkMats,
-                cx,
-                segY + 0.055,
-                cz,
-                angle,
-                0.28,
-                0.15,
-                actualLen + 0.02
-              );
+            const curbSpans = subtractCutIntervals(0, len, mainSegSideCuts[side], 0.28);
+            let blockCounter = 0;
+            for (const sp of curbSpans) {
+              const spLen = sp.end - sp.start;
+              const nBlocks = Math.max(1, Math.round(spLen / blockLen));
+              const actualLen = spLen / nBlocks;
+              for (let bi = 0; bi < nBlocks; bi++) {
+                const dMid = sp.start + (bi + 0.5) * actualLen;
+                const cx = a.x + ux * dMid + nx * curbOffset * side;
+                const cz = a.z + uz * dMid + nz * curbOffset * side;
+                const isWhiteBlock = isArterial ? blockCounter % 2 === 0 : blockCounter % 3 === 0;
+                blockCounter++;
+                pushMark(
+                  isWhiteBlock ? kanstinWhiteMats : kanstinDarkMats,
+                  cx,
+                  segY + 0.055,
+                  cz,
+                  angle,
+                  0.28,
+                  0.15,
+                  actualLen
+                );
+              }
             }
           }
         }
@@ -4202,9 +4257,23 @@ export class KampungEngine {
     if (gangMouths.length > 0) {
       const apronGroup = new THREE.Group();
       apronGroup.name = 'gang_mouth_aprons';
-      const apronLen = this.worldScale > 1.2 ? 4.8 : 3.2;
+      const baseApronLen = this.worldScale > 1.2 ? 4.8 : 3.2;
       for (const gm of gangMouths) {
-        const apronGeo = buildGangMouthApronGeo(gm, apronLen);
+        // Measure distance from asphalt edge to nearest gang vertex so there is zero gap even for offset gangs
+        let reach = baseApronLen;
+        for (const { road } of gangRoadsForMouths) {
+          for (const pt of road.points) {
+            const rx = pt.x - gm.x;
+            const rz = pt.z - gm.z;
+            const along = Math.abs(rx * gm.roadDirX + rz * gm.roadDirZ);
+            if (along > gm.cutHalfAlongRoad + 1.5) continue;
+            const out = rx * gm.sideDirX + rz * gm.sideDirZ;
+            if (out > gm.roadHalfWidth + 0.2 && out < gm.roadHalfWidth + 7.5) {
+              reach = Math.max(reach, out - gm.roadHalfWidth + 0.8);
+            }
+          }
+        }
+        const apronGeo = buildGangMouthApronGeo(gm, Math.min(8.2, reach));
         const apronMesh = new THREE.Mesh(apronGeo, this.hexPaving.material);
         apronMesh.receiveShadow = true;
         apronGroup.add(apronMesh);
@@ -7666,11 +7735,11 @@ export class KampungEngine {
       oldRt?.dispose();
     }
 
-    // Dynamic wet-road darkening + sheen & sky Fresnel reflection during rain
-    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.84) : 0.0;
+    // Subtle damp-road darkening during rain without water-like mirror glare
+    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.72) : 0.0;
     if (Math.abs(targetWet - this.roadWetness) > 0.002) {
       this.roadWetness = THREE.MathUtils.lerp(this.roadWetness, targetWet, Math.min(1, dt * 0.9));
-      const darken = THREE.MathUtils.lerp(1.0, 0.74, this.roadWetness);
+      const darken = THREE.MathUtils.lerp(1.0, 0.8, this.roadWetness);
       for (let i = 0; i < this.wetRoadMats.length; i++) {
         const m = this.wetRoadMats[i];
         const baseR = this.wetRoadBaseRoughness[i];
@@ -7678,10 +7747,10 @@ export class KampungEngine {
         if (baseCol) {
           m.color.setRGB(baseCol.r * darken, baseCol.g * darken, baseCol.b * darken);
         }
-        m.roughness = THREE.MathUtils.lerp(baseR, 0.26, this.roadWetness);
-        m.clearcoat = THREE.MathUtils.lerp(0.04, 0.96, this.roadWetness);
-        m.clearcoatRoughness = THREE.MathUtils.lerp(0.35, 0.06, this.roadWetness);
-        m.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.25, this.roadWetness);
+        m.roughness = THREE.MathUtils.lerp(baseR, Math.max(0.68, baseR - 0.18), this.roadWetness);
+        m.clearcoat = THREE.MathUtils.lerp(0.0, 0.12, this.roadWetness);
+        m.clearcoatRoughness = THREE.MathUtils.lerp(0.9, 0.58, this.roadWetness);
+        m.envMapIntensity = THREE.MathUtils.lerp(0.42, 0.65, this.roadWetness);
       }
     }
     if (this.riverWaterMat) {

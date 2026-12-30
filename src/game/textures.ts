@@ -387,11 +387,10 @@ function buildAsphaltPbr(size: number, maxAnisotropy: number) {
       px[idx + 2] = Math.max(0, Math.min(255, Math.round(base + 5)));
       px[idx + 3] = 255;
 
-      // Aggregate height field with subtle smoother puddles
+      // Aggregate height field
       height[i] = Math.max(0, Math.min(1, grit * 0.6 + speck * 0.25 + macro * 0.15));
-      // Roughness map has puddle/wear contrast so wet rain reflects realistically in patches!
-      const smoothPatch = Math.max(0, (puddleMask - 0.52) * 2.1);
-      rough[i] = Math.max(0.28, Math.min(0.96, 0.88 - wear * 0.16 - smoothPatch * 0.32 + (grit - 0.5) * 0.14));
+      // Natural matte asphalt roughness with subtle tire-lane variation (no shiny puddle glare spots)
+      rough[i] = Math.max(0.8, Math.min(0.96, 0.92 - wear * 0.06 + (grit - 0.5) * 0.08 + (puddleMask - 0.5) * 0.04));
       ao[i] = Math.max(0.62, Math.min(1.0, 0.78 + grit * 0.18 + (speck - 0.5) * 0.08));
     }
   }
@@ -416,7 +415,7 @@ function buildAsphaltPbr(size: number, maxAnisotropy: number) {
 
   return {
     asphalt: finalizeColorTexture(albedoC, 8, 8, maxAnisotropy),
-    asphaltNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 2.4), 8, 8, maxAnisotropy),
+    asphaltNormal: finalizeLinearTexture(heightToNormalCanvas(height, size, 0.95), 8, 8, maxAnisotropy),
     asphaltRoughness: finalizeLinearTexture(scalarToGrayCanvas(rough, size), 8, 8, maxAnisotropy),
     asphaltAo: finalizeLinearTexture(scalarToGrayCanvas(ao, size), 8, 8, maxAnisotropy),
   };
