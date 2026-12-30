@@ -31,6 +31,7 @@ import {
   InteractionPrompt,
   LandmarkAnchor,
   MapDataset,
+  MapRoad,
   PeerPlayer,
   RoleId,
   TerritoryPoint,
@@ -56,6 +57,19 @@ import {
 } from './commercialModels';
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import {
+  buildContinuousGangRibbonGeo,
+  buildGangMouthApronGeo,
+  classifyRoadKind,
+  createHexPavingMaterial,
+  detectGangMouths,
+  GangMouth,
+  getTrotoarCutsForSegment,
+  HexPavingResources,
+  relocateFurnitureDistance,
+  RoadSegRef,
+  subtractCutIntervals,
+} from './pavingAndApron';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
 import {
   attachPresetAvatarToRig,
@@ -340,6 +354,8 @@ export class KampungEngine {
   private treeSystem: InstancedTreeSystem;
   private gardenSystem: InstancedGardenSystem;
   private litterSystem: InstancedLitterSystem;
+  private hexPaving: HexPavingResources;
+  private currentGangMouths: GangMouth[] = [];
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -898,6 +914,10 @@ export class KampungEngine {
     );
     this.litterSystem.setConfig({ maxDist: 40, densityRatio: 1.0 });
     this.scene.add(this.litterSystem.group);
+    this.hexPaving = createHexPavingMaterial(Math.min(8, maxAniso));
+    this.hexPaving.material.userData.__sharedCache = true;
+    this.hexPaving.albedoTex.userData.__sharedCache = true;
+    this.hexPaving.normalTex.userData.__sharedCache = true;
 
     // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
     this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
@@ -3129,25 +3149,7 @@ export class KampungEngine {
       const e = markDummy.matrix.elements;
       for (let k = 0; k < 16; k++) arr.push(e[k]);
     };
-    const gangKecilMat = registerWetRoad(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xe6d6c3,
-        map: this.textures.soil,
-        normalMap: this.textures.soilNormal,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: this.textures.soilRoughness,
-        aoMap: this.textures.soilAo,
-        aoMapIntensity: 0.52,
-        roughness: 0.96,
-        clearcoat: 0.02,
-        clearcoatRoughness: 0.42,
-        envMapIntensity: 0.9,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -2,
-      }),
-      0.96
-    );
+    // Gangs share a single 512px seamless hexagon paving material (`this.hexPaving.material`).
     const trotoarMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
         color: 0xe2e8f0,
@@ -3399,29 +3401,95 @@ export class KampungEngine {
       return Math.hypot(pxPlus, pzPlus) <= Math.hypot(pxMinus, pzMinus) ? 1 : -1;
     };
 
+    // Pre-detect every gang <-> main road junction (works automatically for player-drawn gangs too!)
+    const mainSegsForMouths: RoadSegRef[] = [];
+    const gangRoadsForMouths: Array<{ road: MapRoad; topY: number }> = [];
+    for (const rd of this.map.roads) {
+      const rdId = rd.id.startsWith('road_') ? rd.id : `road_${rd.id}`;
+      if (this.overrides[rdId]?.demolished || rd.points.length < 2) continue;
+      const cls = classifyRoadKind(rd);
+      if (cls.isJalanRaya) {
+        const hw = rd.width || 6.0;
+        for (let si = 0; si < rd.points.length - 1; si++) {
+          const p0 = rd.points[si];
+          const p1 = rd.points[si + 1];
+          const sdx = p1.x - p0.x;
+          const sdz = p1.z - p0.z;
+          const slen = Math.hypot(sdx, sdz);
+          if (slen < 0.5) continue;
+          const ux = sdx / slen;
+          const uz = sdz / slen;
+          mainSegsForMouths.push({
+            roadId: rd.id,
+            ax: p0.x,
+            az: p0.z,
+            bx: p1.x,
+            bz: p1.z,
+            ux,
+            uz,
+            nx: uz,
+            nz: -ux,
+            len: slen,
+            width: hw,
+            topY: 0.054 + 0.04,
+          });
+        }
+      } else if (cls.isGang) {
+        const isGk = rd.kind === 'gang_kecil';
+        const isCustomGang = rd.kind === 'gang_sedang' || rd.kind === 'custom_gang';
+        const gTopY = (isGk ? 0.042 : isCustomGang ? 0.048 : 0.04) + 0.04;
+        gangRoadsForMouths.push({ road: rd, topY: gTopY });
+      }
+    }
+    const gangMouths = detectGangMouths(mainSegsForMouths, gangRoadsForMouths);
+    this.currentGangMouths = gangMouths;
+    const mouthsByRoad = new Map<string, GangMouth[]>();
+    for (const gm of gangMouths) {
+      let arr = mouthsByRoad.get(gm.roadId);
+      if (!arr) {
+        arr = [];
+        mouthsByRoad.set(gm.roadId, arr);
+      }
+      arr.push(gm);
+    }
+    const relocateOutsideGangMouths = (
+      x: number,
+      z: number,
+      clearance = 0.65
+    ): { x: number; z: number } => {
+      let rx = x;
+      let rz = z;
+      for (const m of gangMouths) {
+        const dxm = rx - m.x;
+        const dzm = rz - m.z;
+        const along = dxm * m.roadDirX + dzm * m.roadDirZ;
+        const out = dxm * m.sideDirX + dzm * m.sideDirZ;
+        if (
+          Math.abs(along) < m.cutHalfAlongRoad + clearance &&
+          out >= m.roadHalfWidth - 0.5 &&
+          out <= m.roadHalfWidth + 4.4
+        ) {
+          const shiftSign = along >= 0 ? 1 : -1;
+          const targetAlong = shiftSign * (m.cutHalfAlongRoad + clearance + 0.25);
+          const delta = targetAlong - along;
+          rx += m.roadDirX * delta;
+          rz += m.roadDirZ * delta;
+        }
+      }
+      return { x: rx, z: rz };
+    };
+
     for (const r of this.map.roads) {
       const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
       if (this.overrides[roadTargetId]?.demolished) continue;
-      const isTrotoar = r.kind === 'trotoar';
-      const isSungai = r.kind === 'sungai';
-      const isSaluran = r.kind === 'saluran_air';
+      const roadCls = classifyRoadKind(r);
+      const isTrotoar = roadCls.isTrotoar;
+      const isSungai = roadCls.isSungai;
+      const isSaluran = roadCls.isSaluran;
       const isGangKecil = r.kind === 'gang_kecil';
-      const isSpecialRoad = isTrotoar || isSungai || isSaluran || isGangKecil;
-      const isJalanRaya =
-        !isSpecialRoad &&
-        (r.kind === 'jalan_raya' ||
-          r.kind === 'primary' ||
-          r.kind === 'trunk' ||
-          r.kind === 'secondary' ||
-          r.kind === 'tertiary' ||
-          (r.width || 0) >= 6.0);
-      const isArterial =
-        isJalanRaya &&
-        (r.kind === 'jalan_raya' ||
-          r.kind === 'primary' ||
-          r.kind === 'trunk' ||
-          r.kind === 'secondary' ||
-          (r.width || 0) >= 7.5);
+      const isJalanRaya = roadCls.isJalanRaya;
+      const isArterial = roadCls.isArterial;
+      const isGang = roadCls.isGang;
       const roadLabel =
         r.name?.trim() ||
         (isSungai
@@ -3458,8 +3526,8 @@ export class KampungEngine {
         ? riverWaterMat
         : isTrotoar
           ? trotoarMat
-          : isGangKecil
-            ? gangKecilMat
+          : isGang
+            ? this.hexPaving.material
             : isJalanRaya
               ? highwayMat
               : isCustom
@@ -3495,6 +3563,43 @@ export class KampungEngine {
       const segHeight = isTrotoar ? 0.18 : isSungai || isSaluran ? 0.06 : 0.08;
       let bestSegMid: { x: number; z: number; len: number } | null = null;
 
+      // Continuous distortion-free hexagon paving ribbon for all gang alleys
+      if (isGang) {
+        const gangTopY = segYBase + segHeight * 0.5;
+        const ribbonGeo = buildContinuousGangRibbonGeo(r.points, r.width, gangTopY);
+        if (ribbonGeo) {
+          const ribbonMesh = new THREE.Mesh(ribbonGeo, segMat);
+          ribbonMesh.receiveShadow = true;
+          roadGroup.add(ribbonMesh);
+          this.walkableMeshes.push(ribbonMesh);
+        }
+        for (let i = 0; i < r.points.length - 1; i++) {
+          const a = r.points[i];
+          const b = r.points[i + 1];
+          const len = Math.hypot(b.x - a.x, b.z - a.z);
+          if (len >= 0.5 && (!bestSegMid || len > bestSegMid.len)) {
+            bestSegMid = { x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5, len };
+          }
+        }
+        const trimmedName = (r.name ?? '').trim();
+        if (bestSegMid && !genericRoadNames.has(trimmedName) && (isCustom || bestSegMid.len >= 5)) {
+          const tooClose = placedRoadLabels.some(
+            (pl) =>
+              pl.name.toLowerCase() === trimmedName.toLowerCase() &&
+              Math.hypot(pl.x - bestSegMid!.x, pl.z - bestSegMid!.z) < 28
+          );
+          if (!tooClose) {
+            placedRoadLabels.push({ name: trimmedName, x: bestSegMid.x, z: bestSegMid.z });
+            const sprite = buildRoadLabelSprite(trimmedName, isCustom);
+            sprite.position.set(bestSegMid.x, isCustom ? 2.4 : 2.1, bestSegMid.z);
+            roadGroup.add(sprite);
+          }
+        }
+        this.worldGroup.add(roadGroup);
+        this.buildingObjects.push(roadGroup);
+        continue;
+      }
+
       for (let i = 0; i < r.points.length - 1; i++) {
         const a = r.points[i];
         const b = r.points[i + 1];
@@ -3506,16 +3611,20 @@ export class KampungEngine {
         const mz = (a.z + b.z) / 2;
         const angle = Math.atan2(dx, dz);
         const segY = segYBase + (isSungai || isSaluran ? 0 : (i % 2) * 0.0006);
-        const seg = new THREE.Mesh(
-          new THREE.BoxGeometry(r.width, segHeight, len + r.width * 0.45),
-          segMat
-        );
-        seg.position.set(mx, segY, mz);
-        seg.rotation.y = angle;
-        seg.receiveShadow = true;
-        roadGroup.add(seg);
-        if (!isSungai && !isSaluran) {
-          this.walkableMeshes.push(seg);
+
+        // Non-trotoar segments render intact; trotoar segments are split cleanly at gang mouths below
+        if (!isTrotoar) {
+          const seg = new THREE.Mesh(
+            new THREE.BoxGeometry(r.width, segHeight, len + r.width * 0.45),
+            segMat
+          );
+          seg.position.set(mx, segY, mz);
+          seg.rotation.y = angle;
+          seg.receiveShadow = true;
+          roadGroup.add(seg);
+          if (!isSungai && !isSaluran) {
+            this.walkableMeshes.push(seg);
+          }
         }
 
         // Riverbed under translucent water for realistic depth + stone embankments
@@ -3590,12 +3699,14 @@ export class KampungEngine {
           }
         }
 
-        // Trotoar side curb trim + optional beautification props
-        if (isTrotoar && len >= 1.5) {
+        // Trotoar deck + side curb trim + neat cut end caps + relocated furniture at gang mouths
+        if (isTrotoar && len >= 0.5) {
           const ux = dx / len;
           const uz = dz / len;
           const nx = dz / len;
           const nz = -dx / len;
+          const cuts = getTrotoarCutsForSegment(a.x, a.z, ux, uz, nx, nz, len, r.width, gangMouths);
+          const spans = subtractCutIntervals(0, len, cuts, 0.25);
           const kampungSide = detectKampungSide(r.id, mx, mz, ux, uz, nx, nz, r.width * 0.5);
           const roadSide: 1 | -1 = kampungSide === 1 ? -1 : 1;
           const edgeOffset = r.width / 2 + 0.08;
@@ -3604,15 +3715,65 @@ export class KampungEngine {
             tStyle === 'lengkap'
               ? new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 })
               : null;
-          [-1, 1].forEach((side) => {
-            const edge = new THREE.Mesh(
-              new THREE.BoxGeometry(0.16, 0.22, len + 0.1),
-              tactileMat && side === roadSide ? tactileMat : trotoarCurbMat
+
+          for (const sp of spans) {
+            const spStart = sp.cutStart ? sp.start : sp.start - Math.min(0.18, r.width * 0.18);
+            const spEnd = sp.cutEnd ? sp.end : sp.end + Math.min(0.18, r.width * 0.18);
+            const spLen = Math.max(0.12, spEnd - spStart);
+            const spMid = (spStart + spEnd) * 0.5;
+            const smx = a.x + ux * spMid;
+            const smz = a.z + uz * spMid;
+
+            const deck = new THREE.Mesh(
+              new THREE.BoxGeometry(r.width, segHeight, spLen),
+              segMat
             );
-            edge.position.set(mx + nx * edgeOffset * side, 0.11, mz + nz * edgeOffset * side);
-            edge.rotation.y = angle;
-            roadGroup.add(edge);
-          });
+            deck.position.set(smx, segY, smz);
+            deck.rotation.y = angle;
+            deck.receiveShadow = true;
+            roadGroup.add(deck);
+            this.walkableMeshes.push(deck);
+
+            if (len >= 1.5) {
+              const curbStart = sp.cutStart ? sp.start : sp.start - 0.05;
+              const curbEnd = sp.cutEnd ? sp.end : sp.end + 0.05;
+              const curbLen = Math.max(0.12, curbEnd - curbStart);
+              const cmx = a.x + ux * ((curbStart + curbEnd) * 0.5);
+              const cmz = a.z + uz * ((curbStart + curbEnd) * 0.5);
+              ([-1, 1] as const).forEach((side) => {
+                const edge = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.16, 0.22, curbLen),
+                  tactileMat && side === roadSide ? tactileMat : trotoarCurbMat
+                );
+                edge.position.set(cmx + nx * edgeOffset * side, 0.11, cmz + nz * edgeOffset * side);
+                edge.rotation.y = angle;
+                edge.receiveShadow = true;
+                roadGroup.add(edge);
+              });
+
+              // Neat concrete end cap sealing every freshly cut trotoar edge at a gang mouth
+              if (sp.cutStart) {
+                const cap = new THREE.Mesh(
+                  new THREE.BoxGeometry(r.width + 0.32, 0.22, 0.14),
+                  trotoarCurbMat
+                );
+                cap.position.set(a.x + ux * (sp.start + 0.07), 0.11, a.z + uz * (sp.start + 0.07));
+                cap.rotation.y = angle;
+                cap.receiveShadow = true;
+                roadGroup.add(cap);
+              }
+              if (sp.cutEnd) {
+                const cap = new THREE.Mesh(
+                  new THREE.BoxGeometry(r.width + 0.32, 0.22, 0.14),
+                  trotoarCurbMat
+                );
+                cap.position.set(a.x + ux * (sp.end - 0.07), 0.11, a.z + uz * (sp.end - 0.07));
+                cap.rotation.y = angle;
+                cap.receiveShadow = true;
+                roadGroup.add(cap);
+              }
+            }
+          }
 
           if ((tStyle === 'bunga' || tStyle === 'lampu_bangku' || tStyle === 'lengkap') && len >= 3.2) {
             // Bunga & kursi taman selalu di sisi yang dekat kampung (bukan sisi jalan raya)
@@ -3622,11 +3783,13 @@ export class KampungEngine {
                 const potIdx = trotoarPotCount++;
                 const potId = `tpot_${safeRoadKey}_${potIdx}`;
                 if (this.overrides[potId]?.demolished) continue;
+                const safeD = relocateFurnitureDistance(d, len, cuts, 0.65);
+                if (safeD === null) continue;
                 const planter = buildSidewalkFlowerBox();
                 planter.position.set(
-                  a.x + ux * d + nx * outerOffset * kampungSide,
+                  a.x + ux * safeD + nx * outerOffset * kampungSide,
                   0.04,
-                  a.z + uz * d + nz * outerOffset * kampungSide
+                  a.z + uz * safeD + nz * outerOffset * kampungSide
                 );
                 planter.rotation.y = angle;
                 planter.userData = {
@@ -3643,41 +3806,47 @@ export class KampungEngine {
                 const lampIdx = trotoarLampCount++;
                 const bollardId = `tlamp_${safeRoadKey}_${lampIdx}`;
                 if (!this.overrides[bollardId]?.demolished) {
-                  // Lampu bollard di sisi jalan raya untuk menerangi tepi jalan
-                  const bollard = buildSidewalkBollard();
-                  bollard.group.position.set(
-                    a.x + ux * d + nx * (r.width / 2 - 0.18) * roadSide,
-                    0.18,
-                    a.z + uz * d + nz * (r.width / 2 - 0.18) * roadSide
-                  );
-                  bollard.group.userData = {
-                    buildingId: bollardId,
-                    targetLabel: `Lampu Trotoar #${lampIdx + 1}`,
-                    targetKind: 'pju' as BuildingKind,
-                  };
-                  this.lampBulbMats.push(bollard.bulbMat);
-                  roadGroup.add(bollard.group);
-                  this.buildingObjects.push(bollard.group);
+                  const safeD = relocateFurnitureDistance(d, len, cuts, 0.65);
+                  if (safeD !== null) {
+                    // Lampu bollard di sisi jalan raya untuk menerangi tepi jalan
+                    const bollard = buildSidewalkBollard();
+                    bollard.group.position.set(
+                      a.x + ux * safeD + nx * (r.width / 2 - 0.18) * roadSide,
+                      0.18,
+                      a.z + uz * safeD + nz * (r.width / 2 - 0.18) * roadSide
+                    );
+                    bollard.group.userData = {
+                      buildingId: bollardId,
+                      targetLabel: `Lampu Trotoar #${lampIdx + 1}`,
+                      targetKind: 'pju' as BuildingKind,
+                    };
+                    this.lampBulbMats.push(bollard.bulbMat);
+                    roadGroup.add(bollard.group);
+                    this.buildingObjects.push(bollard.group);
+                  }
                 }
                 if (len >= 6.0 && d + 3.2 < len) {
                   const benchIdx = trotoarBenchCount++;
                   const benchId = `tbench_${safeRoadKey}_${benchIdx}`;
                   if (!this.overrides[benchId]?.demolished) {
-                    // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
-                    const bench = buildSidewalkBench();
-                    bench.position.set(
-                      a.x + ux * (d + 2.8) + nx * (r.width / 2 - 0.26) * kampungSide,
-                      0.18,
-                      a.z + uz * (d + 2.8) + nz * (r.width / 2 - 0.26) * kampungSide
-                    );
-                    bench.rotation.y = kampungSide === 1 ? angle + Math.PI : angle;
-                    bench.userData = {
-                      buildingId: benchId,
-                      targetLabel: `Kursi Trotoar #${benchIdx + 1}`,
-                      targetKind: 'house' as BuildingKind,
-                    };
-                    roadGroup.add(bench);
-                    this.buildingObjects.push(bench);
+                    const safeBenchD = relocateFurnitureDistance(d + 2.8, len, cuts, 1.0);
+                    if (safeBenchD !== null) {
+                      // Kursi taman di sisi kampung, menghadap ke trotoar/jalan raya
+                      const bench = buildSidewalkBench();
+                      bench.position.set(
+                        a.x + ux * safeBenchD + nx * (r.width / 2 - 0.26) * kampungSide,
+                        0.18,
+                        a.z + uz * safeBenchD + nz * (r.width / 2 - 0.26) * kampungSide
+                      );
+                      bench.rotation.y = kampungSide === 1 ? angle + Math.PI : angle;
+                      bench.userData = {
+                        buildingId: benchId,
+                        targetLabel: `Kursi Trotoar #${benchIdx + 1}`,
+                        targetKind: 'house' as BuildingKind,
+                      };
+                      roadGroup.add(bench);
+                      this.buildingObjects.push(bench);
+                    }
                   }
                 }
               }
@@ -3685,47 +3854,57 @@ export class KampungEngine {
           }
         }
 
-        // Curbs: iconic black-and-white painted `kanstin` on main roads, plain concrete on upgraded alleys
-        if (!isSungai && !isSaluran && !isTrotoar && !isGangKecil && (curbMat || isJalanRaya) && len >= 3.2) {
+        // Gather side-specific gang-mouth cutouts for this main road segment (kanstin + marka tepi)
+        const mainSegSideCuts: Record<-1 | 1, Array<[number, number]>> = { [-1]: [], [1]: [] };
+        if (isJalanRaya && len >= 3.2) {
+          const mouthsOnRoad = mouthsByRoad.get(r.id);
+          if (mouthsOnRoad && mouthsOnRoad.length > 0) {
+            const uxCut = dx / len;
+            const uzCut = dz / len;
+            const nxCut = uzCut;
+            const nzCut = -uxCut;
+            for (const gm of mouthsOnRoad) {
+              const rxm = gm.x - a.x;
+              const rzm = gm.z - a.z;
+              const tProj = rxm * uxCut + rzm * uzCut;
+              if (tProj < -gm.cutHalfAlongRoad - 0.5 || tProj > len + gm.cutHalfAlongRoad + 0.5) continue;
+              const sideAlign = gm.sideDirX * nxCut + gm.sideDirZ * nzCut;
+              if (Math.abs(sideAlign) < 0.3) continue;
+              const segSide: 1 | -1 = sideAlign >= 0 ? 1 : -1;
+              mainSegSideCuts[segSide].push([tProj - gm.cutHalfAlongRoad, tProj + gm.cutHalfAlongRoad]);
+            }
+          }
+        }
+
+        // Curbs: iconic black-and-white painted `kanstin` on main roads (opened at gang mouths!)
+        if (isJalanRaya && len >= 3.2) {
           const nx = dz / len;
           const nz = -dx / len;
           const curbOffset = r.width / 2 + 0.14;
-          if (isJalanRaya) {
-            const blockLen = 1.15;
-            const nBlocks = Math.max(2, Math.floor(len / blockLen));
-            const actualLen = len / nBlocks;
-            const ux = dx / len;
-            const uz = dz / len;
-            for (const side of [-1, 1] as const) {
-              for (let bi = 0; bi < nBlocks; bi++) {
-                const dMid = (bi + 0.5) * actualLen;
-                const cx = a.x + ux * dMid + nx * curbOffset * side;
-                const cz = a.z + uz * dMid + nz * curbOffset * side;
-                const isWhiteBlock = isArterial ? bi % 2 === 0 : bi % 3 === 0;
-                pushMark(
-                  isWhiteBlock ? kanstinWhiteMats : kanstinDarkMats,
-                  cx,
-                  segY + 0.055,
-                  cz,
-                  angle,
-                  0.28,
-                  0.15,
-                  actualLen + 0.02
-                );
-              }
-            }
-          } else {
-            const activeCurb = curbMat ?? trotoarCurbMat;
-            [-1, 1].forEach((side) => {
-              const curb = new THREE.Mesh(
-                new THREE.BoxGeometry(0.28, 0.15, len),
-                activeCurb
+          const blockLen = 1.15;
+          const nBlocks = Math.max(2, Math.floor(len / blockLen));
+          const actualLen = len / nBlocks;
+          const ux = dx / len;
+          const uz = dz / len;
+          for (const side of [-1, 1] as const) {
+            const sCuts = mainSegSideCuts[side];
+            for (let bi = 0; bi < nBlocks; bi++) {
+              const dMid = (bi + 0.5) * actualLen;
+              if (sCuts.some(([c0, c1]) => dMid >= c0 && dMid <= c1)) continue;
+              const cx = a.x + ux * dMid + nx * curbOffset * side;
+              const cz = a.z + uz * dMid + nz * curbOffset * side;
+              const isWhiteBlock = isArterial ? bi % 2 === 0 : bi % 3 === 0;
+              pushMark(
+                isWhiteBlock ? kanstinWhiteMats : kanstinDarkMats,
+                cx,
+                segY + 0.055,
+                cz,
+                angle,
+                0.28,
+                0.15,
+                actualLen + 0.02
               );
-              curb.position.set(mx + nx * curbOffset * side, segY + 0.055, mz + nz * curbOffset * side);
-              curb.rotation.y = angle;
-              curb.receiveShadow = true;
-              roadGroup.add(curb);
-            });
+            }
           }
         }
 
@@ -3753,22 +3932,29 @@ export class KampungEngine {
           }
           const usableLen = len - startTrim - endTrim;
 
-          // 1. Marka tepi (solid white outer edge lines on both sides)
+          // 1. Marka tepi (solid white outer edge lines on both sides, split cleanly at gang mouths)
           if (usableLen >= 2.0) {
-            const edgeMid = startTrim + usableLen * 0.5;
-            const emx = a.x + ux * edgeMid;
-            const emz = a.z + uz * edgeMid;
             for (const side of [-1, 1] as const) {
-              pushMark(
-                whiteMarkingMats,
-                emx + nx * edgeOffset * side,
-                topY,
-                emz + nz * edgeOffset * side,
-                angle,
-                0.15,
-                1,
-                usableLen
+              const edgeSpans = subtractCutIntervals(
+                startTrim,
+                len - endTrim,
+                mainSegSideCuts[side],
+                0.5
               );
+              for (const es of edgeSpans) {
+                const esLen = es.end - es.start;
+                const esMid = (es.start + es.end) * 0.5;
+                pushMark(
+                  whiteMarkingMats,
+                  a.x + ux * esMid + nx * edgeOffset * side,
+                  topY,
+                  a.z + uz * esMid + nz * edgeOffset * side,
+                  angle,
+                  0.15,
+                  1,
+                  esLen
+                );
+              }
             }
           }
 
@@ -3999,6 +4185,20 @@ export class KampungEngine {
 
       this.worldGroup.add(roadGroup);
       this.buildingObjects.push(roadGroup);
+    }
+
+    // Smooth sloped hexagon-paved apron ramps connecting every gang mouth seamlessly to asphalt edge
+    if (gangMouths.length > 0) {
+      const apronGroup = new THREE.Group();
+      apronGroup.name = 'gang_mouth_aprons';
+      for (const gm of gangMouths) {
+        const apronGeo = buildGangMouthApronGeo(gm, 3.2);
+        const apronMesh = new THREE.Mesh(apronGeo, this.hexPaving.material);
+        apronMesh.receiveShadow = true;
+        apronGroup.add(apronMesh);
+        this.walkableMeshes.push(apronMesh);
+      }
+      this.worldGroup.add(apronGroup);
     }
 
     // Emit GPU-instanced road markings & kanstin curbs (only ~6 draw calls for the entire town!)
@@ -5220,8 +5420,11 @@ export class KampungEngine {
 
           for (let d = 6; d < len - 4; d += lampSpacing) {
             const side = placedLamps.length % 2 === 0 ? 1 : -1;
-            const lx = a.x + ux * d + nx * edgeOffset * side;
-            const lz = a.z + uz * d + nz * edgeOffset * side;
+            const rawLx = a.x + ux * d + nx * edgeOffset * side;
+            const rawLz = a.z + uz * d + nz * edgeOffset * side;
+            const safeLamp = relocateOutsideGangMouths(rawLx, rawLz, 0.7);
+            const lx = safeLamp.x;
+            const lz = safeLamp.z;
             if (Math.abs(lx) > 130 || Math.abs(lz) > 130) continue;
             const tooCloseLamp = placedLamps.some((p) => Math.hypot(p.x - lx, p.z - lz) < lampSpacing * 0.6);
             if (tooCloseLamp) continue;
@@ -5707,9 +5910,12 @@ export class KampungEngine {
       [0, -15],
       [18, 22],
     ];
-    lampSpots.forEach(([lx, lz], i) => {
+    lampSpots.forEach(([rawLx, rawLz], i) => {
       const lampId = `auto_lamp_${i}`;
       if (this.overrides[lampId]?.demolished) return;
+      const safeLamp = relocateOutsideGangMouths(rawLx, rawLz, 0.7);
+      const lx = safeLamp.x;
+      const lz = safeLamp.z;
       const lamp = buildStreetLamp(this.facilityLevels.penerangan);
       lamp.group.position.set(lx, 0, lz);
       lamp.group.userData = {
@@ -8658,6 +8864,7 @@ export class KampungEngine {
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.textures.dispose();
+    this.hexPaving.dispose();
     this.roadArrowTex?.dispose();
     this.extGlowTex?.dispose();
     this.extBracketMat?.dispose();
