@@ -1034,29 +1034,6 @@ export function attachPresetAvatarToRig(
 
     wrapper = new THREE.Group();
     wrapper.add(cloned);
-    wrapper.updateMatrixWorld(true);
-
-    // Measure bounds and ground feet flush to y = 0
-    const box = new THREE.Box3().setFromObject(cloned);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-
-    if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > 0.1) {
-      const s = spec.targetHeight / size.y;
-      cloned.scale.multiplyScalar(s);
-      cloned.updateMatrixWorld(true);
-      box.setFromObject(cloned);
-      box.getCenter(center);
-    }
-
-    cloned.position.x -= center.x;
-    cloned.position.z -= center.z;
-    cloned.position.y -= box.min.y;
-
-    rig.bodyPivot.visible = false;
-    rig.root.add(wrapper);
 
     const clips = asset.animations;
     if (clips.length > 0) {
@@ -1077,7 +1054,7 @@ export function attachPresetAvatarToRig(
       if (currentAct) {
         currentAct.reset().play();
       }
-      // Step once immediately so the avatar never flashes A-pose on frame 0
+      // Step once immediately so the avatar never flashes A-pose and bounds match true idle feet
       mixer.update(0.016);
 
       rig.updateExternalAnim = (dt: number, moving: boolean, sprinting: boolean) => {
@@ -1106,6 +1083,32 @@ export function attachPresetAvatarToRig(
         mixer.update(dt);
       };
     }
+
+    // Measure bounds once (in idle pose) and ground feet flush to y = 0
+    wrapper.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(cloned);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > 0.1) {
+      const s = spec.targetHeight / size.y;
+      cloned.scale.multiplyScalar(s);
+      cloned.updateMatrixWorld(true);
+      box.setFromObject(cloned);
+      box.getSize(size);
+      box.getCenter(center);
+    }
+
+    cloned.position.x -= center.x;
+    cloned.position.z -= center.z;
+    cloned.position.y -= box.min.y;
+    rig.footOffsetY = 0;
+    rig.headHeight = Math.max(1.2, size.y * (rig.root.scale.y || 1));
+
+    rig.bodyPivot.visible = false;
+    rig.root.add(wrapper);
 
     disposeUnusedPresetAssets(false);
     options?.onStatus?.('ready');

@@ -6,6 +6,8 @@ import { ProceduralTextures, createDynamicSignTexture } from './textures';
 export interface CharacterRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
+  footOffsetY: number;
+  headHeight: number;
   headGroup?: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
@@ -31,6 +33,31 @@ const _faceTexCache = new Map<string, THREE.CanvasTexture>();
 const _pantsTexCache = new Map<string, THREE.CanvasTexture>();
 const _hairTexCache = new Map<string, THREE.CanvasTexture>();
 const _batikTexCache = new Map<string, THREE.CanvasTexture>();
+let _blobShadowTex: THREE.CanvasTexture | null = null;
+
+function getSoftBlobShadowTexture(): THREE.CanvasTexture {
+  if (_blobShadowTex) return _blobShadowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const r = size * 0.5;
+    const grad = ctx.createRadialGradient(r, r, r * 0.08, r, r, r * 0.96);
+    grad.addColorStop(0.0, 'rgba(10, 14, 22, 0.54)');
+    grad.addColorStop(0.38, 'rgba(10, 14, 22, 0.34)');
+    grad.addColorStop(0.72, 'rgba(10, 14, 22, 0.11)');
+    grad.addColorStop(1.0, 'rgba(10, 14, 22, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedCache = true;
+  _blobShadowTex = tex;
+  return tex;
+}
 
 function hexCss(num: number): string {
   return `#${num.toString(16).padStart(6, '0')}`;
@@ -394,17 +421,22 @@ export function buildCharacterRig(
   const soleMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.85 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.72 });
 
-  // Ground contact shadow disk
-  const shadowGeo = new THREE.CircleGeometry(0.42, 20);
+  // Soft radial ground contact shadow (blob shadow) beneath character feet
+  const shadowGeo = new THREE.PlaneGeometry(0.96, 0.96);
   const shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x000000,
+    map: getSoftBlobShadowTexture(),
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.88,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
   });
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
   contactShadow.rotation.x = -Math.PI / 2;
-  contactShadow.position.y = 0.02;
+  contactShadow.position.y = 0.015;
+  contactShadow.renderOrder = 3;
+  contactShadow.name = 'contactShadow';
   root.add(contactShadow);
 
   // Rounded shoe builder (sole rests at y = -0.045 relative to shoe center)
@@ -1247,10 +1279,26 @@ export function buildCharacterRig(
   carriedProp.castShadow = true;
   bodyPivot.add(carriedProp);
 
+  // Compute foot-sole offset once from rest-pose bounding box so origin sits flush at the soles (y = 0)
+  root.updateMatrixWorld(true);
+  const restBox = new THREE.Box3().setFromObject(bodyPivot);
+  const footOffsetY = Number.isFinite(restBox.min.y) ? -restBox.min.y : 0;
+  const rawHeadH = Number.isFinite(restBox.max.y - restBox.min.y)
+    ? restBox.max.y - restBox.min.y
+    : 1.72;
+  const modelOffset = new THREE.Group();
+  modelOffset.name = 'modelFootOffset';
+  modelOffset.position.y = footOffsetY;
+  root.remove(bodyPivot);
+  modelOffset.add(bodyPivot);
+  root.add(modelOffset);
+
   root.scale.setScalar(costume.scale);
   return {
     root,
     bodyPivot,
+    footOffsetY,
+    headHeight: Math.max(1.2, rawHeadH * costume.scale),
     headGroup,
     leftLeg,
     rightLeg,
@@ -4294,6 +4342,7 @@ export function buildJembatan(
   deck.position.y = deckH;
   deck.castShadow = true;
   deck.receiveShadow = true;
+  deck.userData.walkable = true;
   g.add(deck);
 
   // Subtle decorative center trim stripes for modern/lengkung
@@ -4319,6 +4368,7 @@ export function buildJembatan(
     ramp.position.set(0, deckH * 0.48, side * (d / 2 + rampLen * 0.42));
     ramp.rotation.x = side * 0.28;
     ramp.receiveShadow = true;
+    ramp.userData.walkable = true;
     g.add(ramp);
   });
 
@@ -4597,6 +4647,7 @@ export function buildJembatanPenyeberangan(
   deck.position.y = deckY;
   deck.castShadow = true;
   deck.receiveShadow = true;
+  deck.userData.walkable = true;
   g.add(deck);
 
   // Structural steel/concrete fascia beams along front/back of deck
