@@ -525,6 +525,76 @@ export const BUILDING_REWARDS: Record<
     sender: 'Mahasiswa UB',
     guyub: 12,
   },
+  alfamart: {
+    reward: 45000,
+    label: 'Alfamart',
+    shortLabel: 'Alfamart',
+    sender: 'Warga Dinoyo',
+    guyub: 14,
+  },
+  superindo: {
+    reward: 85000,
+    label: 'Superindo',
+    shortLabel: 'Superindo',
+    sender: 'Karang Taruna',
+    guyub: 20,
+  },
+  ramayana: {
+    reward: 110000,
+    label: 'Ramayana',
+    shortLabel: 'Ramayana',
+    sender: 'Paguyuban Warga',
+    guyub: 24,
+  },
+  mall: {
+    reward: 150000,
+    label: 'Mall Modern',
+    shortLabel: 'Mall',
+    sender: 'Pak RW',
+    guyub: 30,
+  },
+  toko_bangunan: {
+    reward: 55000,
+    label: 'Toko Bangunan',
+    shortLabel: 'Material',
+    sender: 'Tukang RT',
+    guyub: 16,
+  },
+  pegadaian: {
+    reward: 48000,
+    label: 'Pegadaian',
+    shortLabel: 'Pegadaian',
+    sender: 'Ibu PKK',
+    guyub: 14,
+  },
+  warung_bahari: {
+    reward: 34000,
+    label: 'Warung Bahari',
+    shortLabel: 'W. Bahari',
+    sender: 'Warga Kos',
+    guyub: 13,
+  },
+  warung_padang: {
+    reward: 42000,
+    label: 'Warung Padang',
+    shortLabel: 'RM Padang',
+    sender: 'Komunitas Perantau',
+    guyub: 15,
+  },
+  warung_tenda: {
+    reward: 18000,
+    label: 'Warung Tenda',
+    shortLabel: 'W. Tenda',
+    sender: 'Karang Taruna',
+    guyub: 10,
+  },
+  gerobak_jualan: {
+    reward: 12000,
+    label: 'Gerobak Jualan',
+    shortLabel: 'Gerobak',
+    sender: 'Paguyuban PKL',
+    guyub: 8,
+  },
   gapura: {
     reward: 30000,
     label: 'Gapura Merah-Putih',
@@ -956,7 +1026,17 @@ export function computeThreatReadiness(
       kind === 'barbershop' ||
       kind === 'bakery' ||
       kind === 'bengkel' ||
-      kind === 'fotokopi'
+      kind === 'fotokopi' ||
+      kind === 'alfamart' ||
+      kind === 'superindo' ||
+      kind === 'ramayana' ||
+      kind === 'mall' ||
+      kind === 'toko_bangunan' ||
+      kind === 'pegadaian' ||
+      kind === 'warung_bahari' ||
+      kind === 'warung_padang' ||
+      kind === 'warung_tenda' ||
+      kind === 'gerobak_jualan'
     ) {
       businessCount++;
     } else if (kind === 'balai_rt' || kind === 'poskamling' || kind === 'musala') {

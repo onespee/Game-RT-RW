@@ -13,7 +13,17 @@ export type CommercialKind =
   | 'barbershop'
   | 'bakery'
   | 'bengkel'
-  | 'fotokopi';
+  | 'fotokopi'
+  | 'alfamart'
+  | 'superindo'
+  | 'ramayana'
+  | 'mall'
+  | 'toko_bangunan'
+  | 'pegadaian'
+  | 'warung_bahari'
+  | 'warung_padang'
+  | 'warung_tenda'
+  | 'gerobak_jualan';
 
 export interface CommercialMeta {
   defaultLabel: string;
@@ -208,6 +218,166 @@ export const COMMERCIAL_META: Record<CommercialKind, CommercialMeta> = {
     badgeLetter: 'FC',
     shortLabel: 'Fotokopi',
     placeholder: 'Nama fotokopi (default: Fotokopi & Print)',
+  },
+  alfamart: {
+    defaultLabel: 'ALFAMART',
+    subtitle: 'Belanja Puas · Harga Pas · 24 Jam',
+    accentHex: '#dc2626',
+    secondaryHex: '#1d4ed8',
+    wallHex: 0xf8fafc,
+    lightHex: 0xfff8dc,
+    signTextHex: '#fef08a',
+    signBorderHex: '#1d4ed8',
+    defaultW: 9.2,
+    defaultD: 7.4,
+    defaultH: 4.8,
+    badgeLetter: 'AM',
+    shortLabel: 'Alfamart',
+    placeholder: 'Nama cabang (default: Alfamart)',
+  },
+  superindo: {
+    defaultLabel: 'SUPER INDO',
+    subtitle: 'Lebih Segar · Lebih Hemat · Lebih Dekat',
+    accentHex: '#b91c1c',
+    secondaryHex: '#1e3a8a',
+    wallHex: 0xf1f5f9,
+    lightHex: 0xfef9c3,
+    signTextHex: '#ffffff',
+    signBorderHex: '#facc15',
+    defaultW: 16.0,
+    defaultD: 12.0,
+    defaultH: 6.4,
+    badgeLetter: 'SI',
+    shortLabel: 'Superindo',
+    placeholder: 'Nama cabang (default: Super Indo)',
+  },
+  ramayana: {
+    defaultLabel: 'RAMAYANA',
+    subtitle: 'Department Store · Fashion · Keluarga',
+    accentHex: '#c81e1e',
+    secondaryHex: '#facc15',
+    wallHex: 0xfef2f2,
+    lightHex: 0xfef08a,
+    signTextHex: '#fef08a',
+    signBorderHex: '#facc15',
+    defaultW: 18.0,
+    defaultD: 13.0,
+    defaultH: 10.2,
+    badgeLetter: 'RY',
+    shortLabel: 'Ramayana',
+    placeholder: 'Nama cabang (default: Ramayana)',
+  },
+  mall: {
+    defaultLabel: 'DINOYO MALL',
+    subtitle: 'Shopping · Culinary · Entertainment',
+    accentHex: '#1e293b',
+    secondaryHex: '#38bdf8',
+    wallHex: 0xdbeafe,
+    lightHex: 0xe0f2fe,
+    signTextHex: '#ffffff',
+    signBorderHex: '#38bdf8',
+    defaultW: 22.0,
+    defaultD: 16.0,
+    defaultH: 12.8,
+    badgeLetter: 'ML',
+    shortLabel: 'Mall',
+    placeholder: 'Nama mall (default: Dinoyo Mall)',
+  },
+  toko_bangunan: {
+    defaultLabel: 'TOKO BANGUNAN JAYA',
+    subtitle: 'Semen · Bata · Pipa · Cat · Besi',
+    accentHex: '#d97706',
+    secondaryHex: '#334155',
+    wallHex: 0xe2e8f0,
+    lightHex: 0xffedd5,
+    signTextHex: '#fef3c7',
+    signBorderHex: '#facc15',
+    defaultW: 10.5,
+    defaultD: 8.0,
+    defaultH: 4.8,
+    badgeLetter: 'TB',
+    shortLabel: 'Material',
+    placeholder: 'Nama toko (default: Toko Bangunan Jaya)',
+  },
+  pegadaian: {
+    defaultLabel: 'PEGADAIAN',
+    subtitle: 'Mengatasi Masalah Tanpa Masalah',
+    accentHex: '#006a4e',
+    secondaryHex: '#84cc16',
+    wallHex: 0xf8fafc,
+    lightHex: 0xdcfce7,
+    signTextHex: '#ffffff',
+    signBorderHex: '#fde047',
+    defaultW: 9.0,
+    defaultD: 7.2,
+    defaultH: 5.0,
+    badgeLetter: 'PG',
+    shortLabel: 'Pegadaian',
+    placeholder: 'Nama cabang (default: Pegadaian)',
+  },
+  warung_bahari: {
+    defaultLabel: 'WARTEG BAHARI',
+    subtitle: 'Masakan Rumahan · Murah · Buka 24 Jam',
+    accentHex: '#ea580c',
+    secondaryHex: '#16a34a',
+    wallHex: 0xfef08a,
+    lightHex: 0xfef9c3,
+    signTextHex: '#ffffff',
+    signBorderHex: '#16a34a',
+    defaultW: 7.4,
+    defaultD: 5.8,
+    defaultH: 4.0,
+    badgeLetter: 'WB',
+    shortLabel: 'W. Bahari',
+    placeholder: 'Nama warteg (default: Warteg Bahari)',
+  },
+  warung_padang: {
+    defaultLabel: 'RM PADANG SEDERHANA',
+    subtitle: 'Rendang · Gulai · Ayam Pop · Sambal Ijo',
+    accentHex: '#b91c1c',
+    secondaryHex: '#d97706',
+    wallHex: 0xfffbeb,
+    lightHex: 0xfde68a,
+    signTextHex: '#fef08a',
+    signBorderHex: '#f59e0b',
+    defaultW: 9.6,
+    defaultD: 7.6,
+    defaultH: 4.8,
+    badgeLetter: 'PD',
+    shortLabel: 'RM Padang',
+    placeholder: 'Nama RM (default: RM Padang Sederhana)',
+  },
+  warung_tenda: {
+    defaultLabel: 'WARUNG TENDA',
+    subtitle: 'Pecel Lele · Ayam Goreng · Sari Laut',
+    accentHex: '#ea580c',
+    secondaryHex: '#1d4ed8',
+    wallHex: 0xfef3c7,
+    lightHex: 0xffd580,
+    signTextHex: '#fef08a',
+    signBorderHex: '#facc15',
+    defaultW: 5.4,
+    defaultD: 3.8,
+    defaultH: 2.8,
+    badgeLetter: 'WT',
+    shortLabel: 'W. Tenda',
+    placeholder: 'Nama tenda (default: Warung Tenda)',
+  },
+  gerobak_jualan: {
+    defaultLabel: 'GEROBAK JUALAN',
+    subtitle: 'Bakso · Mie Ayam · Gorengan · Es',
+    accentHex: '#2563eb',
+    secondaryHex: '#92400e',
+    wallHex: 0xf8fafc,
+    lightHex: 0xffe49e,
+    signTextHex: '#fef08a',
+    signBorderHex: '#facc15',
+    defaultW: 2.6,
+    defaultD: 1.8,
+    defaultH: 2.2,
+    badgeLetter: 'GB',
+    shortLabel: 'Gerobak',
+    placeholder: 'Nama dagangan (default: Gerobak Jualan)',
   },
 };
 
@@ -412,9 +582,313 @@ export function buildCommercialBuilding(
   const accentNum = accentCol.getHex();
   const secondaryCol = new THREE.Color(meta.secondaryHex);
 
-  const w = Math.max(5.8, Math.min(24, width || meta.defaultW));
-  const d = Math.max(4.8, Math.min(18, depth || meta.defaultD));
-  const h = Math.max(3.6, Math.min(8.5, height || meta.defaultH));
+  // Open-air non-permanent structures: Warung Tenda & Gerobak Jualan
+  if (kind === 'gerobak_jualan') {
+    const cartMat = new THREE.MeshStandardMaterial({ color: accentNum, roughness: 0.52, metalness: 0.12 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.72 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.72 });
+    const alu = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.3, metalness: 0.7 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+
+    // Compact wooden/painted body on wheels
+    const bodyBox = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.78, 0.86), wood);
+    bodyBox.position.set(0, 0.74, 0);
+    bodyBox.castShadow = true;
+    bodyBox.receiveShadow = true;
+    g.add(bodyBox);
+
+    const lowerAccent = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.34, 0.9), cartMat);
+    lowerAccent.position.set(0, 0.54, 0);
+    g.add(lowerAccent);
+
+    // Top stainless counter
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.06, 0.96), alu);
+    counter.position.set(0, 1.15, 0);
+    g.add(counter);
+
+    // Front glass display case (etalase gerobak)
+    const caseGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 0.62, 0.68),
+      new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.08,
+        metalness: 0.25,
+        depthWrite: false,
+      })
+    );
+    caseGlass.position.set(-0.28, 1.49, 0);
+    g.add(caseGlass);
+
+    // Aluminum corner frame of glass case
+    for (const fx of [-0.8, 0.24]) {
+      for (const fz of [-0.33, 0.33]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.64, 0.04), alu);
+        post.position.set(fx, 1.49, fz);
+        g.add(post);
+      }
+    }
+    // Food trays & hanging noodles/bakso hint inside case
+    const foodColors = [0xd97706, 0xeab308, 0xb91c1c, 0x16a34a];
+    for (let i = 0; i < 4; i++) {
+      const tray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, 0.12, 0.44),
+        new THREE.MeshStandardMaterial({ color: foodColors[i], roughness: 0.7 })
+      );
+      tray.position.set(-0.62 + i * 0.23, 1.24, 0);
+      g.add(tray);
+    }
+
+    // Stainless soup pot (dandang bakso) on right side + LPG tank underneath
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.21, 0.42, 12), alu);
+    pot.position.set(0.56, 1.38, 0);
+    pot.castShadow = true;
+    g.add(pot);
+    const potLid = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.06, 12), alu);
+    potLid.position.set(0.56, 1.62, 0);
+    g.add(potLid);
+    const lpg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.15, 0.36, 10),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.42, metalness: 0.3 })
+    );
+    lpg.position.set(0.56, 0.22, 0.56);
+    g.add(lpg);
+
+    // Push handles
+    for (const hz of [-0.36, 0.36]) {
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.52, 6), metal);
+      handle.rotation.z = Math.PI / 2;
+      handle.position.set(1.12, 1.02, hz);
+      g.add(handle);
+    }
+
+    // Two large spoked wheels + front caster leg
+    for (const wz of [-0.48, 0.48]) {
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 6, 16), wheelMat);
+      wheel.position.set(-0.36, 0.32, wz);
+      wheel.castShadow = true;
+      g.add(wheel);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), metal);
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(-0.36, 0.32, wz);
+      g.add(hub);
+      const sp1 = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.03, 0.03), metal);
+      sp1.position.set(-0.36, 0.32, wz);
+      g.add(sp1);
+      const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.54, 0.03), metal);
+      sp2.position.set(-0.36, 0.32, wz);
+      g.add(sp2);
+    }
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), metal);
+    leg.position.set(0.66, 0.18, -0.32);
+    g.add(leg);
+    const leg2 = leg.clone();
+    leg2.position.z = 0.32;
+    g.add(leg2);
+
+    // Tall corner posts & sloped mini canopy roof + signboard
+    for (const px of [-0.88, 0.88]) {
+      for (const pz of [-0.42, 0.42]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.92, 0.045), metal);
+        p.position.set(px, 1.62, pz);
+        g.add(p);
+      }
+    }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.06, 1.35), cartMat);
+    roof.position.set(0, 2.08, 0.06);
+    roof.rotation.x = 0.12;
+    roof.castShadow = true;
+    g.add(roof);
+
+    const signTex = createDynamicSignTexture(
+      accentHex,
+      meta.signBorderHex,
+      (customLabel?.trim() || meta.defaultLabel).toUpperCase(),
+      meta.subtitle,
+      meta.signTextHex,
+      maxAnisotropy
+    );
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissive: new THREE.Color(meta.lightHex),
+      emissiveMap: signTex,
+      emissiveIntensity: 0.45,
+      roughness: 0.32,
+    });
+    lampBulbs.push(signMat);
+    const signFront = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 0.42), signMat);
+    signFront.position.set(0, 2.04, 0.72);
+    g.add(signFront);
+
+    // Hanging warm bare bulb inside cart
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      emissive: meta.lightHex,
+      emissiveIntensity: 1.0,
+      roughness: 0.2,
+    });
+    lampBulbs.push(bulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), bulbMat);
+    bulb.position.set(0, 1.88, 0.08);
+    g.add(bulb);
+
+    // Two plastic customer stools next to the cart
+    const stoolMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.48 });
+    for (const sx of [-0.55, 0.25]) {
+      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.4, 8), stoolMat);
+      stool.position.set(sx, 0.2, 0.92);
+      stool.castShadow = true;
+      g.add(stool);
+    }
+
+    return { group: g, lampBulbs, lightHex: meta.lightHex };
+  }
+
+  if (kind === 'warung_tenda') {
+    const tw = Math.max(3.8, Math.min(10, width || meta.defaultW));
+    const td = Math.max(2.8, Math.min(7, depth || meta.defaultD));
+    const th = 2.65;
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 });
+    const tarpMat = new THREE.MeshStandardMaterial({ color: accentNum, roughness: 0.78, side: THREE.DoubleSide });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+    const stoolBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 });
+    const stoolRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+
+    // Light woven ground mat under tent
+    const matPad = new THREE.Mesh(
+      new THREE.BoxGeometry(tw + 0.3, 0.04, td + 0.3),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.96 })
+    );
+    matPad.position.set(0, 0.02, 0);
+    matPad.receiveShadow = true;
+    g.add(matPad);
+
+    // 4 steel/bamboo corner poles + mid poles for wider tents
+    const xs = tw > 6 ? [-tw * 0.47, 0, tw * 0.47] : [-tw * 0.47, tw * 0.47];
+    for (const px of xs) {
+      for (const pz of [-td * 0.46, td * 0.46]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, th, 8), poleMat);
+        pole.position.set(px, th / 2, pz);
+        pole.castShadow = true;
+        g.add(pole);
+      }
+    }
+    // Ridge beam
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.3, 0.06, 0.06), poleMat);
+    ridge.position.set(0, th + 0.56, 0);
+    g.add(ridge);
+
+    // Sloped tarpaulin tarp roof (two angled sheets)
+    const halfD = td * 0.54;
+    const slopeLen = Math.hypot(halfD, 0.62);
+    const angle = Math.atan2(0.62, halfD);
+    const roofFront = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.42, 0.05, slopeLen), tarpMat);
+    roofFront.position.set(0, th + 0.28, halfD * 0.46);
+    roofFront.rotation.x = angle;
+    roofFront.castShadow = true;
+    g.add(roofFront);
+    const roofBack = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.42, 0.05, slopeLen), tarpMat);
+    roofBack.position.set(0, th + 0.28, -halfD * 0.46);
+    roofBack.rotation.x = -angle;
+    roofBack.castShadow = true;
+    g.add(roofBack);
+
+    // Draped spanduk cloth banners wrapping back & sides (signature street-food tent look!)
+    const signTex = createDynamicSignTexture(
+      accentHex,
+      meta.signBorderHex,
+      (customLabel?.trim() || meta.defaultLabel).toUpperCase(),
+      meta.subtitle,
+      meta.signTextHex,
+      maxAnisotropy
+    );
+    const bannerMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissive: new THREE.Color(meta.lightHex),
+      emissiveMap: signTex,
+      emissiveIntensity: 0.34,
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+    });
+    lampBulbs.push(bannerMat);
+
+    // Front valance banner hanging from eaves
+    const frontValance = new THREE.Mesh(new THREE.PlaneGeometry(tw + 0.1, 0.72), bannerMat);
+    frontValance.position.set(0, th - 0.16, td * 0.49);
+    g.add(frontValance);
+
+    // Side & back lower cloth privacy screens
+    const sideClothGeo = new THREE.PlaneGeometry(td * 0.92, 1.38);
+    const backCloth = new THREE.Mesh(new THREE.PlaneGeometry(tw * 0.94, 1.65), bannerMat);
+    backCloth.position.set(0, 1.25, -td * 0.46);
+    g.add(backCloth);
+    const leftCloth = new THREE.Mesh(sideClothGeo, tarpMat);
+    leftCloth.rotation.y = Math.PI / 2;
+    leftCloth.position.set(-tw * 0.47, 1.08, 0);
+    g.add(leftCloth);
+    const rightCloth = new THREE.Mesh(sideClothGeo, tarpMat);
+    rightCloth.rotation.y = -Math.PI / 2;
+    rightCloth.position.set(tw * 0.47, 1.08, 0);
+    g.add(rightCloth);
+
+    // Long dining table & benches + plastic stools
+    const tableW = Math.min(tw * 0.68, 3.6);
+    const table = new THREE.Mesh(new THREE.BoxGeometry(tableW, 0.08, 0.88), wood);
+    table.position.set(-0.2, 0.76, 0.2);
+    table.castShadow = true;
+    g.add(table);
+    for (const lx of [-tableW * 0.42, tableW * 0.42]) {
+      for (const lz of [-0.3, 0.3]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.74, 0.06), wood);
+        leg.position.set(-0.2 + lx, 0.37, 0.2 + lz);
+        g.add(leg);
+      }
+    }
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(tableW * 0.96, 0.06, 0.32), wood);
+    bench.position.set(-0.2, 0.46, 0.88);
+    g.add(bench);
+    for (let i = 0; i < 4; i++) {
+      const stool = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.21, 0.42, 8),
+        i % 2 === 0 ? stoolBlue : stoolRed
+      );
+      stool.position.set(-tableW * 0.4 + i * (tableW * 0.26), 0.21, -0.52);
+      g.add(stool);
+    }
+
+    // Side cooking table + frying wok & LPG
+    const cookTable = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.76, 0.68), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.5 }));
+    cookTable.position.set(tw * 0.32, 0.38, -td * 0.12);
+    g.add(cookTable);
+    const wok = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.14, 0.14, 12), poleMat);
+    wok.position.set(tw * 0.32, 0.84, -td * 0.12);
+    g.add(wok);
+
+    // Warm hanging bare bulbs under tent ridge
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      emissive: meta.lightHex,
+      emissiveIntensity: 1.0,
+      roughness: 0.2,
+    });
+    lampBulbs.push(bulbMat);
+    for (const bx of [-tw * 0.22, tw * 0.22]) {
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), bulbMat);
+      bulb.position.set(bx, th + 0.12, 0.05);
+      g.add(bulb);
+    }
+
+    return { group: g, lampBulbs, lightHex: meta.lightHex };
+  }
+
+  const isLarge = kind === 'mall' || kind === 'superindo' || kind === 'ramayana';
+  const w = Math.max(5.8, Math.min(isLarge ? 36 : 24, width || meta.defaultW));
+  const d = Math.max(4.8, Math.min(isLarge ? 26 : 18, depth || meta.defaultD));
+  const h = Math.max(
+    kind === 'mall' ? 10.5 : kind === 'ramayana' ? 8.5 : 3.6,
+    Math.min(isLarge ? 18 : 8.5, height || meta.defaultH)
+  );
 
   const accentMat = new THREE.MeshStandardMaterial({ color: accentNum, roughness: 0.48, metalness: 0.08 });
   const secondaryMat = new THREE.MeshStandardMaterial({ color: secondaryCol, roughness: 0.62, metalness: 0.2 });
@@ -483,6 +957,31 @@ export function buildCommercialBuilding(
     roof.position.set(0, h + Math.min(2.6, h * 0.48) / 2 + 0.18, 0);
     roof.castShadow = true;
     g.add(roof);
+  } else if (kind === 'warung_padang') {
+    // Iconic Minangkabau curved gonjong roof (signature Rumah Makan Padang!)
+    const gonjongMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.64, metalness: 0.12 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42, metalness: 0.5 });
+    const baseRoof = new THREE.Mesh(new THREE.BoxGeometry(w + 1.0, 0.24, d + 1.0), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 }));
+    baseRoof.position.set(0, h + 0.1, 0);
+    g.add(baseRoof);
+    const midRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.62, 1.85, 4), gonjongMat);
+    midRoof.rotation.y = Math.PI / 4;
+    midRoof.scale.set(w / Math.max(w, d) * 1.12, 1, d / Math.max(w, d) * 0.95);
+    midRoof.position.set(0, h + 1.08, 0);
+    midRoof.castShadow = true;
+    g.add(midRoof);
+    // Pointed upward gonjong horns on left & right + center spire
+    for (const sx of [-w * 0.44, 0, w * 0.44]) {
+      const hornH = sx === 0 ? 2.4 : 2.1;
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.42, hornH, 4), gonjongMat);
+      horn.position.set(sx, h + 1.6 + hornH * 0.34, 0);
+      horn.rotation.z = sx === 0 ? 0 : sx < 0 ? 0.36 : -0.36;
+      horn.castShadow = true;
+      g.add(horn);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), goldMat);
+      tip.position.set(sx + (sx === 0 ? 0 : sx < 0 ? -0.35 : 0.35), h + 1.6 + hornH * 0.82, 0);
+      g.add(tip);
+    }
   } else {
     const roofCap = new THREE.Mesh(
       new THREE.BoxGeometry(w + 0.36, 0.34, d + 0.36),
@@ -1013,6 +1512,311 @@ export function buildCommercialBuilding(
     );
     stool.position.set(-w * 0.36, 0.21, d / 2 + 1.0);
     g.add(stool);
+  } else if (kind === 'alfamart') {
+    // Classic red-yellow-blue Alfamart fascia bands + promo banner + bench + bin
+    const yelStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaW + 0.08, 0.18, canopyDepth + 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 })
+    );
+    yelStripe.position.set(0, fasciaY - fasciaH / 2 - 0.04, fasciaZ);
+    g.add(yelStripe);
+    const blueStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaW + 0.08, 0.16, canopyDepth + 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42 })
+    );
+    blueStripe.position.set(0, fasciaY - fasciaH / 2 - 0.2, fasciaZ);
+    g.add(blueStripe);
+    const standTex = createStandBannerTexture('#dc2626', 'PROMO JSM', 'Hemat Setiap Hari', '#fef08a', maxAnisotropy);
+    const stand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 1.18, 0.08),
+      new THREE.MeshStandardMaterial({ map: standTex, roughness: 0.45 })
+    );
+    stand.position.set(w * 0.4, 0.65, d / 2 + 1.18);
+    stand.rotation.y = -0.25;
+    stand.castShadow = true;
+    g.add(stand);
+    const bin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.68, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.5 })
+    );
+    bin.position.set(-w * 0.42, 0.34, d / 2 + 0.9);
+    g.add(bin);
+    const bench = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.1, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6 })
+    );
+    bench.position.set(-w * 0.22, 0.44, d / 2 + 1.05);
+    g.add(bench);
+  } else if (kind === 'superindo') {
+    // Wide supermarket yellow-blue ribbon, trolley corral & rooftop HVAC units
+    const ribbonY = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.24, 0.42, d + 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 })
+    );
+    ribbonY.position.set(0, h - 0.52, 0);
+    g.add(ribbonY);
+    const ribbonB = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.28, 0.38, d + 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.45 })
+    );
+    ribbonB.position.set(0, h - 0.92, 0);
+    g.add(ribbonB);
+    // Front shopping trolley parking rails & carts
+    const railX = w * 0.32;
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 0.06), aluMat);
+    rail.position.set(railX, 0.72, d / 2 + 1.35);
+    g.add(rail);
+    for (let i = 0; i < 3; i++) {
+      const cart = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.46, 0.72),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.32 })
+      );
+      cart.position.set(railX - 0.6 + i * 0.58, 0.44, d / 2 + 1.05);
+      cart.castShadow = true;
+      g.add(cart);
+    }
+    // Rooftop HVAC units
+    for (const hx of [-w * 0.25, w * 0.25]) {
+      const hvac = new THREE.Mesh(
+        new THREE.BoxGeometry(2.0, 0.9, 1.4),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.55, metalness: 0.35 })
+      );
+      hvac.position.set(hx, h + 0.76, -d * 0.15);
+      g.add(hvac);
+    }
+  } else if (kind === 'ramayana') {
+    // Multi-story crimson & bright yellow department store with upper louver bands & sign tower
+    const yelMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.46 });
+    const levels = Math.max(2, Math.round(h / 3.4));
+    for (let lv = 1; lv < levels; lv++) {
+      const ly = lv * (h / levels);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.26, 0.46, d + 0.26), yelMat);
+      band.position.set(0, ly, 0);
+      g.add(band);
+      // Lit upper display window panels
+      for (let wi = -2; wi <= 2; wi++) {
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.14, 1.5, 0.12),
+          new THREE.MeshStandardMaterial({
+            color: 0xfef08a,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.28,
+            roughness: 0.2,
+          })
+        );
+        panel.position.set(wi * (w * 0.18), ly + 1.35, d / 2 + 0.08);
+        g.add(panel);
+      }
+    }
+    // Iconic tall parapet rooftop fascia tower
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 1.65, 1.2), redMat);
+    crown.position.set(0, h + 1.05, d / 2 - 0.5);
+    crown.castShadow = true;
+    g.add(crown);
+    const crownTrim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 0.22, 1.32), yelMat);
+    crownTrim.position.set(0, h + 1.92, d / 2 - 0.5);
+    g.add(crownTrim);
+  } else if (kind === 'mall') {
+    // Modern multi-story glass curtain-wall mall with fins, atrium canopy, LED strips & crown totem
+    const finMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.35 });
+    const glassCurtainMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.32,
+      roughness: 0.1,
+      metalness: 0.6,
+    });
+    lampBulbs.push(glassCurtainMat);
+    const frontCurtain = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, h - 3.6), glassCurtainMat);
+    frontCurtain.position.set(0, 3.6 + (h - 3.6) * 0.5, d / 2 + 0.07);
+    g.add(frontCurtain);
+    for (const side of [-1, 1]) {
+      const sideCurtain = new THREE.Mesh(new THREE.PlaneGeometry(d * 0.78, h - 3.6), glassCurtainMat);
+      sideCurtain.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      sideCurtain.position.set(side * (w / 2 + 0.07), 3.6 + (h - 3.6) * 0.5, 0);
+      g.add(sideCurtain);
+    }
+    // Vertical architectural fins across curtain wall
+    const finCount = Math.max(5, Math.floor(w / 2.6));
+    for (let i = 0; i <= finCount; i++) {
+      const fx = -w * 0.46 + (i / finCount) * (w * 0.92);
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, h - 0.5, 0.38), finMat);
+      fin.position.set(fx, h * 0.5, d / 2 + 0.18);
+      g.add(fin);
+    }
+    // Grand glowing LED accent strips along cornice
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    });
+    lampBulbs.push(ledMat);
+    const ledTop = new THREE.Mesh(new THREE.BoxGeometry(w + 0.48, 0.18, d + 0.48), ledMat);
+    ledTop.position.set(0, h + 0.04, 0);
+    g.add(ledTop);
+    // Double-height drop-off atrium canopy protruding above entrance signboard
+    const dropCanopy = new THREE.Mesh(new THREE.BoxGeometry(w * 0.42, 0.34, 3.4), darkMetalMat);
+    dropCanopy.position.set(0, 5.15, d / 2 + 1.75);
+    dropCanopy.castShadow = true;
+    g.add(dropCanopy);
+    for (const px of [-w * 0.18, w * 0.18]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 5.15, 10), aluMat);
+      col.position.set(px, 2.575, d / 2 + 3.15);
+      g.add(col);
+    }
+    // Vertical crown sign totem on roof edge
+    const totem = new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, 2.2, 0.65), darkMetalMat);
+    totem.position.set(0, h + 1.4, d / 2 - 0.2);
+    g.add(totem);
+  } else if (kind === 'toko_bangunan') {
+    // Wide spandek canopy, rolling door, cement bags, brick stack, PVC pipes & blue water tank display
+    const spandek = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.5, 0.12, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.42, metalness: 0.62 })
+    );
+    spandek.position.set(0, 3.1, d / 2 + 1.0);
+    spandek.rotation.x = 0.2;
+    g.add(spandek);
+    // Cement sack pallet stack
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) {
+        const sack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.58, 0.16, 0.42),
+          new THREE.MeshStandardMaterial({ color: 0xb59e7a, roughness: 0.92 })
+        );
+        sack.position.set(-w * 0.34 + c * 0.62, 0.18 + r * 0.17, d / 2 + 1.15);
+        sack.castShadow = true;
+        g.add(sack);
+      }
+    }
+    // Red brick stack
+    const bricks = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.72, 0.76),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.92 })
+    );
+    bricks.position.set(w * 0.28, 0.46, d / 2 + 1.1);
+    bricks.castShadow = true;
+    g.add(bricks);
+    // Upright PVC pipe bundle
+    for (let i = 0; i < 4; i++) {
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42 })
+      );
+      pipe.position.set(-w * 0.1 + i * 0.14, 1.1, d / 2 + 0.65);
+      g.add(pipe);
+    }
+    // Display orange toren tank on corner
+    const tank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.96, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe67e22, roughness: 0.35 })
+    );
+    tank.position.set(w * 0.42, 0.58, d / 2 + 0.9);
+    tank.castShadow = true;
+    g.add(tank);
+  } else if (kind === 'pegadaian') {
+    // Deep green & gold Pegadaian official look with neat columns & planter pots
+    const pgGreen = new THREE.MeshStandardMaterial({ color: 0x006a4e, roughness: 0.5 });
+    const pgGold = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38, metalness: 0.45 });
+    const goldBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.2, d + 0.24), pgGold);
+    goldBand.position.set(0, h - 0.1, 0);
+    g.add(goldBand);
+    for (const px of [-w * 0.44, -w * 0.15, w * 0.15, w * 0.44]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.28, fasciaY - fasciaH / 2, 0.28), pgGreen);
+      col.position.set(px, (fasciaY - fasciaH / 2) / 2, d / 2 + canopyDepth - 0.18);
+      col.castShadow = true;
+      g.add(col);
+    }
+    for (const px of [-w * 0.42, w * 0.42]) {
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.2, 0.42, 8),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+      );
+      pot.position.set(px, 0.21, d / 2 + 1.55);
+      g.add(pot);
+      const bush = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 })
+      );
+      bush.position.set(px, 0.58, d / 2 + 1.55);
+      g.add(bush);
+    }
+  } else if (kind === 'warung_bahari') {
+    // Warteg Bahari: green-yellow-orange trim, slanted tiered glass etalase with colorful lauk trays, long bench
+    const awningTex = createStripedAwningTexture('#16a34a', '#facc15', maxAnisotropy);
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.2, 0.08, 1.35),
+      new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.72 })
+    );
+    awning.position.set(0, 2.55, d / 2 + 0.65);
+    awning.rotation.x = 0.28;
+    g.add(awning);
+    const etalase = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.56, 1.05, 0.62),
+      new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.45,
+        roughness: 0.1,
+        depthWrite: false,
+      })
+    );
+    etalase.position.set(-w * 0.12, 1.3, d / 2 + 0.42);
+    g.add(etalase);
+    const trayColors = [0xb91c1c, 0xd97706, 0x16a34a, 0xeab308, 0x7c2d12];
+    for (let i = 0; i < 5; i++) {
+      const tray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.14, 0.38),
+        new THREE.MeshStandardMaterial({ color: trayColors[i], roughness: 0.68 })
+      );
+      tray.position.set(-w * 0.3 + i * (w * 0.12), 0.92 + (i % 2) * 0.32, d / 2 + 0.42);
+      g.add(tray);
+    }
+    const bench = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.58, 0.08, 0.38),
+      woodMat
+    );
+    bench.position.set(-w * 0.12, 0.48, d / 2 + 1.08);
+    g.add(bench);
+  } else if (kind === 'warung_padang') {
+    // RM Padang: iconic tiered glass food display stack + red-gold stand menu + outdoor table
+    const etalase = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.48, 1.55, 0.65),
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.1,
+        depthWrite: false,
+      })
+    );
+    etalase.position.set(-w * 0.18, 1.55, d / 2 + 0.42);
+    g.add(etalase);
+    for (let row = 0; row < 3; row++) {
+      const dish = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.42, 0.12, 0.42),
+        new THREE.MeshStandardMaterial({
+          color: row === 0 ? 0x7c2d12 : row === 1 ? 0xd97706 : 0xb91c1c,
+          roughness: 0.6,
+        })
+      );
+      dish.position.set(-w * 0.18, 1.05 + row * 0.38, d / 2 + 0.42);
+      g.add(dish);
+    }
+    const standTex = createStandBannerTexture('#b91c1c', 'RM PADANG', 'Rendang · Gulai', '#fef08a', maxAnisotropy);
+    const stand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 1.18, 0.08),
+      new THREE.MeshStandardMaterial({ map: standTex, roughness: 0.45 })
+    );
+    stand.position.set(w * 0.38, 0.65, d / 2 + 1.25);
+    stand.rotation.y = -0.22;
+    stand.castShadow = true;
+    g.add(stand);
+    const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.8), lightWoodMat);
+    table.position.set(w * 0.18, 0.76, d / 2 + 1.15);
+    g.add(table);
   }
 
   return { group: g, lampBulbs, lightHex: meta.lightHex };
