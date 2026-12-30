@@ -528,6 +528,24 @@ export default {
       return forwardToRoom(env, roomCode, '/facilities', request, forwardBody);
     }
 
+    if (pathname === '/api/osm/road-widths' && request.method === 'GET') {
+      const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
+      const res = await getRoomStub(env, roomCode).fetch(
+        `https://room/state?room=${encodeURIComponent(roomCode)}`
+      );
+      const data = (await res.json()) as { room: string; roadWidths?: Record<string, number> };
+      return jsonResponse({ room: data.room, roadWidths: data.roadWidths ?? {} });
+    }
+
+    if (pathname === '/api/osm/road-widths' && request.method === 'PUT') {
+      const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+        request,
+        url.searchParams.get('room')
+      );
+      registerRoomAsync(env, ctx, roomCode);
+      return forwardToRoom(env, roomCode, '/road-widths', request, forwardBody);
+    }
+
     // 5. Global endpoints -> GlobalStateDO
     const reviewApiMatch = /^\/api\/osm\/proposals\/([a-zA-Z0-9_-]{1,64})\/review$/.exec(pathname);
     if (reviewApiMatch && request.method === 'POST') {

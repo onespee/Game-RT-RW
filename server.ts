@@ -172,6 +172,22 @@ function sanitizeFacilityLevels(raw: unknown): FacilityLevels {
   };
 }
 
+function sanitizeRoadWidths(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 300) break;
+    const key = String(k ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(key)) continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0.8 || n > 14) continue;
+    out[key] = Math.round(n * 10) / 10;
+    count++;
+  }
+  return out;
+}
+
 type TerritoryPoint = {
   lat: number;
   lon: number;
@@ -193,6 +209,7 @@ type RoomData = {
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels?: FacilityLevels;
+  roadWidths?: Record<string, number>;
   founderEarnings?: number;
   localAnnouncement?: RoomLocalAnnouncement;
   updatedAt: number;
@@ -1187,6 +1204,7 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
       Number.isFinite(Number(parsed.founderEarnings)) && Number(parsed.founderEarnings) > 0
         ? Math.floor(Number(parsed.founderEarnings))
         : 0;
+    const roadWidths = sanitizeRoadWidths(parsed.roadWidths);
     return {
       code,
       data: {
@@ -1198,6 +1216,7 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
         roads: Array.isArray(parsed.roads) ? parsed.roads : [],
         buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
         facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
+        ...(Object.keys(roadWidths).length > 0 ? { roadWidths } : {}),
         ...(founderEarnings > 0 ? { founderEarnings } : {}),
         ...(localAnn ? { localAnnouncement: localAnn } : {}),
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
@@ -1225,6 +1244,7 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
       Number.isFinite(Number(data.founderEarnings)) && Number(data.founderEarnings) > 0
         ? Math.floor(Number(data.founderEarnings))
         : 0;
+    const roadWidths = sanitizeRoadWidths(data.roadWidths);
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
@@ -1234,6 +1254,7 @@ function readRoomData(rawCode?: unknown): { code: string; data: RoomData } {
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+      ...(Object.keys(roadWidths).length > 0 ? { roadWidths } : {}),
       ...(founderEarnings > 0 ? { founderEarnings } : {}),
       ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
       updatedAt: Date.now(),
@@ -3080,6 +3101,50 @@ async function startServer() {
     res.json({ ok: true, room: code, facilityLevels: nextLevels });
   });
 
+  // Public: Read base/OSM road width overrides for a room
+  app.get('/api/osm/road-widths', (req, res) => {
+    const { code, data } = readRoomData(req.query.room);
+    res.json({
+      room: code,
+      roadWidths: sanitizeRoadWidths(data.roadWidths),
+    });
+  });
+
+  // Requires Google login or Admin: Update base/OSM road width overrides for a room and broadcast live
+  app.put('/api/osm/road-widths', requireGoogleOrAdmin, (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { code, data } = readRoomData(body.room ?? req.query.room);
+    const nextWidths = sanitizeRoadWidths(data.roadWidths);
+    if (typeof body.roadId === 'string') {
+      const roadId = body.roadId.trim();
+      if (!/^[a-zA-Z0-9_-]{1,80}$/.test(roadId)) {
+        res.status(400).json({ error: 'ID jalan tidak valid.' });
+        return;
+      }
+      if (body.width === null || body.width === undefined) {
+        delete nextWidths[roadId];
+      } else {
+        const rawW = Number(body.width);
+        if (!Number.isFinite(rawW)) {
+          res.status(400).json({ error: 'Lebar jalur tidak valid.' });
+          return;
+        }
+        nextWidths[roadId] = Math.round(Math.min(14, Math.max(0.8, rawW)) * 10) / 10;
+      }
+    } else if (body.roadWidths && typeof body.roadWidths === 'object' && !Array.isArray(body.roadWidths)) {
+      const merged = sanitizeRoadWidths({ ...nextWidths, ...(body.roadWidths as Record<string, unknown>) });
+      for (const k of Object.keys(nextWidths)) delete nextWidths[k];
+      Object.assign(nextWidths, merged);
+    } else {
+      res.status(400).json({ error: 'Data lebar jalan tidak valid.' });
+      return;
+    }
+    const cleanWidths = sanitizeRoadWidths(nextWidths);
+    writeRoomData(code, { ...data, roadWidths: cleanWidths, updatedAt: Date.now() });
+    broadcastRoom(code, { type: 'road-widths:updated', room: code, roadWidths: cleanWidths });
+    res.json({ ok: true, room: code, roadWidths: cleanWidths });
+  });
+
   // Admin sees all building proposals; regular citizens see only their own
   app.get('/api/osm/proposals', (req, res) => {
     const isAdmin = isTokenValid(extractBearerToken(req));
@@ -3578,6 +3643,7 @@ async function startServer() {
               roads: data.roads,
               buildings: data.buildings,
               facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+              roadWidths: sanitizeRoadWidths(data.roadWidths),
             })
           );
         }

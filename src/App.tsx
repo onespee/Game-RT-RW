@@ -184,6 +184,8 @@ import {
   updateRoomCenter,
   postRoomAnnouncement,
   claimFounderCommission,
+  fetchRoadWidths,
+  saveRoadWidthOverride,
   setApiAuthToken,
 } from './game/dinoyoMap';
 
@@ -535,7 +537,6 @@ export default function App() {
     loadLocalRoadWidths(roomCode)
   );
   const localRoadWidthsRef = useRef<Record<string, number>>(localRoadWidths);
-  localRoadWidthsRef.current = localRoadWidths;
   const [facilityLevels, setFacilityLevels] = useState<FacilityLevels>({
     ...DEFAULT_FACILITY_LEVELS,
   });
@@ -799,6 +800,9 @@ export default function App() {
     localRoadWidthsRef.current = loaded;
     setLocalRoadWidths(loaded);
   }, [roomCode]);
+  useEffect(() => {
+    localRoadWidthsRef.current = localRoadWidths;
+  }, [localRoadWidths]);
   useEffect(() => {
     rawMapDataRef.current = rawMapData;
   }, [rawMapData]);
@@ -1215,6 +1219,12 @@ export default function App() {
               saveLocalFacilityLevels(ev.facilityLevels, ev.room);
               engineRef.current?.updateFacilityLevels(ev.facilityLevels);
             }
+            if (ev.roadWidths && typeof ev.roadWidths === 'object') {
+              const mergedWidths = { ...loadLocalRoadWidths(ev.room), ...ev.roadWidths };
+              localRoadWidthsRef.current = mergedWidths;
+              setLocalRoadWidths(mergedWidths);
+              saveLocalRoadWidths(ev.room, mergedWidths);
+            }
             const nextBoundary =
               Array.isArray(ev.boundary) && ev.boundary.length >= 3 ? ev.boundary : undefined;
             roomBoundaryRef.current = nextBoundary;
@@ -1299,7 +1309,10 @@ export default function App() {
           }
           case 'road:updated': {
             setCustomRoads((prev) => {
-              const next = prev.map((r) => (r.id === ev.road.id ? ev.road : r));
+              const exists = prev.some((r) => r.id === ev.road.id);
+              const next = exists
+                ? prev.map((r) => (r.id === ev.road.id ? ev.road : r))
+                : [ev.road, ...prev];
               customRoadsRef.current = next;
               saveLocalCustomRoads(next, ev.room);
               applyWorld(rawMapDataRef.current, next, customBuildingsRef.current, overridesRef.current);
@@ -1315,6 +1328,20 @@ export default function App() {
               applyWorld(rawMapDataRef.current, next, customBuildingsRef.current, overridesRef.current);
               return next;
             });
+            break;
+          }
+          case 'road-widths:updated': {
+            const nextWidths =
+              ev.roadWidths && typeof ev.roadWidths === 'object' ? ev.roadWidths : {};
+            localRoadWidthsRef.current = nextWidths;
+            setLocalRoadWidths(nextWidths);
+            saveLocalRoadWidths(ev.room, nextWidths);
+            applyWorld(
+              rawMapDataRef.current,
+              customRoadsRef.current,
+              customBuildingsRef.current,
+              overridesRef.current
+            );
             break;
           }
           case 'building:created': {
@@ -2716,8 +2743,12 @@ export default function App() {
       audio.unlock();
       audio.playTap();
       const clean = sanitizeRoomCode(code);
+      roomCodeRef.current = clean;
       setRoomCode(clean);
       saveRoomCode(clean);
+      const initialLw = loadLocalRoadWidths(clean);
+      localRoadWidthsRef.current = initialLw;
+      setLocalRoadWidths(initialLw);
       const selectedMeta = rooms.find((r) => r.code === clean);
       if (selectedMeta?.center) {
         try {
@@ -2745,7 +2776,15 @@ export default function App() {
         fetchCustomRoads(clean),
         fetchCustomBuildings(clean),
         fetchFacilityLevels(clean),
-      ]).then(([nextBase, nextRoads, nextBuildings, nextLevels]) => {
+        fetchRoadWidths(clean),
+      ]).then(([nextBase, nextRoads, nextBuildings, nextLevels, serverWidths]) => {
+        if (sanitizeRoomCode(roomCodeRef.current) !== clean) return;
+        const mergedWidths = serverWidths
+          ? { ...loadLocalRoadWidths(clean), ...serverWidths }
+          : loadLocalRoadWidths(clean);
+        localRoadWidthsRef.current = mergedWidths;
+        setLocalRoadWidths(mergedWidths);
+        saveLocalRoadWidths(clean, mergedWidths);
         rawMapDataRef.current = nextBase;
         setRawMapData(nextBase);
         customRoadsRef.current = nextRoads;
@@ -2763,12 +2802,13 @@ export default function App() {
             ...deriveOverridesFromCustomBuildings(nextBuildings),
           };
           const merged = mergeCustomBuildingsIntoMap(
-            mergeCustomRoadsIntoMap(nextBase, nextRoads),
+            mergeCustomRoadsIntoMap(applyRoadWidthOverrides(nextBase, mergedWidths), nextRoads),
             nextBuildings
           );
           eng.updateMap(
             { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-            mergedOv
+            mergedOv,
+            Object.keys(mergedWidths)
           );
         }
       });
@@ -2793,8 +2833,12 @@ export default function App() {
           ? newRoom.boundary
           : undefined;
       setRooms((prev) => [newRoom, ...prev.filter((r) => r.code !== newRoom.code)]);
+      roomCodeRef.current = newRoom.code;
       setRoomCode(newRoom.code);
       saveRoomCode(newRoom.code);
+      const newRoomWidths = loadLocalRoadWidths(newRoom.code);
+      localRoadWidthsRef.current = newRoomWidths;
+      setLocalRoadWidths(newRoomWidths);
       roomBoundaryRef.current = nextBoundary;
       setRoomBoundary(nextBoundary);
       const nextFounder = {
@@ -2830,13 +2874,15 @@ export default function App() {
           ...overridesRef.current,
           ...deriveOverridesFromCustomBuildings(buildings),
         };
+        const lw = localRoadWidthsRef.current;
         const merged = mergeCustomBuildingsIntoMap(
-          mergeCustomRoadsIntoMap(base, roads),
+          mergeCustomRoadsIntoMap(applyRoadWidthOverrides(base, lw), roads),
           buildings
         );
         eng.updateMap(
           { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-          mergedOv
+          mergedOv,
+          Object.keys(lw)
         );
       };
       engineRef.current?.updateFacilityLevels({ ...DEFAULT_FACILITY_LEVELS });
@@ -3259,7 +3305,12 @@ export default function App() {
       audio.playCoin();
       setCustomRoads(res.roads);
       customRoadsRef.current = res.roads;
-      syncCustomWorld(rawMapData, res.roads, customBuildings, overrides);
+      syncCustomWorld(
+        rawMapDataRef.current,
+        res.roads,
+        customBuildingsRef.current,
+        overridesRef.current
+      );
       const meta = ROAD_KIND_META[input.kind ?? 'gang_sedang'] ?? ROAD_KIND_META.gang_sedang;
       applyDelta({ dompet: meta.reward, guyub: meta.guyub });
       showToast({
@@ -3269,7 +3320,7 @@ export default function App() {
       });
       return null;
     },
-    [rawMapData, customBuildings, overrides, syncCustomWorld, applyDelta, showToast]
+    [syncCustomWorld, applyDelta, showToast]
   );
 
   const handleUpdateCustomRoad = useCallback(
@@ -3286,28 +3337,55 @@ export default function App() {
       audio.playTap();
       setCustomRoads(res.roads);
       customRoadsRef.current = res.roads;
-      syncCustomWorld(rawMapData, res.roads, customBuildings, overrides);
+      syncCustomWorld(
+        rawMapDataRef.current,
+        res.roads,
+        customBuildingsRef.current,
+        overridesRef.current
+      );
       return null;
     },
-    [rawMapData, customBuildings, overrides, syncCustomWorld]
+    [syncCustomWorld]
   );
 
   const handleSetLocalRoadWidth = useCallback(
     (roadId: string, width: number | null) => {
       const code = sanitizeRoomCode(roomCodeRef.current);
+      const clamped =
+        width === null ? null : Math.round(Math.min(14, Math.max(0.8, width)) * 10) / 10;
       const next = { ...localRoadWidthsRef.current };
-      if (width === null) {
+      if (clamped === null) {
         delete next[roadId];
       } else {
-        next[roadId] = Math.round(Math.min(14, Math.max(0.8, width)) * 10) / 10;
+        next[roadId] = clamped;
       }
       localRoadWidthsRef.current = next;
       setLocalRoadWidths(next);
       saveLocalRoadWidths(code, next);
       audio.playTap();
-      syncCustomWorld(rawMapData, customRoads, customBuildings, overrides);
+      syncCustomWorld(
+        rawMapDataRef.current,
+        customRoadsRef.current,
+        customBuildingsRef.current,
+        overridesRef.current
+      );
+      if (authTokenRef.current || adminTokenRef.current) {
+        void saveRoadWidthOverride(roadId, clamped, code).then((res) => {
+          if (res.ok && sanitizeRoomCode(roomCodeRef.current) === code) {
+            localRoadWidthsRef.current = res.roadWidths;
+            setLocalRoadWidths(res.roadWidths);
+            saveLocalRoadWidths(code, res.roadWidths);
+            syncCustomWorld(
+              rawMapDataRef.current,
+              customRoadsRef.current,
+              customBuildingsRef.current,
+              overridesRef.current
+            );
+          }
+        });
+      }
     },
-    [rawMapData, customRoads, customBuildings, overrides, syncCustomWorld]
+    [syncCustomWorld]
   );
 
   const handlePreviewRoadWidth = useCallback(
@@ -3349,9 +3427,12 @@ export default function App() {
     } else {
       engineRef.current?.setRoadWidthGuide(null);
       handleSetLocalRoadWidth(editingRoad.id, editingRoad.width);
+      const canSync = Boolean(authTokenRef.current || adminTokenRef.current);
       showToast({
         title: 'Lebar gang diperbarui',
-        body: `${editingRoad.name} sekarang ${editingRoad.width.toFixed(1)} m (tersimpan lokal di ruangan ini).`,
+        body: `${editingRoad.name} sekarang ${editingRoad.width.toFixed(1)} m (${
+          canSync ? 'tersinkron ke semua warga' : 'tersimpan lokal di perangkat ini'
+        }).`,
         tone: 'good',
       });
     }
@@ -3373,14 +3454,19 @@ export default function App() {
       audio.playTap();
       setCustomRoads(res.roads);
       customRoadsRef.current = res.roads;
-      syncCustomWorld(rawMapData, res.roads, customBuildings, overrides);
+      syncCustomWorld(
+        rawMapDataRef.current,
+        res.roads,
+        customBuildingsRef.current,
+        overridesRef.current
+      );
       showToast({
         title: 'Gang dihapus',
         body: 'Garis gang sudah dihapus dari peta & dunia 3D.',
         tone: 'info',
       });
     },
-    [rawMapData, customBuildings, overrides, syncCustomWorld, showToast]
+    [syncCustomWorld, showToast]
   );
 
   const handleCreateCustomBuilding = useCallback(
@@ -4030,16 +4116,21 @@ export default function App() {
           ...res.overrides,
           ...deriveOverridesFromCustomBuildings(nextBuildings),
         };
+        const lw = localRoadWidthsRef.current;
         const merged = mergeCustomBuildingsIntoMap(
           mergeCustomRoadsIntoMap(
-            applyOverridesToAnchors(rawMapData, res.overrides),
-            customRoads
+            applyRoadWidthOverrides(
+              applyOverridesToAnchors(rawMapDataRef.current, res.overrides),
+              lw
+            ),
+            customRoadsRef.current
           ),
           nextBuildings
         );
         engineRef.current?.updateMap(
           { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-          mergedOv
+          mergedOv,
+          Object.keys(lw)
         );
         audio.playCoin();
         showToast({
@@ -5175,13 +5266,18 @@ export default function App() {
           ...loadedOverrides,
           ...deriveOverridesFromCustomBuildings(customBuildingsRef.current),
         };
+        const lw = localRoadWidthsRef.current;
         const merged = mergeCustomBuildingsIntoMap(
-          mergeCustomRoadsIntoMap(rawMapDataRef.current, customRoadsRef.current),
+          mergeCustomRoadsIntoMap(
+            applyRoadWidthOverrides(rawMapDataRef.current, lw),
+            customRoadsRef.current
+          ),
           customBuildingsRef.current
         );
         engineRef.current.updateMap(
           { ...merged, buildings: merged.buildings.filter((b) => !mergedOv[b.id]?.demolished) },
-          mergedOv
+          mergedOv,
+          Object.keys(lw)
         );
       }
     });
@@ -6835,7 +6931,9 @@ export default function App() {
                     </div>
                     <p className="text-[10px] leading-tight text-white/60">
                       Geser kamera untuk cek gapura &amp; trotoar ·{' '}
-                      {editingRoad.isCustom ? 'Sinkron realtime' : 'Tersimpan lokal'}
+                      {editingRoad.isCustom || authUser || adminStatus.authenticated
+                        ? 'Sinkron realtime'
+                        : 'Tersimpan lokal'}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

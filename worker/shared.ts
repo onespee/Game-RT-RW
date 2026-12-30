@@ -193,6 +193,7 @@ export type RoomData = {
   roads: StoredCustomRoad[];
   buildings: StoredCustomBuilding[];
   facilityLevels: FacilityLevels;
+  roadWidths?: Record<string, number>;
   founderEarnings?: number;
   localAnnouncement?: RoomLocalAnnouncement;
   updatedAt: number;
@@ -283,6 +284,22 @@ export function sanitizeFacilityLevels(raw: unknown): FacilityLevels {
     penerangan: clampLvl(src.penerangan),
     gapura: clampLvl(src.gapura),
   };
+}
+
+export function sanitizeRoadWidths(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 300) break;
+    const key = String(k ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(key)) continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0.8 || n > 14) continue;
+    out[key] = Math.round(n * 10) / 10;
+    count++;
+  }
+  return out;
 }
 
 export function sanitizeBoundary(raw: unknown): TerritoryPoint[] | undefined {

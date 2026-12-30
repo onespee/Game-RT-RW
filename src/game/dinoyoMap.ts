@@ -1134,6 +1134,59 @@ export async function saveFacilityLevels(
   }
 }
 
+export async function fetchRoadWidths(room?: string): Promise<Record<string, number> | null> {
+  try {
+    const res = await fetch(`/api/osm/road-widths${roomQuery(room)}`);
+    if (!res.ok) return null;
+    const json = (await res.json()) as { roadWidths?: unknown };
+    if (!json.roadWidths || typeof json.roadWidths !== 'object' || Array.isArray(json.roadWidths)) {
+      return {};
+    }
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(json.roadWidths as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0.8 && n <= 14) {
+        clean[k] = Math.round(n * 10) / 10;
+      }
+    }
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveRoadWidthOverride(
+  roadId: string,
+  width: number | null,
+  room?: string
+): Promise<{ ok: true; roadWidths: Record<string, number> } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/osm/road-widths${roomQuery(room)}`, {
+      method: 'PUT',
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ room, roadId, width }),
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      roadWidths?: Record<string, number>;
+    };
+    if (!res.ok || !json.roadWidths || typeof json.roadWidths !== 'object') {
+      return { ok: false, error: json.error || 'Gagal menyimpan lebar jalan.' };
+    }
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(json.roadWidths)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0.8 && n <= 14) {
+        clean[k] = Math.round(n * 10) / 10;
+      }
+    }
+    return { ok: true, roadWidths: clean };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
 export async function fetchRooms(): Promise<
   Array<{
     code: string;

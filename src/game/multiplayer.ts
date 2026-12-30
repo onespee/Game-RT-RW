@@ -87,6 +87,7 @@ export type MultiplayerServerEvent =
       roads: CustomRoad[];
       buildings: CustomBuilding[];
       facilityLevels?: FacilityLevels;
+      roadWidths?: Record<string, number>;
       center: { lat: number; lon: number };
       boundary?: TerritoryPoint[] | null;
       createdBy?: string | null;
@@ -101,6 +102,7 @@ export type MultiplayerServerEvent =
   | { type: 'road:created'; room: string; road: CustomRoad }
   | { type: 'road:updated'; room: string; road: CustomRoad }
   | { type: 'road:deleted'; room: string; id: string }
+  | { type: 'road-widths:updated'; room: string; roadWidths: Record<string, number> }
   | { type: 'building:created'; room: string; building: CustomBuilding }
   | { type: 'building:updated'; room: string; building: CustomBuilding }
   | { type: 'building:deleted'; room: string; id: string }

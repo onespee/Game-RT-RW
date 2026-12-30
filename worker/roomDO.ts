@@ -36,6 +36,7 @@ import {
   sanitizeHexColor,
   sanitizeName,
   sanitizeRoadStyle,
+  sanitizeRoadWidths,
   sanitizeRole,
   sanitizeRoomCode,
 } from './shared';
@@ -149,6 +150,7 @@ export class RoomDO extends DurableObject {
           Number.isFinite(Number(parsed.founderEarnings)) && Number(parsed.founderEarnings) > 0
             ? Math.floor(Number(parsed.founderEarnings))
             : 0;
+        const roadWidths = sanitizeRoadWidths(parsed.roadWidths);
         return {
           displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
           createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : undefined,
@@ -158,6 +160,7 @@ export class RoomDO extends DurableObject {
           roads: Array.isArray(parsed.roads) ? parsed.roads : [],
           buildings: Array.isArray(parsed.buildings) ? parsed.buildings : [],
           facilityLevels: sanitizeFacilityLevels(parsed.facilityLevels),
+          ...(Object.keys(roadWidths).length > 0 ? { roadWidths } : {}),
           ...(founderEarnings > 0 ? { founderEarnings } : {}),
           ...(localAnn ? { localAnnouncement: localAnn } : {}),
           updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
@@ -181,6 +184,7 @@ export class RoomDO extends DurableObject {
       Number.isFinite(Number(data.founderEarnings)) && Number(data.founderEarnings) > 0
         ? Math.floor(Number(data.founderEarnings))
         : 0;
+    const roadWidths = sanitizeRoadWidths(data.roadWidths);
     const sanitized: RoomData = {
       ...(data.displayName ? { displayName: data.displayName } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
@@ -190,6 +194,7 @@ export class RoomDO extends DurableObject {
       roads: Array.isArray(data.roads) ? data.roads.slice(0, 200) : [],
       buildings: Array.isArray(data.buildings) ? data.buildings.slice(0, 300) : [],
       facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+      ...(Object.keys(roadWidths).length > 0 ? { roadWidths } : {}),
       ...(founderEarnings > 0 ? { founderEarnings } : {}),
       ...(data.localAnnouncement ? { localAnnouncement: data.localAnnouncement } : {}),
       updatedAt: Date.now(),
@@ -447,6 +452,7 @@ export class RoomDO extends DurableObject {
         roads: data.roads,
         buildings: data.buildings,
         facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+        roadWidths: sanitizeRoadWidths(data.roadWidths),
       });
     }
 
@@ -970,6 +976,39 @@ export class RoomDO extends DurableObject {
       return jsonResponse({ ok: true, room: roomCode, facilityLevels: nextLevels });
     }
 
+    if (url.pathname === '/road-widths' && request.method === 'PUT') {
+      const parsed = await readJsonBody(request);
+      if (!parsed.ok) return parsed.response;
+      const body = parsed.data;
+      const data = this.readRoomData();
+      const nextWidths = sanitizeRoadWidths(data.roadWidths);
+      if (typeof body.roadId === 'string') {
+        const roadId = body.roadId.trim();
+        if (!/^[a-zA-Z0-9_-]{1,80}$/.test(roadId)) {
+          return jsonError('ID jalan tidak valid.', 400);
+        }
+        if (body.width === null || body.width === undefined) {
+          delete nextWidths[roadId];
+        } else {
+          const rawW = Number(body.width);
+          if (!Number.isFinite(rawW)) {
+            return jsonError('Lebar jalur tidak valid.', 400);
+          }
+          nextWidths[roadId] = Math.round(Math.min(14, Math.max(0.8, rawW)) * 10) / 10;
+        }
+      } else if (body.roadWidths && typeof body.roadWidths === 'object' && !Array.isArray(body.roadWidths)) {
+        const merged = sanitizeRoadWidths({ ...nextWidths, ...(body.roadWidths as Record<string, unknown>) });
+        for (const k of Object.keys(nextWidths)) delete nextWidths[k];
+        Object.assign(nextWidths, merged);
+      } else {
+        return jsonError('Data lebar jalan tidak valid.', 400);
+      }
+      const cleanWidths = sanitizeRoadWidths(nextWidths);
+      this.writeRoomData({ ...data, roadWidths: cleanWidths, updatedAt: Date.now() });
+      this.broadcast({ type: 'road-widths:updated', room: roomCode, roadWidths: cleanWidths });
+      return jsonResponse({ ok: true, room: roomCode, roadWidths: cleanWidths });
+    }
+
     return jsonError('Not found', 404);
   }
 
@@ -1052,6 +1091,7 @@ export class RoomDO extends DurableObject {
             roads: data.roads,
             buildings: data.buildings,
             facilityLevels: sanitizeFacilityLevels(data.facilityLevels),
+            roadWidths: sanitizeRoadWidths(data.roadWidths),
           })
         );
       } catch {
