@@ -831,6 +831,18 @@ export default function App() {
     setToast({ ...notice, id: `${Date.now()}_${Math.random()}` });
     toastTimerRef.current = window.setTimeout(() => setToast(null), 5200);
   }, []);
+  const onAutoQualityRef = useRef<(q: GraphicsQuality) => void>(() => {});
+  useEffect(() => {
+    onAutoQualityRef.current = (q: GraphicsQuality) => {
+      setGraphicsQuality(q);
+      const label = q === 'sedang' ? 'Sedang' : 'Rendah';
+      showToast({
+        title: `Grafis otomatis: ${label}`,
+        body: 'Kualitas diturunkan karena FPS di bawah 25 agar permainan tetap lancar.',
+        tone: 'warn',
+      });
+    };
+  }, [showToast]);
 
   const showFloodInfoToast = useCallback(() => {
     const missingDrain = !floodStatus.hasRiver || floodStatus.connectedDrains === 0;
@@ -1512,6 +1524,7 @@ export default function App() {
           onFloodChange: setFloodStatus,
           onFpsUpdate: setFpsDisplay,
           onPerfStats: setPerfStats,
+          onGraphicsQualityAutoChange: (q) => onAutoQualityRef.current(q),
           onAvatarLoadState: setAvatarLoadState,
           onHorizonDebugFrame: setHorizonDebugFrame,
         }

@@ -157,9 +157,9 @@ export const GRAPHICS_QUALITY_OPTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { id: 'rendah', label: 'Rendah', hint: 'Hemat baterai & paling lancar (HP)' },
-  { id: 'sedang', label: 'Sedang', hint: 'Seimbang visual & FPS' },
-  { id: 'tinggi', label: 'Tinggi', hint: 'Bayangan tajam, bloom & detail penuh' },
+  { id: 'rendah', label: 'Rendah', hint: 'PR 1×, tanpa bayangan, jarak & kepadatan ringan' },
+  { id: 'sedang', label: 'Sedang', hint: 'PR 1.5×, bayangan standar, seimbang FPS' },
+  { id: 'tinggi', label: 'Tinggi', hint: 'PR 2×, bayangan tajam, jarak & detail penuh' },
 ];
 
 export const ROAD_COLOR_PRESETS: Array<{ hex: string; label: string }> = [

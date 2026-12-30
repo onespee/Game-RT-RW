@@ -3113,16 +3113,8 @@ export function buildGotSpot(): { group: THREE.Group; trashGroup: THREE.Group } 
   g.add(water);
 
   const trashGroup = new THREE.Group();
-  const trashColors = [0xd94e4e, 0xe8d5b7, 0x3b82f6, 0x6b8e23];
-  for (let i = 0; i < 6; i++) {
-    const piece = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.22 + (i % 2) * 0.06, 0),
-      new THREE.MeshStandardMaterial({ color: trashColors[i % trashColors.length], roughness: 0.85 })
-    );
-    piece.position.set(-1.1 + i * 0.44, 0.22, ((i % 2) - 0.5) * 0.28);
-    piece.castShadow = true;
-    trashGroup.add(piece);
-  }
+  // Realistic lying litter (botol, gelas, bungkus, kertas, kresek, daun kering)
+  // is rendered by InstancedLitterSystem tied to got_1..got_3 cleanup state.
   g.add(trashGroup);
 
   return { group: g, trashGroup };

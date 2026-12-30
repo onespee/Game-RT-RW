@@ -114,6 +114,9 @@ import {
   GardenPlantKind,
   InstancedGardenSystem,
 } from './gardenSystem';
+import {
+  InstancedLitterSystem,
+} from './litterSystem';
 
 export interface ThreatEventPayload {
   type: 'spawned' | 'hit' | 'defeated' | 'escaped';
@@ -148,6 +151,7 @@ export interface EngineCallbacks {
   }) => void;
   onFpsUpdate?: (fps: number) => void;
   onPerfStats?: (stats: PerfDebugStats | null) => void;
+  onGraphicsQualityAutoChange?: (quality: GraphicsQuality) => void;
   onAvatarLoadState?: (state: { status: 'idle' | AvatarLoadStatus; presetId: string | null }) => void;
   onHorizonDebugFrame?: (frame: HorizonDebugFrame | null) => void;
 }
@@ -335,6 +339,7 @@ export class KampungEngine {
   private atmosphereParticles: AtmosphereParticlesHandle;
   private treeSystem: InstancedTreeSystem;
   private gardenSystem: InstancedGardenSystem;
+  private litterSystem: InstancedLitterSystem;
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -348,6 +353,8 @@ export class KampungEngine {
   private perfDebugTimer = 0;
   private perfDebugAccumTime = 0;
   private perfDebugAccumFrames = 0;
+  private lowFpsDowngradeAccum = 0;
+  private lowFpsDowngradeCooldown = 6.0;
   private composer: EffectComposer | null = null;
   private bokehPass: BokehPass | null = null;
   private dofFocusCurrent = 11.5;
@@ -886,6 +893,11 @@ export class KampungEngine {
     );
     this.gardenSystem.setConfig({ maxDist: 30, densityRatio: 1.0 });
     this.scene.add(this.gardenSystem.group);
+    this.litterSystem = new InstancedLitterSystem(
+      this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
+    );
+    this.litterSystem.setConfig({ maxDist: 40, densityRatio: 1.0 });
+    this.scene.add(this.litterSystem.group);
 
     // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
     this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
@@ -1113,7 +1125,12 @@ export class KampungEngine {
   private getTargetPixelRatio(): number {
     if (this.isSoftwareGl) return 1;
     const dpr = window.devicePixelRatio || 1;
-    const cap = this.graphicsQuality === 'rendah' ? 1.0 : 2.0;
+    const cap =
+      this.graphicsQuality === 'rendah'
+        ? 1.0
+        : this.graphicsQuality === 'sedang'
+          ? 1.5
+          : 2.0;
     return Math.min(2.0, Math.max(0.75, Math.min(dpr, cap) * this.pixelRatioScale));
   }
 
@@ -1121,6 +1138,8 @@ export class KampungEngine {
     if (this.graphicsQuality === quality) return;
     this.graphicsQuality = quality;
     this.pixelRatioScale = 1.0;
+    this.lowFpsDowngradeAccum = 0;
+    this.lowFpsDowngradeCooldown = 6.0;
     this.applyGraphicsQuality(quality);
   }
 
@@ -1157,7 +1176,22 @@ export class KampungEngine {
     this.renderer.shadowMap.needsUpdate = true;
     this.lodDistance = quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 220;
 
-    // Scale instanced grass tufts count smoothly with zero rebuild
+    // Sync Tree, Garden (<= 30m), and Litter (<= 40m) LOD, density, distance, and shadow casting
+    this.treeSystem.setLodConfig({
+      nearDist: quality === 'rendah' ? 28 : quality === 'sedang' ? 40 : 56,
+      farDist: quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 185,
+      castShadow: useShadows,
+    });
+    this.gardenSystem.setConfig({
+      maxDist: quality === 'rendah' ? 20 : quality === 'sedang' ? 26 : 30,
+      densityRatio: quality === 'rendah' ? 0.45 : quality === 'sedang' ? 0.75 : 1.0,
+    });
+    this.litterSystem.setConfig({
+      maxDist: quality === 'rendah' ? 25 : quality === 'sedang' ? 32 : 40,
+      densityRatio: quality === 'rendah' ? 0.5 : quality === 'sedang' ? 0.8 : 1.0,
+    });
+
+    // Scale instanced grass tufts count smoothly with zero rebuild (legacy fallback if present)
     if (this.grassTuftMaxCount > 0) {
       const ratio = quality === 'rendah' ? 0.3 : quality === 'sedang' ? 0.65 : 1.0;
       const nextCount = Math.max(0, Math.round(this.grassTuftMaxCount * ratio));
@@ -2870,6 +2904,7 @@ export class KampungEngine {
     this.clearGroup(this.worldGroup);
     this.treeSystem.clear();
     this.gardenSystem.clear();
+    this.litterSystem.clear();
     this.colliders = [];
     this.buildingObjects = [];
     this.walkableMeshes = [];
@@ -5497,6 +5532,13 @@ export class KampungEngine {
       this.worldGroup.add(got.group);
       this.buildingObjects.push(got.group);
       this.gotTrashGroups.push(got.trashGroup);
+      this.litterSystem.scatterGotCluster(
+        idx,
+        A[gid].x,
+        A[gid].z,
+        idx === 2 ? Math.PI / 2 : 0,
+        22
+      );
     });
 
     // Ibu's Jemuran
@@ -5840,6 +5882,47 @@ export class KampungEngine {
       }
 
       this.gardenSystem.finalize(this.playerX, this.playerZ);
+
+      // Ambient scattered litter: heavy in corners, drain/road edges, and dry leaves under trees (<= 40m culling)
+      const cornerSpots: Array<[number, number, number, number]> = [
+        [A.warung_sri.x - 3.2, A.warung_sri.z + 2.8, 2.1, 10],
+        [A.warung_sri.x + 3.1, A.warung_sri.z - 2.4, 1.9, 8],
+        [A.rumah_pemain.x + 3.6, A.rumah_pemain.z + 2.5, 2.0, 7],
+        [A.poskamling.x - 2.4, A.poskamling.z + 1.9, 1.8, 8],
+        [A.poskamling.x + 2.4, A.poskamling.z - 1.6, 1.8, 6],
+        [A.musala.x + 4.0, A.musala.z + 2.6, 2.1, 6],
+      ];
+      cornerSpots.forEach(([cx, cz, rad, cnt], i) => {
+        this.litterSystem.scatterCornerCluster(cx, cz, rad, cnt, 8100 + i * 73, false);
+      });
+
+      // Roadside edges / curb litter
+      let roadEdgeSeed = 9200;
+      for (const rd of this.map.roads) {
+        if (rd.points.length < 2) continue;
+        const hw = (rd.width || 3) * 0.5 + 0.4;
+        const p0 = rd.points[0];
+        const p1 = rd.points[1];
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = -dz / len;
+        const nz = dx / len;
+        const mx = (p0.x + p1.x) * 0.5;
+        const mz = (p0.z + p1.z) * 0.5;
+        const side = roadEdgeSeed % 2 === 0 ? 1 : -1;
+        this.litterSystem.scatterCornerCluster(mx + nx * hw * side, mz + nz * hw * side, 1.6, 5, roadEdgeSeed, false);
+        roadEdgeSeed += 41;
+        if (roadEdgeSeed > 9700) break;
+      }
+
+      // Dry leaves around tree bases
+      treeRing.forEach(([tx, tz], i) => {
+        this.litterSystem.scatterCornerCluster(tx, tz, 2.4, 7, 10200 + i * 59, true);
+      });
+
+      this.litterSystem.setGotCleaned(this.state.gotCleaned);
+      this.litterSystem.finalize(this.playerX, this.playerZ);
     }
 
     // Spawn 4 julid NPCs + Mba Sri
@@ -6813,6 +6896,7 @@ export class KampungEngine {
     this.gotTrashGroups.forEach((tg, i) => {
       tg.visible = !this.state.gotCleaned[i];
     });
+    this.litterSystem.setGotCleaned(this.state.gotCleaned);
     if (this.jemuranClothes) {
       this.jemuranClothes.visible = !this.state.jemuranDone && !stolen.has('jemuran');
     }
@@ -7406,6 +7490,9 @@ export class KampungEngine {
     // Instanced garden wind sway & strict 30m distance culling
     this.gardenSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
 
+    // Instanced litter strict 40m distance culling
+    this.litterSystem.update(this.playerX, this.playerZ, dt);
+
     // Sync subtle bloom & cinematic color grading
     if (this.bloomPass) {
       const targetStrength = isRain
@@ -7536,6 +7623,24 @@ export class KampungEngine {
             const pr = this.getTargetPixelRatio();
             this.renderer.setPixelRatio(pr);
             if (this.composer) this.composer.setPixelRatio(pr);
+          }
+        }
+
+        // Auto-downgrade graphics preset if sustained FPS stays below 25 (frameMs > 40ms)
+        if (this.lowFpsDowngradeCooldown > 0) {
+          this.lowFpsDowngradeCooldown -= rawDt;
+          this.lowFpsDowngradeAccum = 0;
+        } else if (this.graphicsQuality !== 'rendah') {
+          if (this.emaFrameMs > 40) {
+            this.lowFpsDowngradeAccum += rawDt;
+            if (this.lowFpsDowngradeAccum >= 3.5) {
+              const nextQuality: GraphicsQuality =
+                this.graphicsQuality === 'tinggi' ? 'sedang' : 'rendah';
+              this.setGraphicsQuality(nextQuality);
+              this.callbacks.onGraphicsQualityAutoChange?.(nextQuality);
+            }
+          } else {
+            this.lowFpsDowngradeAccum = Math.max(0, this.lowFpsDowngradeAccum - rawDt * 0.6);
           }
         }
       }
@@ -8546,6 +8651,8 @@ export class KampungEngine {
     this.treeSystem.dispose();
     this.scene.remove(this.gardenSystem.group);
     this.gardenSystem.dispose();
+    this.scene.remove(this.litterSystem.group);
+    this.litterSystem.dispose();
     this.envTarget?.dispose();
     this.bokehPass?.dispose();
     this.bloomPass?.dispose();
