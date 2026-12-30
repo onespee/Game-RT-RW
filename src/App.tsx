@@ -42,6 +42,7 @@ import {
   Plus,
   Map as MapIcon,
   Pencil,
+  FileDown,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
@@ -663,6 +664,7 @@ export default function App() {
   );
   const autoLowRamNotifiedRef = useRef(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const [exportingDocx, setExportingDocx] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
   const [adsModalOpen, setAdsModalOpen] = useState(false);
@@ -5687,20 +5689,56 @@ export default function App() {
                                 </button>
                               )}
                               {adminStatus.authenticated && adminToken && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    audio.unlock();
-                                    audio.playTap();
-                                    setHudMenuOpen(false);
-                                    setEditingAdSlot(null);
-                                    setAdsModalOpen(true);
-                                  }}
-                                  className="flex items-center gap-1.5 rounded-xl border border-[#fcd34d]/40 bg-[#fcd34d]/10 px-2.5 py-2 text-left text-[10.5px] font-semibold text-[#fcd34d] hover:bg-[#fcd34d]/20 active:scale-95"
-                                >
-                                  <Megaphone className="h-3.5 w-3.5 shrink-0" />
-                                  <span className="truncate">Kelola Iklan</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      audio.unlock();
+                                      audio.playTap();
+                                      setHudMenuOpen(false);
+                                      setEditingAdSlot(null);
+                                      setAdsModalOpen(true);
+                                    }}
+                                    className="flex items-center gap-1.5 rounded-xl border border-[#fcd34d]/40 bg-[#fcd34d]/10 px-2.5 py-2 text-left text-[10.5px] font-semibold text-[#fcd34d] hover:bg-[#fcd34d]/20 active:scale-95"
+                                  >
+                                    <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">Kelola Iklan</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={exportingDocx}
+                                    onClick={async () => {
+                                      audio.unlock();
+                                      audio.playTap();
+                                      setExportingDocx(true);
+                                      try {
+                                        const { downloadAllDialoguesDocx } = await import(
+                                          './game/dialogueDocxExport'
+                                        );
+                                        const res = await downloadAllDialoguesDocx();
+                                        showToast({
+                                          title: 'Obrolan berhasil diunduh',
+                                          body: `${res.filename} (${res.npcCount} tokoh, ${res.arcCount} topik, ${res.nodeCount} node).`,
+                                          tone: 'good',
+                                        });
+                                      } catch {
+                                        showToast({
+                                          title: 'Gagal mengunduh obrolan',
+                                          body: 'Tidak dapat membuat file .docx saat ini. Coba lagi.',
+                                          tone: 'warn',
+                                        });
+                                      } finally {
+                                        setExportingDocx(false);
+                                      }
+                                    }}
+                                    className="flex items-center gap-1.5 rounded-xl border border-[#38bdf8]/45 bg-[#0f2230] px-2.5 py-2 text-left text-[10.5px] font-semibold text-[#7dd3fc] hover:bg-[#17354a] active:scale-95 disabled:opacity-60"
+                                  >
+                                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">
+                                      {exportingDocx ? 'Membuat...' : 'Obrolan .docx'}
+                                    </span>
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>

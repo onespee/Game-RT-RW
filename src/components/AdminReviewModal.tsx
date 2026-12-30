@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  FileDown,
   Lock,
   LogOut,
   MapPin,
@@ -153,6 +154,28 @@ export function AdminReviewModal({
 
   const [latInput, setLatInput] = useState(String(map.center.lat));
   const [lonInput, setLonInput] = useState(String(map.center.lon));
+  const [exportingDocx, setExportingDocx] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleExportDialoguesDocx = async () => {
+    setExportingDocx(true);
+    setExportNotice(null);
+    try {
+      const { downloadAllDialoguesDocx } = await import('../game/dialogueDocxExport');
+      const res = await downloadAllDialoguesDocx();
+      setExportNotice({
+        ok: true,
+        text: `Berhasil mengunduh ${res.filename} (${res.npcCount} tokoh, ${res.arcCount} topik, ${res.nodeCount} node).`,
+      });
+    } catch {
+      setExportNotice({
+        ok: false,
+        text: 'Gagal membuat file .docx. Coba lagi.',
+      });
+    } finally {
+      setExportingDocx(false);
+    }
+  };
 
   const pendingCount = proposals.filter((p) => p.status === 'pending').length;
   const pendingRoomDeletes = roomDeleteRequests.filter((r) => r.status === 'pending').length;
@@ -914,6 +937,37 @@ export function AdminReviewModal({
                       OSM
                     </button>
                   </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#38bdf8]/35 bg-[#0f2230]/75 p-3 space-y-2">
+                  <div>
+                    <p className="text-[11px] font-bold text-[#7dd3fc]">
+                      Ekspor Naskah Obrolan Warga (.docx)
+                    </p>
+                    <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/70">
+                      Unduh seluruh dialog NPC, alur obrolan Malangan, pilihan jawaban, dan pesan grup WA dalam format Word (.docx) untuk diedit atau disesuaikan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={exportingDocx}
+                    onClick={handleExportDialoguesDocx}
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[#38bdf8] px-3 text-xs font-extrabold text-[#0f172a] hover:bg-[#7dd3fc] active:scale-[0.99] disabled:opacity-60"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    {exportingDocx ? 'Menyiapkan dokumen...' : 'Unduh Obrolan (.docx)'}
+                  </button>
+                  {exportNotice && (
+                    <p
+                      className={`rounded-lg px-2.5 py-1.5 text-[10.5px] ${
+                        exportNotice.ok
+                          ? 'border border-[#25a366]/40 bg-[#13291f] text-[#86efac]'
+                          : 'border border-red-400/40 bg-red-950/50 text-red-200'
+                      }`}
+                    >
+                      {exportNotice.text}
+                    </p>
+                  )}
                 </div>
               </>
             ) : (
