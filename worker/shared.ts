@@ -107,6 +107,8 @@ export type StoredOverride = {
   buildingId: string;
   label: string;
   kind: string;
+  style?: string;
+  color?: string;
   demolished?: boolean;
 };
 
@@ -593,6 +595,15 @@ const ALLOWED_BRIDGE_STYLES = new Set([
   'teras',
   'taman',
   'lengkap',
+  'kampung_pelana',
+  'minimalis',
+  'joglo_limasan',
+  'dua_lantai_balkon',
+  'kontrakan_berderet',
+  'ruko_2_etalase',
+  'ruko_2_rolling',
+  'ruko_3_etalase',
+  'ruko_3_rolling',
 ]);
 
 const GLB_CATALOG_STYLE_RE = /^glb:[a-z0-9_]{2,40}$/;

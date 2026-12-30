@@ -990,15 +990,25 @@ export class GlobalStateDO extends DurableObject {
       const clean: Record<string, StoredOverride> = {};
       for (const [k, val] of Object.entries(incoming as Record<string, unknown>)) {
         if (!val || typeof val !== 'object') continue;
-        const item = val as { label?: unknown; kind?: unknown; demolished?: unknown };
+        const item = val as {
+          label?: unknown;
+          kind?: unknown;
+          style?: unknown;
+          color?: unknown;
+          demolished?: unknown;
+        };
         const kind = String(item.kind ?? 'house');
         const label = String(item.label ?? '').trim().slice(0, 48);
         if (!ALLOWED_KINDS.has(kind)) continue;
         const cleanId = k.slice(0, 64);
+        const cleanStyle = sanitizeBridgeStyle(item.style);
+        const cleanColor = sanitizeHexColor(item.color);
         clean[cleanId] = {
           buildingId: cleanId,
           label,
           kind,
+          ...(cleanStyle ? { style: cleanStyle } : {}),
+          ...(cleanColor ? { color: cleanColor } : {}),
           ...(item.demolished === true ? { demolished: true } : {}),
         };
       }
@@ -1016,7 +1026,9 @@ export class GlobalStateDO extends DurableObject {
       if (!ALLOWED_KINDS.has(kind)) {
         return jsonError('Jenis bangunan tidak valid.', 400);
       }
-      if (!label && kind === 'house') {
+      const cleanStyle = sanitizeBridgeStyle(parsed.data.style);
+      const cleanColor = sanitizeHexColor(parsed.data.color);
+      if (!label && kind === 'house' && !cleanStyle && !cleanColor) {
         return jsonError('Isi label bangunan atau pilih jenis khusus.', 400);
       }
       if (parsed.data.demolished === true && !this.isTokenValid(extractBearerToken(request))) {
@@ -1027,6 +1039,8 @@ export class GlobalStateDO extends DurableObject {
         buildingId,
         label,
         kind,
+        ...(cleanStyle ? { style: cleanStyle } : {}),
+        ...(cleanColor ? { color: cleanColor } : {}),
         ...(parsed.data.demolished === true ? { demolished: true } : {}),
       };
       this.writeOverrides(current);

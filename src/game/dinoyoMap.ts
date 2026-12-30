@@ -672,6 +672,8 @@ export async function saveBuildingOverrideDirect(input: {
   buildingId: string;
   label: string;
   kind: BuildingKind;
+  style?: string;
+  color?: string;
   demolished?: boolean;
   token?: string | null;
 }): Promise<
@@ -687,6 +689,8 @@ export async function saveBuildingOverrideDirect(input: {
       body: JSON.stringify({
         label: input.label,
         kind: input.kind,
+        ...(input.style ? { style: input.style } : {}),
+        ...(input.color ? { color: input.color } : {}),
         ...(input.demolished ? { demolished: true } : {}),
       }),
     });

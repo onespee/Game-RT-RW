@@ -58,6 +58,14 @@ import {
 import { getTrafficScheduleInfo } from './dinoyoEnv';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  buildIndonesianHouse,
+  buildIndonesianRuko,
+  IndoInstanceCollector,
+  IndoMaterialPool,
+  pickHouseConfig,
+  pickRukoConfig,
+} from './indoBuildings';
+import {
   applyGapuraWidthsToMouths,
   buildContinuousGangRibbonGeo,
   buildGangMouthApronGeo,
@@ -89,7 +97,6 @@ import {
   buildCharacterRig,
   buildDamageMarkerSprite,
   buildDomeLandmark,
-  buildExtrudedHouse,
   buildFacilityBeautification,
   buildGapura,
   buildGotSpot,
@@ -108,8 +115,6 @@ import {
   buildPoskamling,
   buildRiverStiltsFoundation,
   buildRoadLabelSprite,
-  buildRuko,
-  buildRumahPemain,
   buildSidewalkBench,
   buildSidewalkBollard,
   buildSidewalkFlowerBox,
@@ -469,6 +474,14 @@ export class KampungEngine {
   private lampBulbScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private windowMatScales = new WeakMap<THREE.MeshStandardMaterial, number>();
+  private indoMatPool!: IndoMaterialPool;
+  private indoDetailGroups: Array<{
+    group: THREE.Object3D;
+    cx: number;
+    cz: number;
+    maxDistSq: number;
+  }> = [];
+  private indoLodTimer = 0;
   // Pooled & instanced exterior porch/gate/sign lights (17:30–05:30 schedule, minimal draw calls & GPU lights)
   private extGlowTex: THREE.CanvasTexture | null = null;
   private extBracketMat: THREE.MeshStandardMaterial | null = null;
@@ -905,6 +918,10 @@ export class KampungEngine {
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(
+      this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
+    );
+    this.indoMatPool = new IndoMaterialPool(
+      this.textures,
       this.isMobileDevice ? Math.min(4, maxAniso) : Math.min(8, maxAniso)
     );
     this.treeSystem = new InstancedTreeSystem(
@@ -3185,7 +3202,10 @@ export class KampungEngine {
     this.nightPoolTimer = 0;
     this.lastLampStateKey = '';
     this.lampBulbMats = [];
-    this.windowMats = [];
+    this.windowMats = [this.indoMatPool.windowGlassMat];
+    this.windowMatScales.set(this.indoMatPool.windowGlassMat, 0.72);
+    this.indoDetailGroups = [];
+    this.indoLodTimer = 0;
     this.extLightAnchors = [];
     this.extPoolTimer = 0;
     this.extBatches.bracket.length = 0;
@@ -4675,6 +4695,8 @@ export class KampungEngine {
         entries: CatalogInstanceEntry[];
       }
     >();
+    const indoCollector = new IndoInstanceCollector();
+    const indoDetailDistSq = this.isMobileDevice ? 40 * 40 : 58 * 58;
 
     // Extruded kampung houses from OSM / fallback — transformed live by Admin overrides & recorded place kinds!
     for (const b of this.map.buildings) {
@@ -4918,17 +4940,56 @@ export class KampungEngine {
         isWorldOriginMesh = true;
         badgeColor = '#c084fc';
       } else if (ov?.kind === 'rumah_pemain') {
-        obj = buildRumahPemain(this.textures);
+        const fit = this.computeLotFitAndRoadFacing(b, buildingRotY, bw, bd);
+        const preRiverY = this.getRiverElevateYForBuilding(b);
+        const hCfg = pickHouseConfig(b, ov, { isPlayerHome: true });
+        const builtH = buildIndonesianHouse({
+          width: fit.w,
+          depth: fit.d,
+          height: b.height || 3.8,
+          config: hCfg,
+          pool: this.indoMatPool,
+          collector: indoCollector,
+          worldX: b.cx,
+          worldY: preRiverY,
+          worldZ: b.cz,
+          rotY: fit.rotY,
+        });
+        obj = builtH.group;
         obj.position.set(b.cx, 0, b.cz);
-        obj.rotation.y = buildingRotY;
+        obj.rotation.y = fit.rotY;
+        this.indoDetailGroups.push({
+          group: builtH.detailGroup,
+          cx: b.cx,
+          cz: b.cz,
+          maxDistSq: indoDetailDistSq,
+        });
         badgeColor = '#4ade80';
       } else if (effectiveKind === 'ruko' || (effectiveKind === 'warung' && !ov)) {
-        const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
-        const poly2 = b.polygon[2];
-        const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
-        obj = buildRuko(edgeW, edgeD, b.height, this.textures);
+        const fit = this.computeLotFitAndRoadFacing(b, buildingRotY, bw, bd);
+        const preRiverY = this.getRiverElevateYForBuilding(b);
+        const rCfg = pickRukoConfig(b, ov);
+        const builtR = buildIndonesianRuko({
+          width: fit.w,
+          depth: fit.d,
+          height: b.height,
+          config: rCfg,
+          pool: this.indoMatPool,
+          collector: indoCollector,
+          worldX: b.cx,
+          worldY: preRiverY,
+          worldZ: b.cz,
+          rotY: fit.rotY,
+        });
+        obj = builtR.group;
         obj.position.set(b.cx, 0, b.cz);
-        obj.rotation.y = buildingRotY;
+        obj.rotation.y = fit.rotY;
+        this.indoDetailGroups.push({
+          group: builtR.detailGroup,
+          cx: b.cx,
+          cz: b.cz,
+          maxDistSq: indoDetailDistSq + 18 * 18,
+        });
         badgeColor = effectiveKind === 'warung' ? '#fb923c' : '#38bdf8';
       } else if (ov?.kind === 'gapura') {
         const p0 = b.polygon[0];
@@ -5213,12 +5274,56 @@ export class KampungEngine {
           });
           catalogBatchMap.set(spec.id, batch);
         } else {
-          obj = buildExtrudedHouse(b, this.textures, this.windowMats);
-          isWorldOriginMesh = true;
+          const fit = this.computeLotFitAndRoadFacing(b, buildingRotY, bw, bd);
+          const preRiverY = this.getRiverElevateYForBuilding(b);
+          const hCfg = pickHouseConfig(b, ov);
+          const builtH = buildIndonesianHouse({
+            width: fit.w,
+            depth: fit.d,
+            height: b.height || 3.6,
+            config: hCfg,
+            pool: this.indoMatPool,
+            collector: indoCollector,
+            worldX: b.cx,
+            worldY: preRiverY,
+            worldZ: b.cz,
+            rotY: fit.rotY,
+          });
+          obj = builtH.group;
+          obj.position.set(b.cx, 0, b.cz);
+          obj.rotation.y = fit.rotY;
+          this.indoDetailGroups.push({
+            group: builtH.detailGroup,
+            cx: b.cx,
+            cz: b.cz,
+            maxDistSq: indoDetailDistSq,
+          });
         }
       } else {
-        obj = buildExtrudedHouse(b, this.textures, this.windowMats);
-        isWorldOriginMesh = true;
+        const fit = this.computeLotFitAndRoadFacing(b, buildingRotY, bw, bd);
+        const preRiverY = this.getRiverElevateYForBuilding(b);
+        const hCfg = pickHouseConfig(b, ov);
+        const builtH = buildIndonesianHouse({
+          width: fit.w,
+          depth: fit.d,
+          height: b.height || 3.6,
+          config: hCfg,
+          pool: this.indoMatPool,
+          collector: indoCollector,
+          worldX: b.cx,
+          worldY: preRiverY,
+          worldZ: b.cz,
+          rotY: fit.rotY,
+        });
+        obj = builtH.group;
+        obj.position.set(b.cx, 0, b.cz);
+        obj.rotation.y = fit.rotY;
+        this.indoDetailGroups.push({
+          group: builtH.detailGroup,
+          cx: b.cx,
+          cz: b.cz,
+          maxDistSq: indoDetailDistSq,
+        });
       }
 
       const displayLabel = ov?.label || b.name;
@@ -5481,7 +5586,7 @@ export class KampungEngine {
             recMeshes.push(child);
             const list = Array.isArray(child.material) ? child.material : [child.material];
             for (const m of list) {
-              if (!m || seenMats.has(m)) continue;
+              if (!m || seenMats.has(m) || m.userData?.isSharedIndoMat) continue;
               seenMats.add(m);
               recMats.push({
                 mat: m,
@@ -5853,7 +5958,24 @@ export class KampungEngine {
 
     // Default fallback landmarks if not yet mapped to an OSM building by Admin
     if (!overriddenKinds.has('rumah_pemain') && !this.overrides.starter_rumah_pemain?.demolished) {
-      const rumahPemain = buildRumahPemain(this.textures);
+      const starterCfg = pickHouseConfig(
+        { id: 'starter_rumah_pemain', height: 4.0 },
+        this.overrides.starter_rumah_pemain,
+        { isPlayerHome: true }
+      );
+      const builtStarter = buildIndonesianHouse({
+        width: 5.8,
+        depth: 4.8,
+        height: 4.0,
+        config: starterCfg,
+        pool: this.indoMatPool,
+        collector: indoCollector,
+        worldX: A.rumah_pemain.x,
+        worldY: 0,
+        worldZ: A.rumah_pemain.z,
+        rotY: 0,
+      });
+      const rumahPemain = builtStarter.group;
       rumahPemain.position.set(A.rumah_pemain.x, 0, A.rumah_pemain.z);
       rumahPemain.userData = {
         buildingId: 'starter_rumah_pemain',
@@ -5862,6 +5984,12 @@ export class KampungEngine {
       };
       this.worldGroup.add(rumahPemain);
       this.buildingObjects.push(rumahPemain);
+      this.indoDetailGroups.push({
+        group: builtStarter.detailGroup,
+        cx: A.rumah_pemain.x,
+        cz: A.rumah_pemain.z,
+        maxDistSq: indoDetailDistSq,
+      });
       this.attachExteriorBuildingLights(
         A.rumah_pemain.x,
         0,
@@ -6529,6 +6657,8 @@ export class KampungEngine {
     }
 
     this.flushExteriorLightInstances();
+    const indoInsts = indoCollector.flushToGroup(this.worldGroup, this.indoMatPool);
+    for (const im of indoInsts) this.buildingObjects.push(im);
 
     // Freeze static world matrices & enforce frustum culling (skipping dynamic NPCs/fish/props)
     const dynamicNodes = new Set<THREE.Object3D>();
@@ -7346,6 +7476,136 @@ export class KampungEngine {
       cur = cur.parent;
     }
     return null;
+  }
+
+  private getRiverElevateYForBuilding(b: MapDataset['buildings'][number]): number {
+    if (this.riverSegments.length === 0) return 0;
+    for (let i = 0; i < this.riverSegments.length; i++) {
+      const rs = this.riverSegments[i];
+      const threshold = rs.halfW + 1.0;
+      if (this.distPointToSegment(b.cx, b.cz, rs.ax, rs.az, rs.bx, rs.bz) <= threshold) {
+        return 1.65;
+      }
+      if (b.polygon) {
+        for (let j = 0; j < b.polygon.length; j++) {
+          const pt = b.polygon[j];
+          if (this.distPointToSegment(pt.x, pt.z, rs.ax, rs.az, rs.bx, rs.bz) <= threshold) {
+            return 1.65;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  private computeLotFitAndRoadFacing(
+    b: MapDataset['buildings'][number],
+    baseRotY: number,
+    fallbackW: number,
+    fallbackD: number
+  ): { w: number; d: number; rotY: number } {
+    // Measure exact edge-aligned bounding box around b.cx, b.cz without moving/resizing the lot
+    let fitW = fallbackW;
+    let fitD = fallbackD;
+    if (b.polygon && b.polygon.length >= 3) {
+      const ux = Math.cos(-baseRotY);
+      const uz = Math.sin(-baseRotY);
+      const vx = -uz;
+      const vz = ux;
+      let minU = Infinity;
+      let maxU = -Infinity;
+      let minV = Infinity;
+      let maxV = -Infinity;
+      for (const p of b.polygon) {
+        const dx = p.x - b.cx;
+        const dz = p.z - b.cz;
+        const u = dx * ux + dz * uz;
+        const v = dx * vx + dz * vz;
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      if (Number.isFinite(minU) && Number.isFinite(maxU)) {
+        fitW = Math.max(3.6, maxU - minU);
+        fitD = Math.max(3.6, maxV - minV);
+      }
+    }
+
+    // Find closest road point so front gate/door/etalase faces the nearest road
+    let bestRoadDistSq = Infinity;
+    let roadDirX = 0;
+    let roadDirZ = 1;
+    const roads = this.map.roads;
+    for (let i = 0; i < roads.length; i++) {
+      const pts = roads[i].points;
+      if (!pts || pts.length < 2) continue;
+      for (let j = 0; j < pts.length - 1; j++) {
+        const ax = pts[j].x;
+        const az = pts[j].z;
+        const bx = pts[j + 1].x;
+        const bz = pts[j + 1].z;
+        const dx = bx - ax;
+        const dz = bz - az;
+        const lenSq = dx * dx + dz * dz;
+        const t =
+          lenSq > 1e-6
+            ? Math.max(0, Math.min(1, ((b.cx - ax) * dx + (b.cz - az) * dz) / lenSq))
+            : 0;
+        const qx = ax + t * dx;
+        const qz = az + t * dz;
+        const dSq = (qx - b.cx) * (qx - b.cx) + (qz - b.cz) * (qz - b.cz);
+        if (dSq < bestRoadDistSq) {
+          bestRoadDistSq = dSq;
+          roadDirX = qx - b.cx;
+          roadDirZ = qz - b.cz;
+        }
+      }
+    }
+
+    if (bestRoadDistSq === Infinity || bestRoadDistSq < 1e-4) {
+      return { w: fitW, d: fitD, rotY: baseRotY };
+    }
+
+    const rLen = Math.hypot(roadDirX, roadDirZ);
+    const nx = roadDirX / rLen;
+    const nz = roadDirZ / rLen;
+
+    // Test the 4 cardinal local +Z normals rotated by baseRotY + k * PI/2
+    let bestK = 0;
+    let bestDot = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const theta = baseRotY + k * (Math.PI * 0.5);
+      const fx = Math.sin(theta);
+      const fz = Math.cos(theta);
+      const dot = fx * nx + fz * nz;
+      if (dot > bestDot) {
+        bestDot = dot;
+        bestK = k;
+      }
+    }
+
+    const swap = bestK % 2 === 1;
+    return {
+      w: swap ? fitD : fitW,
+      d: swap ? fitW : fitD,
+      rotY: baseRotY + bestK * (Math.PI * 0.5),
+    };
+  }
+
+  private updateIndoDetailLod(dt: number) {
+    if (this.indoDetailGroups.length === 0) return;
+    this.indoLodTimer += dt;
+    if (this.indoLodTimer < 0.18) return;
+    this.indoLodTimer = 0;
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+    for (let i = 0; i < this.indoDetailGroups.length; i++) {
+      const entry = this.indoDetailGroups[i];
+      const dx = entry.cx - camX;
+      const dz = entry.cz - camZ;
+      entry.group.visible = dx * dx + dz * dz <= entry.maxDistSq;
+    }
   }
 
   private updateBuildingOcclusion(dt: number, active: boolean): boolean {
@@ -8842,6 +9102,7 @@ export class KampungEngine {
       (this.state.screen === 'playing' && !this.state.dialogueNpcId) ||
         Boolean(this.state.charPreview)
     );
+    this.updateIndoDetailLod(dt);
     const desiredLift = isBlocked && this.camMode === 'normal' ? 0.26 : 0;
     this.camPitchOffset = THREE.MathUtils.damp(this.camPitchOffset, desiredLift, 5, dt);
 
@@ -9213,6 +9474,7 @@ export class KampungEngine {
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.textures.dispose();
+    this.indoMatPool.dispose();
     this.hexPaving.dispose();
     this.roadArrowTex?.dispose();
     this.extGlowTex?.dispose();

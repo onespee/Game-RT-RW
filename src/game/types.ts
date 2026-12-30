@@ -186,6 +186,68 @@ export const BUILDING_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
   { hex: '#ec4899', label: 'Pink' },
 ];
 
+export type HouseStyleId =
+  | 'kampung_pelana'
+  | 'minimalis'
+  | 'joglo_limasan'
+  | 'dua_lantai_balkon'
+  | 'kontrakan_berderet';
+
+export type RukoStyleId =
+  | 'ruko_2_etalase'
+  | 'ruko_2_rolling'
+  | 'ruko_3_etalase'
+  | 'ruko_3_rolling';
+
+export type FenceStyleId = 'besi' | 'tembok_rendah' | 'bambu' | 'tanpa';
+
+export interface IndoStyleOption<T extends string = string> {
+  id: T;
+  label: string;
+  hint: string;
+  swatch: string;
+}
+
+export const HOUSE_STYLE_OPTIONS: Array<IndoStyleOption<HouseStyleId>> = [
+  { id: 'kampung_pelana', label: 'Kampung Pelana', hint: 'Atap pelana & teras', swatch: '#c26947' },
+  { id: 'minimalis', label: 'Minimalis', hint: 'Fasad garis & kanopi', swatch: '#64748b' },
+  { id: 'joglo_limasan', label: 'Joglo / Limasan', hint: 'Atap susun & tiang kayu', swatch: '#92400e' },
+  { id: 'dua_lantai_balkon', label: '2 Lantai Balkon', hint: 'Balkon berpagar & AC', swatch: '#0284c7' },
+  { id: 'kontrakan_berderet', label: 'Kontrakan Deret', hint: 'Banyak pintu & meteran', swatch: '#0d9488' },
+];
+
+export const RUKO_STYLE_OPTIONS: Array<IndoStyleOption<RukoStyleId>> = [
+  { id: 'ruko_2_etalase', label: '2 Lantai Etalase', hint: 'Kaca toko + balkon', swatch: '#38bdf8' },
+  { id: 'ruko_2_rolling', label: '2 Lantai Rolling', hint: 'Rolling door + kanopi', swatch: '#64748b' },
+  { id: 'ruko_3_etalase', label: '3 Lantai Etalase', hint: 'Kaca toko tinggi + AC', swatch: '#2563eb' },
+  { id: 'ruko_3_rolling', label: '3 Lantai Rolling', hint: 'Rolling door 3 tingkat', swatch: '#475569' },
+];
+
+export const INDO_PAINT_PRESETS: Array<{ hex: string; label: string }> = [
+  { hex: '#f4efe2', label: 'Putih Tulang' },
+  { hex: '#ebd9be', label: 'Krem Hangat' },
+  { hex: '#f3dfb4', label: 'Kuning Gading' },
+  { hex: '#c8d5c2', label: 'Hijau Sage' },
+  { hex: '#b9d6e4', label: 'Biru Muda' },
+  { hex: '#b7dad4', label: 'Tosca Lembut' },
+  { hex: '#e6c5b3', label: 'Salem' },
+  { hex: '#d4a38c', label: 'Terakota Muda' },
+  { hex: '#c9cfd6', label: 'Abu Modern' },
+  { hex: '#cbb69e', label: 'Cokelat Susu' },
+];
+
+export const HOUSE_STYLE_SET = new Set<string>(HOUSE_STYLE_OPTIONS.map((o) => o.id));
+export const RUKO_STYLE_SET = new Set<string>(RUKO_STYLE_OPTIONS.map((o) => o.id));
+
+export function isHouseKindForStyle(kind?: BuildingKind): boolean {
+  return kind === 'house' || kind === 'rumah_pemain';
+}
+
+export function isRukoKindForStyle(kind?: BuildingKind): boolean {
+  return kind === 'ruko';
+}
+
+
 export type PjuPower = 'kecil' | 'sedang' | 'besar' | 'super';
 
 export const PJU_POWER_ORDER: PjuPower[] = ['kecil', 'sedang', 'besar', 'super'];

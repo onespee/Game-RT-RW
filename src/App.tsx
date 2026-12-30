@@ -3228,6 +3228,8 @@ export default function App() {
       buildingId: string;
       label: string;
       kind: BuildingKind;
+      style?: string;
+      color?: string;
     }): Promise<string | null> => {
       if (!authTokenRef.current && !adminTokenRef.current) {
         return GUEST_BUILD_LOCK_MSG;
@@ -3240,7 +3242,12 @@ export default function App() {
           const code = sanitizeRoomCode(roomCodeRef.current);
           const res = await updateCustomBuilding(
             customTarget.id,
-            { label: input.label, kind: input.kind },
+            {
+              label: input.label,
+              kind: input.kind,
+              ...(input.style ? { style: input.style } : {}),
+              ...(input.color ? { color: input.color } : {}),
+            },
             code
           );
           if (!res.ok) return res.error;

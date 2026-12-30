@@ -95,7 +95,14 @@ const ALLOWED_ROLES = new Set([
   'mahasiswa',
 ]);
 
-type StoredOverride = { buildingId: string; label: string; kind: string; demolished?: boolean };
+type StoredOverride = {
+  buildingId: string;
+  label: string;
+  kind: string;
+  style?: string;
+  color?: string;
+  demolished?: boolean;
+};
 type StoredProposal = {
   id: string;
   buildingId: string;
@@ -1089,6 +1096,15 @@ const ALLOWED_BRIDGE_STYLES = new Set([
   'teras',
   'taman',
   'lengkap',
+  'kampung_pelana',
+  'minimalis',
+  'joglo_limasan',
+  'dua_lantai_balkon',
+  'kontrakan_berderet',
+  'ruko_2_etalase',
+  'ruko_2_rolling',
+  'ruko_3_etalase',
+  'ruko_3_rolling',
 ]);
 
 const GLB_CATALOG_STYLE_RE = /^glb:[a-z0-9_]{2,40}$/;
@@ -1672,15 +1688,25 @@ async function startServer() {
     const clean: Record<string, StoredOverride> = {};
     for (const [k, val] of Object.entries(incoming as Record<string, unknown>)) {
       if (!val || typeof val !== 'object') continue;
-      const item = val as { label?: unknown; kind?: unknown; demolished?: unknown };
+      const item = val as {
+        label?: unknown;
+        kind?: unknown;
+        style?: unknown;
+        color?: unknown;
+        demolished?: unknown;
+      };
       const kind = String(item.kind ?? 'house');
       const label = String(item.label ?? '').trim().slice(0, 48);
       if (!ALLOWED_KINDS.has(kind)) continue;
       const cleanId = k.slice(0, 64);
+      const cleanStyle = sanitizeBridgeStyle(item.style);
+      const cleanColor = sanitizeHexColor(item.color);
       clean[cleanId] = {
         buildingId: cleanId,
         label,
         kind,
+        ...(cleanStyle ? { style: cleanStyle } : {}),
+        ...(cleanColor ? { color: cleanColor } : {}),
         ...(item.demolished === true ? { demolished: true } : {}),
       };
     }
@@ -1703,7 +1729,9 @@ async function startServer() {
       res.status(400).json({ error: 'Jenis bangunan tidak valid.' });
       return;
     }
-    if (!label && kind === 'house') {
+    const cleanStyle = sanitizeBridgeStyle(body.style);
+    const cleanColor = sanitizeHexColor(body.color);
+    if (!label && kind === 'house' && !cleanStyle && !cleanColor) {
       res.status(400).json({ error: 'Isi label bangunan atau pilih jenis khusus.' });
       return;
     }
@@ -1718,6 +1746,8 @@ async function startServer() {
       buildingId,
       label,
       kind,
+      ...(cleanStyle ? { style: cleanStyle } : {}),
+      ...(cleanColor ? { color: cleanColor } : {}),
       ...(body.demolished === true ? { demolished: true } : {}),
     };
     writeOverrides(current);

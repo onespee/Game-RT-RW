@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { DemolishRequestModal } from './DemolishRequestModal';
+import { BuildingPreviewCanvas } from './BuildingPreviewCanvas';
 import {
   BRIDGE_STYLE_OPTIONS,
   BUILDING_COLOR_PRESETS,
@@ -38,17 +39,24 @@ import {
   CustomRoadKind,
   FACILITY_STYLE_OPTIONS,
   FacilityStyle,
+  HOUSE_STYLE_OPTIONS,
+  HOUSE_STYLE_SET,
+  INDO_PAINT_PRESETS,
   MapBuilding,
   MapDataset,
   PJU_POWER_PRESETS,
   PjuPower,
   ROAD_COLOR_PRESETS,
+  RUKO_STYLE_OPTIONS,
+  RUKO_STYLE_SET,
   RoomLocalAnnouncement,
   TROTOAR_STYLE_OPTIONS,
   TerritoryPoint,
   TrotoarStyle,
   formatRupiah,
   getPjuPowerFromHeight,
+  isHouseKindForStyle,
+  isRukoKindForStyle,
 } from '../game/types';
 import {
   COMMERCIAL_META,
@@ -1707,9 +1715,17 @@ export function FullMapModal({
                 : draftBuilding.kind === 'jembatan' ||
                     draftBuilding.kind === 'jembatan_penyeberangan'
                   ? draftBuilding.style ?? 'klasik'
-                  : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind)
-                    ? draftBuilding.style ?? 'standar'
-                    : undefined,
+                  : isHouseKindForStyle(draftBuilding.kind)
+                    ? draftBuilding.style && HOUSE_STYLE_SET.has(draftBuilding.style)
+                      ? draftBuilding.style
+                      : undefined
+                    : isRukoKindForStyle(draftBuilding.kind)
+                      ? draftBuilding.style && RUKO_STYLE_SET.has(draftBuilding.style)
+                        ? draftBuilding.style
+                        : undefined
+                      : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind)
+                        ? draftBuilding.style ?? 'standar'
+                        : undefined,
             color:
               FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) || draftBuilding.kind === 'gapura'
                 ? draftBuilding.color ?? ''
@@ -1733,11 +1749,19 @@ export function FullMapModal({
               : draftBuilding.kind === 'jembatan' ||
                   draftBuilding.kind === 'jembatan_penyeberangan'
                 ? { style: draftBuilding.style ?? 'klasik' }
-                : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
+                : isHouseKindForStyle(draftBuilding.kind) &&
                     draftBuilding.style &&
-                    draftBuilding.style !== 'standar'
+                    HOUSE_STYLE_SET.has(draftBuilding.style)
                   ? { style: draftBuilding.style }
-                  : {}),
+                  : isRukoKindForStyle(draftBuilding.kind) &&
+                      draftBuilding.style &&
+                      RUKO_STYLE_SET.has(draftBuilding.style)
+                    ? { style: draftBuilding.style }
+                    : FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
+                        draftBuilding.style &&
+                        draftBuilding.style !== 'standar'
+                      ? { style: draftBuilding.style }
+                      : {}),
             ...(draftBuilding.color &&
             (FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) || draftBuilding.kind === 'gapura')
               ? { color: draftBuilding.color }
@@ -2510,7 +2534,84 @@ export function FullMapModal({
                     </div>
                   )}
 
-                  {FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) && (
+                  {(isHouseKindForStyle(draftBuilding.kind) ||
+                    isRukoKindForStyle(draftBuilding.kind)) && (
+                    <div className="rounded-xl border border-[#f59e0b]/40 bg-[#18140d]/92 p-2 space-y-2">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-bold text-[#fcd34d]">
+                          {isRukoKindForStyle(draftBuilding.kind)
+                            ? 'Tipe Ruko Indonesia'
+                            : 'Tipe Rumah Indonesia'}
+                        </span>
+                        <span className="text-[9.5px] text-white/55">Preview 3D langsung</span>
+                      </div>
+                      <BuildingPreviewCanvas
+                        kind={draftBuilding.kind as 'house' | 'rumah_pemain' | 'ruko'}
+                        style={
+                          isRukoKindForStyle(draftBuilding.kind)
+                            ? draftBuilding.style && RUKO_STYLE_SET.has(draftBuilding.style)
+                              ? draftBuilding.style
+                              : 'ruko_2_etalase'
+                            : draftBuilding.style && HOUSE_STYLE_SET.has(draftBuilding.style)
+                              ? draftBuilding.style
+                              : 'kampung_pelana'
+                        }
+                        color={draftBuilding.color || undefined}
+                      />
+                      <div className="grid grid-cols-2 gap-1">
+                        {(isRukoKindForStyle(draftBuilding.kind)
+                          ? RUKO_STYLE_OPTIONS
+                          : HOUSE_STYLE_OPTIONS
+                        ).map((opt) => {
+                          const defaultId = isRukoKindForStyle(draftBuilding.kind)
+                            ? 'ruko_2_etalase'
+                            : 'kampung_pelana';
+                          const current = draftBuilding.style;
+                          const validSet = isRukoKindForStyle(draftBuilding.kind)
+                            ? RUKO_STYLE_SET
+                            : HOUSE_STYLE_SET;
+                          const active = (current && validSet.has(current) ? current : defaultId) === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setDraftBuilding((prev) =>
+                                  prev ? { ...prev, style: opt.id } : null
+                                )
+                              }
+                              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                                active
+                                  ? 'border-white bg-white text-[#0f172a]'
+                                  : 'border-white/15 bg-white/5 text-white/85'
+                              }`}
+                            >
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                                style={{ backgroundColor: opt.swatch }}
+                              />
+                              <span className="min-w-0 leading-tight">
+                                <span className="block truncate text-[10px] font-bold">
+                                  {opt.label}
+                                </span>
+                                <span
+                                  className={`block truncate text-[9px] ${
+                                    active ? 'text-[#334155]' : 'text-white/55'
+                                  }`}
+                                >
+                                  {opt.hint}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {FACILITY_BEAUTIFY_KINDS.has(draftBuilding.kind) &&
+                    !isHouseKindForStyle(draftBuilding.kind) &&
+                    !isRukoKindForStyle(draftBuilding.kind) && (
                     <div className="rounded-xl border border-[#4ade80]/35 bg-[#0f1a14]/90 p-2 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="font-bold text-[#86efac]">
@@ -2568,7 +2669,12 @@ export function FullMapModal({
                     draftBuilding.kind === 'gapura') && (
                     <div className="flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#0f141a]/90 px-2 py-1.5 overflow-x-auto">
                       <span className="shrink-0 text-[10px] font-bold text-white/80">
-                        {draftBuilding.kind === 'musala' ? 'Warna Kubah:' : 'Warna:'}
+                        {draftBuilding.kind === 'musala'
+                          ? 'Warna Kubah:'
+                          : isHouseKindForStyle(draftBuilding.kind) ||
+                              isRukoKindForStyle(draftBuilding.kind)
+                            ? 'Warna Cat:'
+                            : 'Warna:'}
                       </span>
                       <button
                         type="button"
@@ -2581,9 +2687,13 @@ export function FullMapModal({
                             : 'border-white/20 bg-white/5 text-white/75'
                         }`}
                       >
-                        Default
+                        Otomatis
                       </button>
-                      {BUILDING_COLOR_PRESETS.map((c) => {
+                      {(isHouseKindForStyle(draftBuilding.kind) ||
+                      isRukoKindForStyle(draftBuilding.kind)
+                        ? INDO_PAINT_PRESETS
+                        : BUILDING_COLOR_PRESETS
+                      ).map((c) => {
                         const active = (draftBuilding.color ?? '').toLowerCase() === c.hex.toLowerCase();
                         return (
                           <button
@@ -2603,7 +2713,7 @@ export function FullMapModal({
                       })}
                       <input
                         type="color"
-                        value={draftBuilding.color || '#15803d'}
+                        value={draftBuilding.color || '#f4efe2'}
                         onChange={(e) =>
                           setDraftBuilding((prev) =>
                             prev ? { ...prev, color: e.target.value } : null

@@ -4,12 +4,20 @@ import {
   BuildingKind,
   BuildingOverride,
   getPjuPowerFromHeight,
+  HOUSE_STYLE_OPTIONS,
+  HOUSE_STYLE_SET,
+  INDO_PAINT_PRESETS,
+  isHouseKindForStyle,
+  isRukoKindForStyle,
   MapBuilding,
   PJU_POWER_ORDER,
   PJU_POWER_PRESETS,
   PjuPower,
+  RUKO_STYLE_OPTIONS,
+  RUKO_STYLE_SET,
 } from '../game/types';
 import { DemolishRequestModal } from './DemolishRequestModal';
+import { BuildingPreviewCanvas } from './BuildingPreviewCanvas';
 
 interface AdminBuildingModalProps {
   building: MapBuilding;
@@ -19,6 +27,8 @@ interface AdminBuildingModalProps {
     buildingId: string;
     label: string;
     kind: BuildingKind;
+    style?: string;
+    color?: string;
   }) => Promise<string | null>;
   onResetDirect: (buildingId: string) => void;
   onOpen3dTransform?: () => void;
@@ -88,15 +98,26 @@ export function AdminBuildingModal({
 }: AdminBuildingModalProps) {
   const [label, setLabel] = useState(existing?.label ?? building.name ?? '');
   const [kind, setKind] = useState<BuildingKind>(existing?.kind ?? building.suggestedKind ?? 'house');
+  const [style, setStyle] = useState<string>(existing?.style ?? '');
+  const [color, setColor] = useState<string>(existing?.color ?? '');
   const [pjuPower, setPjuPower] = useState<PjuPower>(() => getPjuPowerFromHeight(building.height));
   const [updatingWatt, setUpdatingWatt] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showDemolish, setShowDemolish] = useState(false);
 
+  const showIndoPicker = isHouseKindForStyle(kind) || isRukoKindForStyle(kind);
+  const validStyleSet = isRukoKindForStyle(kind) ? RUKO_STYLE_SET : HOUSE_STYLE_SET;
+  const activeStyle =
+    showIndoPicker && style && validStyleSet.has(style)
+      ? style
+      : isRukoKindForStyle(kind)
+        ? 'ruko_2_etalase'
+        : 'kampung_pelana';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!label.trim() && kind === 'house') {
+    if (!label.trim() && kind === 'house' && !showIndoPicker) {
       setErrorMsg('Isi nama/label bangunan atau pilih jenis khusus.');
       return;
     }
@@ -104,6 +125,8 @@ export function AdminBuildingModal({
       buildingId: building.id,
       label: label.trim(),
       kind,
+      ...(showIndoPicker && style && validStyleSet.has(style) ? { style } : {}),
+      ...(showIndoPicker && color ? { color } : {}),
     });
     if (err) setErrorMsg(err);
   };
@@ -225,6 +248,91 @@ export function AdminBuildingModal({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {showIndoPicker && (
+            <div className="rounded-xl border border-[#f59e0b]/40 bg-[#18140d]/90 p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[#fcd34d]">
+                  {isRukoKindForStyle(kind) ? 'Tipe Ruko Indonesia' : 'Tipe Rumah Indonesia'}
+                </span>
+                <span className="text-[10px] text-white/55">Preview 3D</span>
+              </div>
+              <BuildingPreviewCanvas
+                kind={kind as 'house' | 'rumah_pemain' | 'ruko'}
+                style={activeStyle}
+                color={color || undefined}
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                {(isRukoKindForStyle(kind) ? RUKO_STYLE_OPTIONS : HOUSE_STYLE_OPTIONS).map((opt) => {
+                  const isActive = activeStyle === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setStyle(opt.id)}
+                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                        isActive
+                          ? 'border-white bg-white text-[#12161c]'
+                          : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#273342]'
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/25"
+                        style={{ backgroundColor: opt.swatch }}
+                      />
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate text-[10.5px] font-bold">{opt.label}</span>
+                        <span
+                          className={`block truncate text-[9px] ${
+                            isActive ? 'text-[#334155]' : 'text-white/55'
+                          }`}
+                        >
+                          {opt.hint}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
+                <span className="shrink-0 text-[10px] font-bold text-white/80">Cat:</span>
+                <button
+                  type="button"
+                  onClick={() => setColor('')}
+                  className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                    !color
+                      ? 'border-white bg-white text-[#12161c]'
+                      : 'border-white/20 bg-white/5 text-white/75'
+                  }`}
+                >
+                  Otomatis
+                </button>
+                {INDO_PAINT_PRESETS.map((c) => {
+                  const active = color.toLowerCase() === c.hex.toLowerCase();
+                  return (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setColor(c.hex)}
+                      title={c.label}
+                      aria-label={`Warna ${c.label}`}
+                      className={`h-5 w-5 shrink-0 rounded-full border-2 transition-transform ${
+                        active ? 'border-white scale-110' : 'border-white/25'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  );
+                })}
+                <input
+                  type="color"
+                  value={color || '#f4efe2'}
+                  onChange={(e) => setColor(e.target.value)}
+                  aria-label="Pilih warna cat custom"
+                  className="h-5 w-6 shrink-0 cursor-pointer rounded border border-white/25 bg-transparent p-0"
+                />
               </div>
             </div>
           )}
