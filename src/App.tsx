@@ -25,7 +25,6 @@ import {
   Aperture,
   Keyboard,
   LogOut,
-  Tag,
   Move,
   RotateCcw,
   RotateCw,
@@ -42,6 +41,7 @@ import {
   Minus,
   Plus,
   Map as MapIcon,
+  Pencil,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
@@ -3310,23 +3310,25 @@ export default function App() {
     [rawMapData, customRoads, customBuildings, overrides, syncCustomWorld]
   );
 
-  const handlePreviewRoadWidth = useCallback((nextWidth: number) => {
-    setEditingRoad((prev) => {
-      if (!prev) return prev;
-      const clamped = Math.round(Math.min(14, Math.max(prev.minWidth, nextWidth)) * 10) / 10;
-      engineRef.current?.updateRoadWidthPreview(prev.id, clamped);
-      return { ...prev, width: clamped };
-    });
-  }, []);
+  const handlePreviewRoadWidth = useCallback(
+    (nextWidth: number) => {
+      if (!editingRoad) return;
+      const clamped = Math.round(Math.min(14, Math.max(editingRoad.minWidth, nextWidth)) * 10) / 10;
+      engineRef.current?.updateRoadWidthPreview(editingRoad.id, clamped);
+      setEditingRoad((prev) => (prev ? { ...prev, width: clamped } : prev));
+    },
+    [editingRoad]
+  );
 
   const handleCancelRoadEdit = useCallback(() => {
-    setEditingRoad((prev) => {
-      if (prev) {
-        engineRef.current?.updateRoadWidthPreview(prev.id, prev.origWidth);
-      }
-      return null;
-    });
-  }, []);
+    if (editingRoad) {
+      engineRef.current?.setRoadWidthGuide(null);
+      engineRef.current?.updateRoadWidthPreview(editingRoad.id, editingRoad.origWidth);
+    } else {
+      engineRef.current?.setRoadWidthGuide(null);
+    }
+    setEditingRoad(null);
+  }, [editingRoad]);
 
   const handleSaveRoadEdit = useCallback(async () => {
     if (!editingRoad || editingRoad.saving) return;
@@ -3338,12 +3340,14 @@ export default function App() {
         showToast({ title: 'Gagal menyimpan lebar', body: err, tone: 'warn' });
         return;
       }
+      engineRef.current?.setRoadWidthGuide(null);
       showToast({
         title: 'Lebar gang diperbarui',
         body: `${editingRoad.name} sekarang ${editingRoad.width.toFixed(1)} m (tersinkron ke semua warga).`,
         tone: 'good',
       });
     } else {
+      engineRef.current?.setRoadWidthGuide(null);
       handleSetLocalRoadWidth(editingRoad.id, editingRoad.width);
       showToast({
         title: 'Lebar gang diperbarui',
@@ -5066,6 +5070,7 @@ export default function App() {
                 engineRef.current?.getSuggestedGapuraWidthForRoad(roadHit.rawId) ?? null;
               audio.playTap();
               setEditingBuilding(null);
+              engineRef.current?.setRoadWidthGuide(roadHit.rawId);
               setEditingRoad({
                 id: roadHit.rawId,
                 name: cr?.name || roadHit.label,
@@ -5486,8 +5491,8 @@ export default function App() {
                                       : 'border-[#f2b705]/35 bg-[#f2b705]/10 text-[#fcd34d] hover:bg-[#f2b705]/20'
                                 }`}
                               >
-                                <Tag className="h-3.5 w-3.5 shrink-0" />
-                                <span className="truncate">Ubah Nama</span>
+                                <Pencil className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">Edit</span>
                               </button>
                               <button
                                 type="button"
@@ -6076,10 +6081,11 @@ export default function App() {
               !fullMapOpen &&
               !reviewOpen &&
               !editingBuilding &&
+              !editingRoad &&
               !demolishTarget &&
               !showSecurityInfo && (
                 <div className="pointer-events-auto absolute left-3 pl-safe top-[calc(max(0.5rem,env(safe-area-inset-top))+88px)] sm:top-[calc(max(0.75rem,env(safe-area-inset-top))+96px)] landscape-short:top-[calc(max(0.5rem,env(safe-area-inset-top))+72px)] lg:left-5 lg:top-[128px] z-20 flex items-center gap-2 rounded-xl border border-[#f2b705]/60 bg-[#151b23]/92 px-3 py-1.5 text-[11px] text-[#fcd34d]">
-                  <span className="font-semibold">Label: ketuk bangunan 3D</span>
+                  <span className="font-semibold">Edit: ketuk bangunan / jalan</span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -6852,18 +6858,19 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Live width slider */}
+                {/* Manual per-petak buttons & live width slider */}
                 <div className="mt-2 flex items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label="Perkecil lebar jalan 0.5m"
+                    aria-label="Kurangi 1 petak (0.5m)"
                     onClick={() => {
                       audio.playTap();
                       handlePreviewRoadWidth(editingRoad.width - 0.5);
                     }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/8 px-2 text-[10.5px] font-bold text-white active:scale-95 hover:bg-white/15"
                   >
-                    <Minus className="h-3.5 w-3.5" />
+                    <Minus className="h-3 w-3" />
+                    1 petak
                   </button>
                   <input
                     type="range"
@@ -6877,19 +6884,52 @@ export default function App() {
                   />
                   <button
                     type="button"
-                    aria-label="Perlebar jalan 0.5m"
+                    aria-label="Tambah 1 petak (0.5m)"
                     onClick={() => {
                       audio.playTap();
                       handlePreviewRoadWidth(editingRoad.width + 0.5);
                     }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/8 text-white active:scale-95 hover:bg-white/15"
+                    className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/15 bg-white/8 px-2 text-[10.5px] font-bold text-white active:scale-95 hover:bg-white/15"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3 w-3" />
+                    1 petak
                   </button>
                 </div>
 
-                {/* Quick width presets */}
+                {/* Quick manual steps & optional helpers */}
                 <div className="mt-1.5 flex items-center gap-1 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handlePreviewRoadWidth(editingRoad.width - 1.0);
+                    }}
+                    className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-white/80 hover:bg-white/12"
+                  >
+                    -1m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audio.playTap();
+                      handlePreviewRoadWidth(editingRoad.width + 1.0);
+                    }}
+                    className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-white/80 hover:bg-white/12"
+                  >
+                    +1m
+                  </button>
+                  {Math.abs(editingRoad.width - editingRoad.origWidth) >= 0.05 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playTap();
+                        handlePreviewRoadWidth(editingRoad.origWidth);
+                      }}
+                      className="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[10px] font-bold text-white/85 hover:bg-white/20"
+                    >
+                      Reset ({editingRoad.origWidth.toFixed(1)}m)
+                    </button>
+                  )}
                   {editingRoad.suggestedGapuraWidth !== null && (
                     <button
                       type="button"
@@ -6902,7 +6942,7 @@ export default function App() {
                       Pas Gapura ({editingRoad.suggestedGapuraWidth.toFixed(1)}m)
                     </button>
                   )}
-                  {[3.0, 4.5, 5.5, 7.0, 9.0].map((preset) => (
+                  {[3.0, 5.0, 7.0].map((preset) => (
                     <button
                       key={preset}
                       type="button"

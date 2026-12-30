@@ -367,6 +367,8 @@ export class KampungEngine {
     innerWidth: number;
   }> = [];
   private roadWidthOverrideIds = new Set<string>();
+  private roadWidthGuideGroup = new THREE.Group();
+  private activeGuideRoadId: string | null = null;
   private cloudDrift = 0;
   private sunCalcTimer = 999;
   private cachedSunAltDeg = 45;
@@ -1013,6 +1015,7 @@ export class KampungEngine {
     this.scene.add(this.worldGroup);
     this.scene.add(this.boundaryGroup);
     this.scene.add(this.peerGroup);
+    this.scene.add(this.roadWidthGuideGroup);
     this.scene.add(this.threatGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.damageGroup);
@@ -2244,6 +2247,27 @@ export class KampungEngine {
     };
   }
 
+  private rebuildWorldPreservingPlayer() {
+    const savedRoot = this.playerRig?.root ?? null;
+    if (savedRoot && savedRoot.parent) {
+      savedRoot.parent.remove(savedRoot);
+    }
+    this.buildWorld();
+    if (this.playerRig && savedRoot) {
+      const nextY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
+      this.playerY = Number.isFinite(nextY) ? Math.max(0, nextY) : 0;
+      savedRoot.position.set(this.playerX, this.playerY, this.playerZ);
+      savedRoot.rotation.y = this.playerYaw;
+      savedRoot.visible = true;
+      this.worldGroup.add(savedRoot);
+    } else {
+      this.rebuildPlayer(this.playerRole);
+    }
+    if (this.activeGuideRoadId) {
+      this.rebuildRoadWidthGuide(this.activeGuideRoadId);
+    }
+  }
+
   public updateMap(
     nextMap: MapDataset,
     nextOverrides?: Record<string, BuildingOverride>,
@@ -2254,9 +2278,8 @@ export class KampungEngine {
     }
     this.map = this.expandMapForPlayability(nextMap);
     if (nextOverrides) this.overrides = { ...nextOverrides };
-    this.buildWorld();
+    this.rebuildWorldPreservingPlayer();
     this.rebuildBoundaryVisuals();
-    this.rebuildPlayer(this.playerRole);
   }
 
   public getRawRoadWidthFromDisplayed(kind: string, displayedWidth: number): number {
@@ -2297,6 +2320,76 @@ export class KampungEngine {
     return this.getRawRoadWidthFromDisplayed(road.kind, bestInner);
   }
 
+  public setRoadWidthGuide(roadId: string | null) {
+    this.activeGuideRoadId = roadId ? (roadId.startsWith('road_') ? roadId.slice(5) : roadId) : null;
+    if (!this.activeGuideRoadId) {
+      this.clearGroup(this.roadWidthGuideGroup);
+      return;
+    }
+    this.rebuildRoadWidthGuide(this.activeGuideRoadId);
+  }
+
+  private rebuildRoadWidthGuide(rawId: string) {
+    this.clearGroup(this.roadWidthGuideGroup);
+    const road = this.map.roads.find((r) => r.id === rawId);
+    if (!road || road.points.length < 2) return;
+    const halfW = road.width * 0.5;
+    const edgeMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const tickMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const stripH = 0.14;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const a = road.points[i];
+      const b = road.points[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.1) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      const midX = (a.x + b.x) * 0.5;
+      const midZ = (a.z + b.z) * 0.5;
+      const angle = Math.atan2(dx, dz);
+
+      for (const side of [-1, 1]) {
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, len), edgeMat);
+        edge.rotation.order = 'YXZ';
+        edge.rotation.y = angle;
+        edge.rotation.x = -Math.PI / 2;
+        edge.position.set(midX + nx * side * halfW, stripH, midZ + nz * side * halfW);
+        edge.renderOrder = 18;
+        this.roadWidthGuideGroup.add(edge);
+      }
+
+      const tickCount = Math.floor(len / 2.2);
+      for (let t = 0; t <= tickCount; t++) {
+        const dist = Math.min(len, t * 2.2);
+        const tx = a.x + ux * dist;
+        const tz = a.z + uz * dist;
+        const tick = new THREE.Mesh(new THREE.PlaneGeometry(road.width, 0.06), tickMat);
+        tick.rotation.order = 'YXZ';
+        tick.rotation.y = angle;
+        tick.rotation.x = -Math.PI / 2;
+        tick.position.set(tx, stripH - 0.005, tz);
+        tick.renderOrder = 17;
+        this.roadWidthGuideGroup.add(tick);
+      }
+    }
+  }
+
   public updateRoadWidthPreview(roadId: string, rawWidth: number): boolean {
     const rawId = roadId.startsWith('road_') ? roadId.slice(5) : roadId;
     const idx = this.map.roads.findIndex((r) => r.id === rawId);
@@ -2306,12 +2399,16 @@ export class KampungEngine {
     const minW = prev.kind === 'saluran_air' ? 0.8 : 1.5;
     const clampedRaw = Math.round(Math.min(14, Math.max(minW, rawWidth)) * 10) / 10;
     const nextWidth = this.computeExpandedRoadWidth({ ...prev, width: clampedRaw }, isScaled, true);
-    if (Math.abs(prev.width - nextWidth) < 0.01) return true;
+    if (Math.abs(prev.width - nextWidth) < 0.01) {
+      if (this.activeGuideRoadId !== rawId) this.setRoadWidthGuide(rawId);
+      return true;
+    }
     const nextRoads = [...this.map.roads];
     nextRoads[idx] = { ...prev, width: nextWidth };
     this.roadWidthOverrideIds.add(rawId);
+    this.activeGuideRoadId = rawId;
     this.map = { ...this.map, roads: nextRoads };
-    this.buildWorld();
+    this.rebuildWorldPreservingPlayer();
     return true;
   }
 

@@ -449,7 +449,15 @@ export default {
     }
 
     const customRoadIdMatch = /^\/api\/osm\/custom-roads\/([a-zA-Z0-9_-]{1,64})$/.exec(pathname);
-    if (customRoadIdMatch && request.method === 'DELETE') {
+    if (customRoadIdMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+      if (request.method === 'PUT') {
+        const { roomCode, forwardBody } = await resolveRoomCodeAndBody(
+          request,
+          url.searchParams.get('room')
+        );
+        registerRoomAsync(env, ctx, roomCode);
+        return forwardToRoom(env, roomCode, `/roads/${customRoadIdMatch[1]}`, request, forwardBody);
+      }
       const roomCode = sanitizeRoomCode(url.searchParams.get('room'));
       return forwardToRoom(env, roomCode, `/roads/${customRoadIdMatch[1]}`, request);
     }
