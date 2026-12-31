@@ -238,6 +238,7 @@ interface BoxCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  allowRoadPass?: boolean;
 }
 
 interface PolyCollider {
@@ -247,6 +248,7 @@ interface PolyCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  allowRoadPass?: boolean;
 }
 
 type WorldCollider = BoxCollider | PolyCollider;
@@ -607,6 +609,17 @@ export class KampungEngine {
   }> = [];
 
   private colliders: WorldCollider[] = [];
+  private walkableRoadSegs: Array<{
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    halfWidthSq: number;
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  }> = [];
   private buildingObjects: THREE.Object3D[] = [];
   private walkableMeshes: THREE.Object3D[] = [];
   private walkableSurfaces: Array<{
@@ -3238,6 +3251,29 @@ export class KampungEngine {
     this.gardenSystem.clear();
     this.litterSystem.clear();
     this.colliders = [];
+    this.walkableRoadSegs = [];
+    for (const rd of this.map.roads) {
+      if (rd.kind === 'saluran_air' || rd.points.length < 2) continue;
+      const rdId = rd.id.startsWith('road_') ? rd.id : `road_${rd.id}`;
+      if (this.overrides[rdId]?.demolished) continue;
+      const hw = Math.max(2.6, (rd.width || 4.0) * 0.5 + 2.2);
+      const hwSq = hw * hw;
+      for (let i = 0; i < rd.points.length - 1; i++) {
+        const a = rd.points[i];
+        const b = rd.points[i + 1];
+        this.walkableRoadSegs.push({
+          ax: a.x,
+          az: a.z,
+          bx: b.x,
+          bz: b.z,
+          halfWidthSq: hwSq,
+          minX: Math.min(a.x, b.x) - hw,
+          maxX: Math.max(a.x, b.x) + hw,
+          minZ: Math.min(a.z, b.z) - hw,
+          maxZ: Math.max(a.z, b.z) + hw,
+        });
+      }
+    }
     this.buildingObjects = [];
     this.walkableMeshes = [];
     this.walkableSurfaces = [];
@@ -5734,65 +5770,67 @@ export class KampungEngine {
             minZ: pMinZ,
             maxZ: pMaxZ,
           });
-        } else if (effectiveKind === 'unisma') {
-          // Leave the front road, sidewalk, twin arched gates, and courtyard freely walkable
-          const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
-          const poly2 = b.polygon[2];
-          const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
-          const halfW = Math.max(4.0, edgeW * 0.42);
-          const halfD = Math.max(3.5, edgeD * 0.27);
-          const backShiftZ = -edgeD * 0.16;
-          const cos = Math.cos(-buildingRotY);
-          const sin = Math.sin(-buildingRotY);
-          const rotPts = [
-            { x: -halfW, z: backShiftZ - halfD },
-            { x: halfW, z: backShiftZ - halfD },
-            { x: halfW, z: backShiftZ + halfD },
-            { x: -halfW, z: backShiftZ + halfD },
-          ].map((c) => ({
-            x: b.cx + (c.x * cos - c.z * sin),
-            z: b.cz + (c.x * sin + c.z * cos),
-          }));
-          let pMinX = Infinity;
-          let pMaxX = -Infinity;
-          let pMinZ = Infinity;
-          let pMaxZ = -Infinity;
-          for (const rp of rotPts) {
-            if (rp.x < pMinX) pMinX = rp.x;
-            if (rp.x > pMaxX) pMaxX = rp.x;
-            if (rp.z < pMinZ) pMinZ = rp.z;
-            if (rp.z > pMaxZ) pMaxZ = rp.z;
-          }
-          this.colliders.push({
-            kind: 'poly',
-            points: rotPts,
-            minX: pMinX,
-            maxX: pMaxX,
-            minZ: pMinZ,
-            maxZ: pMaxZ,
-          });
         } else if (
-          ov?.kind === 'aset_3d' &&
-          (() => {
-            const rawStyle = typeof ov.style === 'string' ? ov.style.trim() : '';
-            const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
-            const spec = getCatalogModel(modelId);
-            return Boolean(spec && (spec.custom || spec.category === 'gedung') && (bw >= 12 || bd >= 12));
-          })()
+          effectiveKind === 'unisma' ||
+          (ov?.kind === 'aset_3d' &&
+            (bw >= 12 || bd >= 12) &&
+            (() => {
+              const rawStyle = typeof ov.style === 'string' ? ov.style.trim() : '';
+              const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
+              const spec = getCatalogModel(modelId);
+              const labelHint = `${ov.label ?? ''} ${b.name ?? ''} ${modelId}`.toLowerCase();
+              return Boolean(
+                rawStyle.startsWith('glb:') ||
+                  labelHint.includes('unisma') ||
+                  (spec && (spec.custom || spec.category === 'gedung'))
+              );
+            })())
         ) {
-          // Shrink collider inward for large GLB/campus assets so front paths & contain-mode margins stay walkable
-          const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          // Keep front roads, sidewalks, gates, and courtyards walkable for UNISMA and large custom GLB campuses
+          const isUnismaKind = effectiveKind === 'unisma';
+          const isRectPoly = b.polygon.length === 4;
           const poly2 = b.polygon[2];
-          const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
-          const halfW = Math.max(3.0, edgeW * 0.36);
-          const halfD = Math.max(2.5, edgeD * 0.28);
-          const cos = Math.cos(-buildingRotY);
-          const sin = Math.sin(-buildingRotY);
+          const edgeW =
+            isRectPoly && poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          const edgeD =
+            isRectPoly && poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+          const effRotY = isRectPoly ? buildingRotY : 0;
+          const cos = Math.cos(-effRotY);
+          const sin = Math.sin(-effRotY);
+
+          let halfW = Math.max(isUnismaKind ? 4.0 : 3.0, edgeW * (isUnismaKind ? 0.42 : 0.34));
+          let halfD = Math.max(isUnismaKind ? 3.5 : 2.5, edgeD * 0.24);
+          let shiftX = 0;
+          let shiftZ = -edgeD * 0.16;
+
+          const nearestRoad = this.findNearestRoadPoint(
+            b.cx,
+            b.cz,
+            Math.max(edgeW, edgeD) * 0.95 + 24
+          );
+          if (nearestRoad) {
+            const wx = nearestRoad.x - b.cx;
+            const wz = nearestRoad.z - b.cz;
+            const localX = wx * cos + wz * sin;
+            const localZ = -wx * sin + wz * cos;
+            if (Math.abs(localX) > Math.abs(localZ)) {
+              // Road runs along local +/-X side: trim and push collider away from that side
+              halfW = Math.max(isUnismaKind ? 3.5 : 2.5, edgeW * 0.24);
+              halfD = Math.max(isUnismaKind ? 4.0 : 3.0, edgeD * (isUnismaKind ? 0.42 : 0.34));
+              shiftX = localX >= 0 ? -edgeW * 0.16 : edgeW * 0.16;
+              shiftZ = 0;
+            } else {
+              // Road runs along local +/-Z side: trim and push collider away from that side
+              shiftX = 0;
+              shiftZ = localZ >= 0 ? -edgeD * 0.16 : edgeD * 0.16;
+            }
+          }
+
           const rotPts = [
-            { x: -halfW, z: -halfD },
-            { x: halfW, z: -halfD },
-            { x: halfW, z: halfD },
-            { x: -halfW, z: halfD },
+            { x: shiftX - halfW, z: shiftZ - halfD },
+            { x: shiftX + halfW, z: shiftZ - halfD },
+            { x: shiftX + halfW, z: shiftZ + halfD },
+            { x: shiftX - halfW, z: shiftZ + halfD },
           ].map((c) => ({
             x: b.cx + (c.x * cos - c.z * sin),
             z: b.cz + (c.x * sin + c.z * cos),
@@ -5814,6 +5852,7 @@ export class KampungEngine {
             maxX: pMaxX,
             minZ: pMinZ,
             maxZ: pMaxZ,
+            allowRoadPass: true,
           });
         } else if (b.polygon.length >= 3) {
           this.colliders.push({
@@ -9415,6 +9454,46 @@ export class KampungEngine {
     }
   }
 
+  private findNearestRoadPoint(
+    px: number,
+    pz: number,
+    maxDist: number
+  ): { x: number; z: number; dist: number } | null {
+    const segs = this.walkableRoadSegs;
+    let bestDistSq = maxDist * maxDist;
+    let bestX = 0;
+    let bestZ = 0;
+    let found = false;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const dx = s.bx - s.ax;
+      const dz = s.bz - s.az;
+      const lenSq = dx * dx + dz * dz;
+      const t =
+        lenSq < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - s.ax) * dx + (pz - s.az) * dz) / lenSq));
+      const qx = s.ax + t * dx;
+      const qz = s.az + t * dz;
+      const dSq = (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestX = qx;
+        bestZ = qz;
+        found = true;
+      }
+    }
+    return found ? { x: bestX, z: bestZ, dist: Math.sqrt(bestDistSq) } : null;
+  }
+
+  private isPointOnWalkableRoad(x: number, z: number): boolean {
+    const segs = this.walkableRoadSegs;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      if (pointToSegmentDistSq(x, z, s.ax, s.az, s.bx, s.bz) <= s.halfWidthSq) return true;
+    }
+    return false;
+  }
+
   private collidersCheckSlide(x: number, z: number) {
     const pad = 0.34;
     if (Math.abs(x) > this.map.radius - 1 || Math.abs(z) > this.map.radius - 1) return true;
@@ -9423,6 +9502,7 @@ export class KampungEngine {
       if (x + pad < c.minX || x - pad > c.maxX || z + pad < c.minZ || z - pad > c.maxZ) {
         return false;
       }
+      if (c.allowRoadPass && this.isPointOnWalkableRoad(x, z)) return false;
       if (c.kind === 'box') return true;
       if (pointInPolygon(x, z, c.points)) return true;
       const pts = c.points;
