@@ -1625,7 +1625,7 @@ export class KampungEngine {
         box.getCenter(center);
       }
       const distCam = center.distanceTo(this.camera.position);
-      if (distCam > 140) continue;
+      if (distCam > 240) continue;
       proj.copy(center).project(this.camera);
       if (proj.z < -1 || proj.z > 1) continue;
       const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
@@ -5688,6 +5688,87 @@ export class KampungEngine {
         ) {
           const halfW = ov.kind === 'balai_rt' ? Math.max(4.2, bw * 0.42) : Math.max(2.3, bw * 0.36);
           const halfD = ov.kind === 'balai_rt' ? Math.max(3.5, bd * 0.42) : Math.max(2.0, bd * 0.36);
+          const cos = Math.cos(-buildingRotY);
+          const sin = Math.sin(-buildingRotY);
+          const rotPts = [
+            { x: -halfW, z: -halfD },
+            { x: halfW, z: -halfD },
+            { x: halfW, z: halfD },
+            { x: -halfW, z: halfD },
+          ].map((c) => ({
+            x: b.cx + (c.x * cos - c.z * sin),
+            z: b.cz + (c.x * sin + c.z * cos),
+          }));
+          let pMinX = Infinity;
+          let pMaxX = -Infinity;
+          let pMinZ = Infinity;
+          let pMaxZ = -Infinity;
+          for (const rp of rotPts) {
+            if (rp.x < pMinX) pMinX = rp.x;
+            if (rp.x > pMaxX) pMaxX = rp.x;
+            if (rp.z < pMinZ) pMinZ = rp.z;
+            if (rp.z > pMaxZ) pMaxZ = rp.z;
+          }
+          this.colliders.push({
+            kind: 'poly',
+            points: rotPts,
+            minX: pMinX,
+            maxX: pMaxX,
+            minZ: pMinZ,
+            maxZ: pMaxZ,
+          });
+        } else if (effectiveKind === 'unisma') {
+          // Leave the front road, sidewalk, twin arched gates, and courtyard freely walkable
+          const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          const poly2 = b.polygon[2];
+          const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+          const halfW = Math.max(4.0, edgeW * 0.42);
+          const halfD = Math.max(3.5, edgeD * 0.27);
+          const backShiftZ = -edgeD * 0.16;
+          const cos = Math.cos(-buildingRotY);
+          const sin = Math.sin(-buildingRotY);
+          const rotPts = [
+            { x: -halfW, z: backShiftZ - halfD },
+            { x: halfW, z: backShiftZ - halfD },
+            { x: halfW, z: backShiftZ + halfD },
+            { x: -halfW, z: backShiftZ + halfD },
+          ].map((c) => ({
+            x: b.cx + (c.x * cos - c.z * sin),
+            z: b.cz + (c.x * sin + c.z * cos),
+          }));
+          let pMinX = Infinity;
+          let pMaxX = -Infinity;
+          let pMinZ = Infinity;
+          let pMaxZ = -Infinity;
+          for (const rp of rotPts) {
+            if (rp.x < pMinX) pMinX = rp.x;
+            if (rp.x > pMaxX) pMaxX = rp.x;
+            if (rp.z < pMinZ) pMinZ = rp.z;
+            if (rp.z > pMaxZ) pMaxZ = rp.z;
+          }
+          this.colliders.push({
+            kind: 'poly',
+            points: rotPts,
+            minX: pMinX,
+            maxX: pMaxX,
+            minZ: pMinZ,
+            maxZ: pMaxZ,
+          });
+        } else if (
+          ov?.kind === 'aset_3d' &&
+          (() => {
+            const rawStyle = typeof ov.style === 'string' ? ov.style.trim() : '';
+            const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
+            const spec = getCatalogModel(modelId);
+            return Boolean(spec && (spec.custom || spec.category === 'gedung') && (bw >= 12 || bd >= 12));
+          })()
+        ) {
+          // Shrink collider inward for large GLB/campus assets so front paths & contain-mode margins stay walkable
+          const edgeW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          const poly2 = b.polygon[2];
+          const edgeD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+          const halfW = Math.max(3.0, edgeW * 0.36);
+          const halfD = Math.max(2.5, edgeD * 0.28);
           const cos = Math.cos(-buildingRotY);
           const sin = Math.sin(-buildingRotY);
           const rotPts = [

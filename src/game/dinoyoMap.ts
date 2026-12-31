@@ -404,11 +404,11 @@ export function mergeCustomBuildingsIntoMap(
   customBuildings.forEach((cb, idx) => {
     const cx = Math.round((cb.lon - base.center.lon) * lonScale * 100) / 100;
     const cz = Math.round(-(cb.lat - base.center.lat) * latScale * 100) / 100;
-    if (Math.abs(cx) > 220 || Math.abs(cz) > 220) return;
+    if (Math.abs(cx) > 600 || Math.abs(cz) > 600) return;
 
-    const w = Math.min(80, Math.max(0.8, cb.width || 8.5));
-    const d = Math.min(80, Math.max(0.6, cb.depth || 7));
-    const h = Math.min(30, Math.max(0.5, cb.height || 4.2));
+    const w = Math.min(300, Math.max(0.8, cb.width || 8.5));
+    const d = Math.min(300, Math.max(0.6, cb.depth || 7));
+    const h = Math.min(100, Math.max(0.5, cb.height || 4.2));
     const rotDeg = Number.isFinite(cb.rotDeg) ? cb.rotDeg : 0;
 
     let finalCx = cx;

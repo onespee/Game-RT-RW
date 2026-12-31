@@ -771,7 +771,22 @@ export function FullMapModal({
       color: cb.color ?? '',
     });
     setMode('place_building');
-    leafletRef.current?.panTo([cb.lat, cb.lon], { animate: true });
+    const lmap = leafletRef.current;
+    if (lmap) {
+      if (cb.width >= 40 || cb.depth >= 40) {
+        const halfLat = Math.max(cb.depth, 30) / 2 / 111320;
+        const halfLon = Math.max(cb.width, 30) / 2 / (111320 * Math.cos((cb.lat * Math.PI) / 180));
+        lmap.fitBounds(
+          [
+            [cb.lat - halfLat * 1.4, cb.lon - halfLon * 1.4],
+            [cb.lat + halfLat * 1.4, cb.lon + halfLon * 1.4],
+          ],
+          { animate: true, padding: [60, 60], maxZoom: 19 }
+        );
+      } else {
+        lmap.panTo([cb.lat, cb.lon], { animate: true });
+      }
+    }
   };
   const onEditCustomBuildingRef = useRef(openEditBuilding);
   onEditCustomBuildingRef.current = openEditBuilding;
@@ -1144,6 +1159,7 @@ export function FullMapModal({
         }
         const cb = customBuildings.find((item) => item.id === b.id);
         if (cb) {
+          L.DomEvent.stopPropagation(ev);
           onEditCustomBuildingRef.current(cb);
           return;
         }
@@ -3041,11 +3057,39 @@ export function FullMapModal({
 
                   {draftBuilding.kind !== 'pju' && buildingShapeMode === 'rect' && (
                     <div className="rounded-xl border border-white/12 bg-[#0f141a]/90 p-2 space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] text-white/75">
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-white/75">
                         <span className="font-bold text-[#fde68a]">Ukuran Custom</span>
                         <span className="font-mono text-[9.5px] text-white/60">
                           {draftBuilding.width} × {draftBuilding.depth} × {draftBuilding.height} m
                         </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[9.5px] text-white/60 mr-auto">Skala Proporsional:</span>
+                        {([
+                          { label: '-15%', factor: 0.85 },
+                          { label: '+15%', factor: 1.15 },
+                          { label: '+25%', factor: 1.25 },
+                        ] as const).map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() =>
+                              setDraftBuilding((prev) => {
+                                if (!prev) return null;
+                                const round1 = (v: number) => Math.round(v * 10) / 10;
+                                return {
+                                  ...prev,
+                                  width: round1(Math.min(300, Math.max(0.8, prev.width * preset.factor))),
+                                  depth: round1(Math.min(300, Math.max(0.6, prev.depth * preset.factor))),
+                                  height: round1(Math.min(100, Math.max(0.5, prev.height * preset.factor))),
+                                };
+                              })
+                            }
+                            className="rounded-md border border-[#fde68a]/35 bg-[#fde68a]/12 px-2 py-0.5 text-[9.5px] font-bold text-[#fde68a] hover:bg-[#fde68a]/25 active:scale-95"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
                       </div>
                       <label className="flex items-center gap-2 text-[10px] text-white/80">
                         <span className="w-16 shrink-0 font-semibold">Lebar (m)</span>
@@ -3071,7 +3115,7 @@ export function FullMapModal({
                             const val = Math.min(300, Math.max(0.8, Number(e.target.value) || 0.8));
                             setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
                           }}
-                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                          className="h-6 w-14 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
                         />
                       </label>
                       <label className="flex items-center gap-2 text-[10px] text-white/80">
@@ -3098,7 +3142,7 @@ export function FullMapModal({
                             const val = Math.min(300, Math.max(0.6, Number(e.target.value) || 0.6));
                             setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
                           }}
-                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                          className="h-6 w-14 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
                         />
                       </label>
                       <label className="flex items-center gap-2 text-[10px] text-white/80">
@@ -3125,7 +3169,7 @@ export function FullMapModal({
                             const val = Math.min(100, Math.max(0.5, Number(e.target.value) || 0.5));
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
                           }}
-                          className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
+                          className="h-6 w-14 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
                         />
                       </label>
                     </div>
