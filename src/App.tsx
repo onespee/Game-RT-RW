@@ -5958,22 +5958,20 @@ export default function App() {
                                 onClick={() => {
                                   audio.unlock();
                                   audio.playTap();
-                                  setHideBuildingLabels((prev) => {
-                                    const next = !prev;
-                                    try {
-                                      localStorage.setItem(
-                                        'oyi_hide_building_labels_v1',
-                                        next ? '1' : '0'
-                                      );
-                                    } catch {
-                                      // ignore storage quota errors
-                                    }
-                                    engineRef.current?.setLabelVisibility(
-                                      next || filmingCleanLabels,
-                                      hideCharacterLabels || filmingCleanLabels
+                                  const next = !hideBuildingLabels;
+                                  setHideBuildingLabels(next);
+                                  try {
+                                    localStorage.setItem(
+                                      'oyi_hide_building_labels_v1',
+                                      next ? '1' : '0'
                                     );
-                                    return next;
-                                  });
+                                  } catch {
+                                    // ignore storage quota errors
+                                  }
+                                  engineRef.current?.setLabelVisibility(
+                                    next || filmingCleanLabels,
+                                    hideCharacterLabels || filmingCleanLabels
+                                  );
                                 }}
                                 aria-pressed={hideBuildingLabels}
                                 title={
@@ -6001,22 +5999,20 @@ export default function App() {
                                 onClick={() => {
                                   audio.unlock();
                                   audio.playTap();
-                                  setHideCharacterLabels((prev) => {
-                                    const next = !prev;
-                                    try {
-                                      localStorage.setItem(
-                                        'oyi_hide_char_labels_v1',
-                                        next ? '1' : '0'
-                                      );
-                                    } catch {
-                                      // ignore storage quota errors
-                                    }
-                                    engineRef.current?.setLabelVisibility(
-                                      hideBuildingLabels || filmingCleanLabels,
-                                      next || filmingCleanLabels
+                                  const next = !hideCharacterLabels;
+                                  setHideCharacterLabels(next);
+                                  try {
+                                    localStorage.setItem(
+                                      'oyi_hide_char_labels_v1',
+                                      next ? '1' : '0'
                                     );
-                                    return next;
-                                  });
+                                  } catch {
+                                    // ignore storage quota errors
+                                  }
+                                  engineRef.current?.setLabelVisibility(
+                                    hideBuildingLabels || filmingCleanLabels,
+                                    next || filmingCleanLabels
+                                  );
                                 }}
                                 aria-pressed={hideCharacterLabels}
                                 title={
