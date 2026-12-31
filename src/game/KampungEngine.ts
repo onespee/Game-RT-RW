@@ -2803,6 +2803,12 @@ export class KampungEngine {
     this.applyLabelVisibility(false);
   }
 
+  public setLabelVisibility(hideBuildings: boolean, hideChars: boolean) {
+    this.state.hideBuildingLabels = Boolean(hideBuildings);
+    this.state.hideCharacterLabels = Boolean(hideChars);
+    this.applyLabelVisibility(true);
+  }
+
   private applyLabelVisibility(force = false) {
     const hideBuildings = Boolean(this.state.hideBuildingLabels);
     const hideChars = Boolean(this.state.hideCharacterLabels);
@@ -2816,17 +2822,12 @@ export class KampungEngine {
     this.lastHideBuildingLabels = hideBuildings;
     this.lastHideCharacterLabels = hideChars;
 
-    this.worldGroup.traverse((obj) => {
+    this.scene.traverse((obj) => {
       const kind = obj.userData?.labelKind;
       if (kind === 'building') {
         obj.visible = !hideBuildings;
       } else if (kind === 'character') {
         obj.visible = !hideChars;
-      }
-    });
-    this.damageGroup.traverse((obj) => {
-      if (obj.userData?.labelKind === 'building') {
-        obj.visible = !hideBuildings;
       }
     });
     for (const sp of this.damageSprites) {
@@ -2840,6 +2841,12 @@ export class KampungEngine {
     }
     if (this.activeThreat) {
       this.activeThreat.marker.visible = !hideChars;
+    }
+    if (hideChars) {
+      this.guideArrow.visible = false;
+    }
+    if (hideBuildings && hideChars) {
+      this.beaconGroup.visible = false;
     }
   }
 
@@ -7902,6 +7909,8 @@ export class KampungEngine {
         );
         halo.rotation.x = -Math.PI / 2;
         halo.position.y = 0.028;
+        halo.userData.labelKind = 'character';
+        halo.visible = !this.state.hideCharacterLabels;
         rig.root.add(halo);
 
         const labelText = isFounder ? `★ Pendiri · ${p.name}` : p.name;
@@ -9107,8 +9116,12 @@ export class KampungEngine {
       }
     }
 
-    // Active mission beacon + player GPS directional arrow (hidden during cinematic filming)
-    if (this.state.beaconTarget && this.state.screen === 'playing' && !this.cinematic.active) {
+    // Active mission beacon + player GPS directional arrow (hidden during cinematic filming or no-label mode)
+    const hideBeaconForClean =
+      this.cinematic.active ||
+      (Boolean(this.state.hideBuildingLabels) && Boolean(this.state.hideCharacterLabels));
+    const hideArrowForClean = this.cinematic.active || Boolean(this.state.hideCharacterLabels);
+    if (this.state.beaconTarget && this.state.screen === 'playing' && !hideBeaconForClean) {
       const tx = this.state.beaconTarget.x * this.worldScale;
       const tz = this.state.beaconTarget.z * this.worldScale;
       const dist = Math.hypot(tx - this.playerX, tz - this.playerZ);
@@ -9120,7 +9133,7 @@ export class KampungEngine {
       this.beaconArrow.position.y = 5.4 + Math.sin(elapsed * 3.6) * 0.45;
       this.beaconArrow.rotation.y += dt * 1.8;
 
-      if (dist > 3.2 && !this.state.dialogueNpcId && !this.state.phoneOpen) {
+      if (dist > 3.2 && !this.state.dialogueNpcId && !this.state.phoneOpen && !hideArrowForClean) {
         const ang = Math.atan2(tx - this.playerX, tz - this.playerZ);
         const headH = this.playerRig?.headHeight ?? 1.72;
         this.guideArrow.visible = true;
@@ -10138,6 +10151,11 @@ export class KampungEngine {
     this.pmrem.dispose();
     disposeNonSharedResources(this.scene);
     this.renderer.dispose();
+    try {
+      this.renderer.forceContextLoss();
+    } catch {
+      // ignore if browser already lost context
+    }
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

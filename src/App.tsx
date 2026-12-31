@@ -50,7 +50,7 @@ import {
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
 import { FilmingStudioBar } from './components/FilmingStudioModal';
-import { LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
+import { HardRefreshGuide, LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
 import type { PerfDebugStats } from './game/KampungEngine';
 import {
   HORIZON_CREDIT,
@@ -473,6 +473,8 @@ export default function App() {
   const engineRef = useRef<KampungEngine | null>(null);
   const [engineWanted, setEngineWanted] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
+  const [engineLoadError, setEngineLoadError] = useState<string | null>(null);
+  const [loadingSlow, setLoadingSlow] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const pendingReloadPosRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
   const screenRef = useRef<'title' | 'playing' | 'summary'>('title');
@@ -1636,9 +1638,14 @@ export default function App() {
     );
     mpRef.current = mp;
 
-    void import('./game/KampungEngine').then(({ KampungEngine: EngineCtor }) => {
-      if (disposed || !mountRef.current) return;
-      const engine = new EngineCtor(
+    setEngineLoadError(null);
+    setLoadingSlow(false);
+    void import('./game/KampungEngine')
+      .then(({ KampungEngine: EngineCtor }) => {
+        if (disposed || !mountRef.current) return;
+        let engine: KampungEngine;
+        try {
+          engine = new EngineCtor(
         mountRef.current,
         mapData,
         {
@@ -1722,8 +1729,39 @@ export default function App() {
           yaw: restorePos?.yaw ?? Math.PI,
         });
       }
-      setEngineReady(true);
-    });
+        setEngineReady(true);
+        } catch (err) {
+          if (disposed) return;
+          console.error('[KampungEngine] init failed:', err);
+          setEngineLoadError(
+            err instanceof Error
+              ? `Gagal menyiapkan 3D: ${err.message}`
+              : 'Gagal menyiapkan tampilan 3D di perangkat ini.'
+          );
+        }
+      })
+      .catch((err) => {
+        if (disposed) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/dynamically imported module|ChunkLoadError|Failed to fetch/i.test(msg)) {
+          try {
+            const key = 'oyi_engine_chunk_retry_v1';
+            if (!sessionStorage.getItem(key)) {
+              sessionStorage.setItem(key, '1');
+              const url = new URL(window.location.href);
+              url.searchParams.set('_r', String(Date.now()));
+              window.location.replace(url.toString());
+              return;
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
+        console.error('[KampungEngine] import failed:', err);
+        setEngineLoadError(
+          'Modul game gagal dimuat (biasanya karena cache browser lama). Silakan muat ulang paksa.'
+        );
+      });
 
     return () => {
       disposed = true;
@@ -1737,6 +1775,28 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engineWanted, reloadNonce]);
+
+  // Surface slow-load recovery controls & HP/PC hard-refresh guide if 3D init stalls > 10s
+  useEffect(() => {
+    if (!engineWanted || engineReady || contextLost || engineLoadError) {
+      setLoadingSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLoadingSlow(true);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [engineWanted, engineReady, contextLost, engineLoadError]);
+
+  const forceHardReload = useCallback(() => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('_r', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
+  }, []);
 
   // Push live remote player positions into Three.js engine
   useEffect(() => {
@@ -5278,17 +5338,20 @@ export default function App() {
     } catch {
       // ignore storage error
     }
-    // Only do a full browser reload if WebGL context actually crashed
-    if (contextLost) {
-      window.location.reload();
+    // Only do a full browser reload if WebGL context actually crashed or engine failed to load
+    if (contextLost || engineLoadError) {
+      forceHardReload();
       return;
     }
-    pendingReloadPosRef.current = {
-      x: telemetry.x,
-      z: telemetry.z,
-      yaw: telemetry.yaw,
-    };
-    setReloadNonce((n) => n + 1);
+    // Fast soft reload: keep existing WebGL context alive when healthy to prevent mobile black screens
+    if (!engineRef.current) {
+      pendingReloadPosRef.current = {
+        x: telemetry.x,
+        z: telemetry.z,
+        yaw: telemetry.yaw,
+      };
+      setReloadNonce((n) => n + 1);
+    }
     void Promise.all([
       loadBuildingOverrides(),
       fetchBuildingProposals(adminTokenRef.current),
@@ -5343,42 +5406,62 @@ export default function App() {
         {/* Dedicated Isolated WebGL Mount */}
         <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
-        {engineWanted && !engineReady && !contextLost && screen !== 'title' && (
-          <LoadingOverlay subtitle="Menyiapkan dunia 3D Dinoyo..." />
-        )}
-
-        {contextLost && (
-          <div className="pointer-events-auto absolute inset-0 z-[80] flex flex-col items-center justify-center bg-[#12161c] p-6 text-center">
-            <p className="font-display text-lg font-bold text-white">Tampilan 3D dijeda</p>
-            <p className="mt-1 max-w-[280px] text-xs text-white/65">
-              Perangkat sedang memulihkan konteks WebGL. Jika layar tetap hitam, ketuk tombol muat ulang di bawah.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={handleReloadGame}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#f2b705] px-4 py-2.5 text-xs font-extrabold text-[#12161c] shadow-lg hover:bg-[#fcd34d] active:scale-95"
-              >
-                <RotateCw className="h-4 w-4" />
-                Muat Ulang Game
-              </button>
-              {graphicsQuality !== 'rendah' && (
-                <button
-                  type="button"
-                  onClick={() => {
+        {engineWanted && !engineReady && !contextLost && (screen !== 'title' || engineLoadError) && (
+          <LoadingOverlay
+            subtitle="Menyiapkan dunia 3D Dinoyo..."
+            slow={loadingSlow}
+            errorMessage={engineLoadError}
+            onForceReload={forceHardReload}
+            onLowGraphics={
+              graphicsQuality !== 'rendah'
+                ? () => {
                     try {
                       localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, 'rendah');
                     } catch {
                       // ignore storage error
                     }
-                    window.location.reload();
-                  }}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 active:scale-95"
+                    forceHardReload();
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        {contextLost && (
+          <div className="pointer-events-auto absolute inset-0 z-[80] flex flex-col items-center justify-center bg-[#12161c] p-6 text-center">
+            <div className="flex w-full max-w-[340px] flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#18202c]/95 px-5 py-5 shadow-2xl">
+              <p className="font-display text-lg font-bold text-white">Tampilan 3D dijeda</p>
+              <p className="text-xs text-white/65">
+                Perangkat sedang memulihkan konteks WebGL. Jika layar tetap hitam, lakukan muat ulang paksa di bawah.
+              </p>
+              <HardRefreshGuide className="w-full" />
+              <div className="flex w-full flex-wrap items-center justify-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={forceHardReload}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#f2b705] px-4 py-2.5 text-xs font-extrabold text-[#12161c] shadow-lg hover:bg-[#fcd34d] active:scale-95"
                 >
-                  <SlidersHorizontal className="h-4 w-4" />
-                  Gunakan Mode Ringan
+                  <RotateCw className="h-4 w-4" />
+                  Muat Ulang Paksa
                 </button>
-              )}
+                {graphicsQuality !== 'rendah' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, 'rendah');
+                      } catch {
+                        // ignore storage error
+                      }
+                      forceHardReload();
+                    }}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 active:scale-95"
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                    Mode Ringan
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -5885,6 +5968,10 @@ export default function App() {
                                     } catch {
                                       // ignore storage quota errors
                                     }
+                                    engineRef.current?.setLabelVisibility(
+                                      next || filmingCleanLabels,
+                                      hideCharacterLabels || filmingCleanLabels
+                                    );
                                     return next;
                                   });
                                 }}
@@ -5924,6 +6011,10 @@ export default function App() {
                                     } catch {
                                       // ignore storage quota errors
                                     }
+                                    engineRef.current?.setLabelVisibility(
+                                      hideBuildingLabels || filmingCleanLabels,
+                                      next || filmingCleanLabels
+                                    );
                                     return next;
                                   });
                                 }}
@@ -6590,11 +6681,18 @@ export default function App() {
               hudHidden={filmingHudHidden}
               onHudHiddenChange={setFilmingHudHidden}
               cleanLabels={filmingCleanLabels}
-              onCleanLabelsChange={setFilmingCleanLabels}
+              onCleanLabelsChange={(clean) => {
+                setFilmingCleanLabels(clean);
+                engineRef.current?.setLabelVisibility(
+                  hideBuildingLabels || clean,
+                  hideCharacterLabels || clean
+                );
+              }}
               onClose={() => {
                 setFilmingOpen(false);
                 setFilmingHudHidden(false);
                 setFilmingCleanLabels(false);
+                engineRef.current?.setLabelVisibility(hideBuildingLabels, hideCharacterLabels);
               }}
               onNotify={(title, body, tone) => {
                 showToast({

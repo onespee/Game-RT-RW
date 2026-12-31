@@ -43,10 +43,32 @@
         <div style="font-size:11px;color:rgba(255,255,255,0.55);">
           Ngalam Suantai Sayang
         </div>
+        <div
+          id="nss-boot-help"
+          style="display:none;max-width:320px;margin-top:8px;padding:12px 14px;border-radius:14px;border:1px solid rgba(255,255,255,0.14);background:rgba(24,32,44,0.96);font-size:11px;line-height:1.45;color:rgba(255,255,255,0.78);text-align:left;"
+        >
+          <div style="font-weight:700;color:#fde047;margin-bottom:6px;text-align:center;">
+            Loading terlalu lama? Coba Hard Refresh:
+          </div>
+          <div style="margin-bottom:4px;"><b>PC Windows:</b> Ctrl + Shift + R</div>
+          <div style="margin-bottom:4px;"><b>PC Mac:</b> Cmd + Shift + R</div>
+          <div style="margin-bottom:4px;"><b>HP Android:</b> Menu &#8942; &rarr; Hapus data penjelajahan &rarr; Cache</div>
+          <div style="margin-bottom:8px;"><b>HP iPhone:</b> Pengaturan &rarr; Safari &rarr; Bersihkan Riwayat &amp; Data</div>
+          <button
+            type="button"
+            onclick="var u=new URL(location.href);u.searchParams.set('_r',Date.now());location.replace(u.toString());"
+            style="width:100%;padding:8px 12px;border:none;border-radius:10px;background:#f2b705;color:#12161c;font-weight:800;font-size:11.5px;cursor:pointer;"
+          >
+            Muat Ulang Paksa
+          </button>
+        </div>
       </div>
       <style>
         @keyframes nss-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       </style>
+      <script>
+        setTimeout(function(){var el=document.getElementById('nss-boot-help');if(el){el.style.display='block';}},10000);
+      </script>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
