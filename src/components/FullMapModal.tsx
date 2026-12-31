@@ -187,6 +187,7 @@ const KIND_COLOR: Record<string, string> = {
   warung_padang: '#991b1b',
   warung_tenda: '#ea580c',
   gerobak_jualan: '#2563eb',
+  unisma: '#15803d',
   gapura: '#ef4444',
   minimarket: '#0b5cab',
   billboard: '#f59e0b',
@@ -229,6 +230,7 @@ const KIND_BADGE: Record<string, string> = {
   warung_padang: 'PD',
   warung_tenda: 'WT',
   gerobak_jualan: 'GB',
+  unisma: 'UM',
   gapura: 'G',
   minimarket: 'I',
   billboard: 'B',
@@ -268,6 +270,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; defaultH: number }>
   { id: 'warung_padang', label: 'RM Padang', defaultH: 4.8 },
   { id: 'warung_tenda', label: 'W. Tenda', defaultH: 2.8 },
   { id: 'gerobak_jualan', label: 'Gerobak', defaultH: 2.2 },
+  { id: 'unisma', label: 'UNISMA', defaultH: 30 },
   { id: 'minimarket', label: 'Indomaret', defaultH: 5.0 },
   { id: 'musala', label: 'Masjid', defaultH: 5.4 },
   { id: 'balai_rt', label: 'Balai RT', defaultH: 5.0 },
@@ -319,6 +322,7 @@ const FACILITY_BEAUTIFY_KINDS = new Set<BuildingKind>([
   'warung_padang',
   'warung_tenda',
   'gerobak_jualan',
+  'unisma',
   'poskamling',
   'musala',
   'balai_rt',
@@ -404,8 +408,8 @@ function computePolygonMetrics(
   return {
     lat: Math.round(avgLat * 1000000) / 1000000,
     lon: Math.round(avgLon * 1000000) / 1000000,
-    width: Math.round(Math.min(80, Math.max(0.8, maxX - minX)) * 10) / 10,
-    depth: Math.round(Math.min(80, Math.max(0.6, maxZ - minZ)) * 10) / 10,
+    width: Math.round(Math.min(120, Math.max(0.8, maxX - minX)) * 10) / 10,
+    depth: Math.round(Math.min(120, Math.max(0.6, maxZ - minZ)) * 10) / 10,
   };
 }
 
@@ -728,6 +732,8 @@ export function FullMapModal({
   modeRef.current = mode;
   const boundaryRef = useRef<TerritoryPoint[] | undefined>(boundary);
   boundaryRef.current = boundary;
+  const isAdminRef = useRef<boolean>(isAdmin);
+  isAdminRef.current = isAdmin;
   const onSelectRef = useRef(onSelectBuilding);
   onSelectRef.current = onSelectBuilding;
   const onChangeCenterRef = useRef(onChangeCenter);
@@ -790,6 +796,7 @@ export function FullMapModal({
     }
     const activeBounds = boundaryRef.current;
     if (
+      !isAdminRef.current &&
       (modeRef.current === 'draw_road' || modeRef.current === 'place_building') &&
       activeBounds &&
       activeBounds.length >= MIN_BOUNDARY_POINTS &&
@@ -1315,6 +1322,7 @@ export function FullMapModal({
           const nLon = Math.round(ll.lng * 1000000) / 1000000;
           const activeBounds = boundaryRef.current;
           if (
+            !isAdminRef.current &&
             activeBounds &&
             activeBounds.length >= MIN_BOUNDARY_POINTS &&
             !isPointInsideBoundary({ lat: nLat, lon: nLon }, activeBounds)
@@ -1428,6 +1436,7 @@ export function FullMapModal({
         const nextLon = Math.round(ll.lng * 1000000) / 1000000;
         const activeBounds = boundaryRef.current;
         if (
+          !isAdminRef.current &&
           activeBounds &&
           activeBounds.length >= MIN_BOUNDARY_POINTS &&
           !isPointInsideBoundary({ lat: nextLat, lon: nextLon }, activeBounds)
@@ -1617,7 +1626,12 @@ export function FullMapModal({
       setFormError('Ketuk minimal 2 titik di peta untuk membentuk garis.');
       return;
     }
-    if (boundary && boundary.length >= MIN_BOUNDARY_POINTS && !arePointsInsideBoundary(draftPoints, boundary)) {
+    if (
+      !isAdmin &&
+      boundary &&
+      boundary.length >= MIN_BOUNDARY_POINTS &&
+      !arePointsInsideBoundary(draftPoints, boundary)
+    ) {
       setFormError('Semua titik jalur harus berada di dalam garis batas wilayah.');
       return;
     }
@@ -1706,6 +1720,7 @@ export function FullMapModal({
       return;
     }
     if (
+      !isAdmin &&
       boundary &&
       boundary.length >= MIN_BOUNDARY_POINTS &&
       !isPointInsideBoundary({ lat: draftBuilding.lat, lon: draftBuilding.lon }, boundary)
@@ -1724,6 +1739,7 @@ export function FullMapModal({
         ? draftPolyPoints
         : undefined;
     if (
+      !isAdmin &&
       activePoly &&
       boundary &&
       boundary.length >= MIN_BOUNDARY_POINTS &&
@@ -2998,9 +3014,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={0.5}
-                          max={30}
+                          max={60}
                           step={0.5}
-                          value={Math.min(30, Math.max(0.5, draftBuilding.height))}
+                          value={Math.min(60, Math.max(0.5, draftBuilding.height))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
@@ -3010,11 +3026,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.5}
-                          max={30}
+                          max={60}
                           step={0.5}
                           value={draftBuilding.height}
                           onChange={(e) => {
-                            const val = Math.min(30, Math.max(0.5, Number(e.target.value) || 0.5));
+                            const val = Math.min(60, Math.max(0.5, Number(e.target.value) || 0.5));
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3036,9 +3052,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={1}
-                          max={80}
+                          max={120}
                           step={0.5}
-                          value={Math.min(80, Math.max(1, draftBuilding.width))}
+                          value={Math.min(120, Math.max(1, draftBuilding.width))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
@@ -3048,11 +3064,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.8}
-                          max={80}
+                          max={120}
                           step={0.5}
                           value={draftBuilding.width}
                           onChange={(e) => {
-                            const val = Math.min(80, Math.max(0.8, Number(e.target.value) || 0.8));
+                            const val = Math.min(120, Math.max(0.8, Number(e.target.value) || 0.8));
                             setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3063,9 +3079,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={1}
-                          max={80}
+                          max={120}
                           step={0.5}
-                          value={Math.min(80, Math.max(1, draftBuilding.depth))}
+                          value={Math.min(120, Math.max(1, draftBuilding.depth))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
@@ -3075,11 +3091,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.6}
-                          max={80}
+                          max={120}
                           step={0.5}
                           value={draftBuilding.depth}
                           onChange={(e) => {
-                            const val = Math.min(80, Math.max(0.6, Number(e.target.value) || 0.6));
+                            const val = Math.min(120, Math.max(0.6, Number(e.target.value) || 0.6));
                             setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3090,9 +3106,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={0.5}
-                          max={30}
+                          max={60}
                           step={0.5}
-                          value={Math.min(30, Math.max(0.5, draftBuilding.height))}
+                          value={Math.min(60, Math.max(0.5, draftBuilding.height))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
@@ -3102,11 +3118,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.5}
-                          max={30}
+                          max={60}
                           step={0.5}
                           value={draftBuilding.height}
                           onChange={(e) => {
-                            const val = Math.min(30, Math.max(0.5, Number(e.target.value) || 0.5));
+                            const val = Math.min(60, Math.max(0.5, Number(e.target.value) || 0.5));
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3236,6 +3252,7 @@ export function FullMapModal({
                                 const nextLon =
                                   Math.round((prev.lon + east / lonScale) * 1000000) / 1000000;
                                 if (
+                                  !isAdmin &&
                                   boundary &&
                                   boundary.length >= MIN_BOUNDARY_POINTS &&
                                   !isPointInsideBoundary({ lat: nextLat, lon: nextLon }, boundary)

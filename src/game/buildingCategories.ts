@@ -63,6 +63,7 @@ export const BUILDING_KIND_CATEGORY: Record<BuildingKind, BuildingCategoryId> = 
   poskamling: 'fasum',
   gapura: 'fasum',
   billboard: 'fasum',
+  unisma: 'fasum',
 
   jembatan: 'taman_jalan',
   jembatan_penyeberangan: 'taman_jalan',
@@ -107,6 +108,7 @@ const SEARCH_ALIASES: Partial<Record<BuildingKind, string>> = {
   poskamling: 'pos kamling ronda kentongan hansip',
   gapura: 'gapura gerbang gang masuk',
   billboard: 'billboard reklame iklan spanduk',
+  unisma: 'unisma universitas islam malang kampus dome pascasarjana kantor pusat gedung kuliah',
   jembatan: 'jembatan sungai',
   jembatan_penyeberangan: 'jpo jembatan penyeberangan',
   keramba_ikan: 'ikan keramba ternak kolam',

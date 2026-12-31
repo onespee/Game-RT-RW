@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createDynamicSignTexture, ProceduralTextures } from './textures';
 import type { BuildingKind } from './types';
+import { buildUnismaCampus } from './unismaModel';
 
 export type CommercialKind =
   | 'resto'
@@ -23,7 +24,8 @@ export type CommercialKind =
   | 'warung_bahari'
   | 'warung_padang'
   | 'warung_tenda'
-  | 'gerobak_jualan';
+  | 'gerobak_jualan'
+  | 'unisma';
 
 export interface CommercialMeta {
   defaultLabel: string;
@@ -379,6 +381,22 @@ export const COMMERCIAL_META: Record<CommercialKind, CommercialMeta> = {
     shortLabel: 'Gerobak',
     placeholder: 'Nama dagangan (default: Gerobak Jualan)',
   },
+  unisma: {
+    defaultLabel: 'KAMPUS UNISMA',
+    subtitle: 'Universitas Islam Malang · Tanpa Jalan Raya',
+    accentHex: '#15803d',
+    secondaryHex: '#f8fafc',
+    wallHex: 0xebeef2,
+    lightHex: 0xfef3c7,
+    signTextHex: '#fef08a',
+    signBorderHex: '#16a34a',
+    defaultW: 46.0,
+    defaultD: 30.0,
+    defaultH: 30.0,
+    badgeLetter: 'UM',
+    shortLabel: 'UNISMA',
+    placeholder: 'Nama kampus (default: UNISMA)',
+  },
 };
 
 export const COMMERCIAL_KINDS = new Set<CommercialKind>(
@@ -581,6 +599,11 @@ export function buildCommercialBuilding(
   const accentCol = new THREE.Color(accentHex);
   const accentNum = accentCol.getHex();
   const secondaryCol = new THREE.Color(meta.secondaryHex);
+
+  if (kind === 'unisma') {
+    const campusGroup = buildUnismaCampus(width, depth, height, customLabel);
+    return { group: campusGroup, lampBulbs: [], lightHex: meta.lightHex };
+  }
 
   // Open-air non-permanent structures: Warung Tenda & Gerobak Jualan
   if (kind === 'gerobak_jualan') {

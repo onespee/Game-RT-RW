@@ -595,6 +595,13 @@ export const BUILDING_REWARDS: Record<
     sender: 'Paguyuban PKL',
     guyub: 8,
   },
+  unisma: {
+    reward: 80000,
+    label: 'Kampus UNISMA',
+    shortLabel: 'UNISMA',
+    sender: 'Rektorat & Warga',
+    guyub: 28,
+  },
   gapura: {
     reward: 30000,
     label: 'Gapura Merah-Putih',
@@ -1039,7 +1046,7 @@ export function computeThreatReadiness(
       kind === 'gerobak_jualan'
     ) {
       businessCount++;
-    } else if (kind === 'balai_rt' || kind === 'poskamling' || kind === 'musala') {
+    } else if (kind === 'balai_rt' || kind === 'poskamling' || kind === 'musala' || kind === 'unisma') {
       civicCount++;
       if (kind === 'poskamling') hasPoskamling = true;
     } else if (kind === 'aset_3d') {

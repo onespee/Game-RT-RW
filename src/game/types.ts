@@ -120,6 +120,7 @@ export type BuildingKind =
   | 'warung_padang'
   | 'warung_tenda'
   | 'gerobak_jualan'
+  | 'unisma'
   | 'gapura'
   | 'minimarket'
   | 'billboard'

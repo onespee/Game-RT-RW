@@ -93,6 +93,7 @@ const KIND_LABEL: Record<string, string> = {
   warung_padang: 'Warung Masakan Padang',
   warung_tenda: 'Warung Tenda (Non Permanen)',
   gerobak_jualan: 'Gerobak Jualan',
+  unisma: 'Kampus UNISMA',
   gapura: 'Gapura Gang',
   minimarket: 'Indomaret / Minimarket',
   billboard: 'Billboard Jalan',

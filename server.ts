@@ -72,6 +72,7 @@ const ALLOWED_KINDS = new Set([
   'warung_padang',
   'warung_tenda',
   'gerobak_jualan',
+  'unisma',
   'gapura',
   'minimarket',
   'billboard',
@@ -390,6 +391,7 @@ const BUILDING_REWARD_SERVER: Record<string, number> = {
   warung_padang: 42000,
   warung_tenda: 18000,
   gerobak_jualan: 12000,
+  unisma: 80000,
   jembatan: 35000,
   jembatan_penyeberangan: 45000,
   keramba_ikan: 30000,
@@ -3002,7 +3004,8 @@ async function startServer() {
     };
 
     const { code, data } = readRoomData(body.room ?? req.query.room);
-    if (!arePointsInsideBoundaryServer(points, data.boundary)) {
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!isAdmin && !arePointsInsideBoundaryServer(points, data.boundary)) {
       res.status(400).json({
         error: 'Jalur melewati garis batas wilayah! Gambar di dalam batas atau revisi garis di Peta.',
       });
@@ -3141,9 +3144,9 @@ async function startServer() {
       return;
     }
 
-    const width = Number.isFinite(rawW) ? Math.min(80, Math.max(0.8, rawW)) : 8.5;
-    const depth = Number.isFinite(rawD) ? Math.min(80, Math.max(0.6, rawD)) : 7;
-    const height = Number.isFinite(rawH) ? Math.min(30, Math.max(0.5, rawH)) : 4.2;
+    const width = Number.isFinite(rawW) ? Math.min(120, Math.max(0.8, rawW)) : 8.5;
+    const depth = Number.isFinite(rawD) ? Math.min(120, Math.max(0.6, rawD)) : 7;
+    const height = Number.isFinite(rawH) ? Math.min(60, Math.max(0.5, rawH)) : 4.2;
     const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
     const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
     const style = sanitizeBridgeStyle(body.style);
@@ -3197,19 +3200,21 @@ async function startServer() {
     };
 
     const { code, data } = readRoomData(body.room ?? req.query.room);
-    if (!isPointInsideBoundaryServer({ lat: building.lat, lon: building.lon }, data.boundary)) {
-      res.status(400).json({
-        error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
-      });
-      return;
-    }
-    if (building.polygon && data.boundary && data.boundary.length >= 3) {
-      const allInside = building.polygon.every((p) => isPointInsideBoundaryServer(p, data.boundary));
-      if (!allInside) {
+    if (!isAdmin) {
+      if (!isPointInsideBoundaryServer({ lat: building.lat, lon: building.lon }, data.boundary)) {
         res.status(400).json({
-          error: 'Semua titik garis bangunan harus berada di dalam batas wilayah.',
+          error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
         });
         return;
+      }
+      if (building.polygon && data.boundary && data.boundary.length >= 3) {
+        const allInside = building.polygon.every((p) => isPointInsideBoundaryServer(p, data.boundary));
+        if (!allInside) {
+          res.status(400).json({
+            error: 'Semua titik garis bangunan harus berada di dalam batas wilayah.',
+          });
+          return;
+        }
       }
     }
     const nextBuildings = [building, ...data.buildings].slice(0, 300);
@@ -3318,9 +3323,9 @@ async function startServer() {
       kind,
       lat: Math.round(rawLat * 1000000) / 1000000,
       lon: Math.round(rawLon * 1000000) / 1000000,
-      width: Number.isFinite(rawW) ? Math.round(Math.min(80, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
-      depth: Number.isFinite(rawD) ? Math.round(Math.min(80, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-      height: Number.isFinite(rawH) ? Math.round(Math.min(30, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
+      width: Number.isFinite(rawW) ? Math.round(Math.min(120, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
+      depth: Number.isFinite(rawD) ? Math.round(Math.min(120, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
+      height: Number.isFinite(rawH) ? Math.round(Math.min(60, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
       rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
       polygon: nextPolygon,
       imageUrl: nextImageUrl,
@@ -3329,19 +3334,22 @@ async function startServer() {
       createdById: prev.createdById,
       createdByName: prev.createdByName,
     };
-    if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
-      res.status(400).json({
-        error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
-      });
-      return;
-    }
-    if (updated.polygon && data.boundary && data.boundary.length >= 3) {
-      const allInside = updated.polygon.every((p) => isPointInsideBoundaryServer(p, data.boundary));
-      if (!allInside) {
+    const isAdmin = isTokenValid(extractBearerToken(req));
+    if (!isAdmin) {
+      if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
         res.status(400).json({
-          error: 'Semua titik garis bangunan harus berada di dalam batas wilayah.',
+          error: 'Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.',
         });
         return;
+      }
+      if (updated.polygon && data.boundary && data.boundary.length >= 3) {
+        const allInside = updated.polygon.every((p) => isPointInsideBoundaryServer(p, data.boundary));
+        if (!allInside) {
+          res.status(400).json({
+            error: 'Semua titik garis bangunan harus berada di dalam batas wilayah.',
+          });
+          return;
+        }
       }
     }
     current[idx] = updated;

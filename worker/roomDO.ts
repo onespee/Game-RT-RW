@@ -627,7 +627,8 @@ export class RoomDO extends DurableObject {
         createdAt: Date.now(),
       };
       const data = this.readRoomData();
-      if (!arePointsInsideBoundary(points, data.boundary)) {
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      if (!isAdmin && !arePointsInsideBoundary(points, data.boundary)) {
         return jsonError('Jalur melewati garis batas wilayah! Gambar di dalam batas atau revisi garis di Peta.', 400);
       }
       const nextRoads = [road, ...data.roads].slice(0, 200);
@@ -767,9 +768,9 @@ export class RoomDO extends DurableObject {
         return pts.length >= 3 ? pts : undefined;
       };
 
-      const width = Number.isFinite(rawW) ? Math.min(80, Math.max(0.8, rawW)) : 8.5;
-      const depth = Number.isFinite(rawD) ? Math.min(80, Math.max(0.6, rawD)) : 7;
-      const height = Number.isFinite(rawH) ? Math.min(30, Math.max(0.5, rawH)) : 4.2;
+      const width = Number.isFinite(rawW) ? Math.min(120, Math.max(0.8, rawW)) : 8.5;
+      const depth = Number.isFinite(rawD) ? Math.min(120, Math.max(0.6, rawD)) : 7;
+      const height = Number.isFinite(rawH) ? Math.min(60, Math.max(0.5, rawH)) : 4.2;
       const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
       const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
       const style = sanitizeBridgeStyle(body.style);
@@ -822,13 +823,15 @@ export class RoomDO extends DurableObject {
       };
 
       const data = this.readRoomData();
-      if (!isPointInsideBoundary({ lat: building.lat, lon: building.lon }, data.boundary)) {
-        return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
-      }
-      if (building.polygon && data.boundary && data.boundary.length >= 3) {
-        const allInside = building.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
-        if (!allInside) {
-          return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+      if (!isAdmin) {
+        if (!isPointInsideBoundary({ lat: building.lat, lon: building.lon }, data.boundary)) {
+          return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+        }
+        if (building.polygon && data.boundary && data.boundary.length >= 3) {
+          const allInside = building.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
+          if (!allInside) {
+            return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+          }
         }
       }
       const nextBuildings = [building, ...data.buildings].slice(0, 300);
@@ -949,9 +952,9 @@ export class RoomDO extends DurableObject {
         kind,
         lat: Math.round(rawLat * 1000000) / 1000000,
         lon: Math.round(rawLon * 1000000) / 1000000,
-        width: Number.isFinite(rawW) ? Math.round(Math.min(80, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
-        depth: Number.isFinite(rawD) ? Math.round(Math.min(80, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-        height: Number.isFinite(rawH) ? Math.round(Math.min(30, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
+        width: Number.isFinite(rawW) ? Math.round(Math.min(120, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
+        depth: Number.isFinite(rawD) ? Math.round(Math.min(120, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
+        height: Number.isFinite(rawH) ? Math.round(Math.min(60, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
         rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
         polygon: nextPolygon,
         imageUrl: nextImageUrl,
@@ -960,13 +963,15 @@ export class RoomDO extends DurableObject {
         createdById: prev.createdById,
         createdByName: prev.createdByName,
       };
-      if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
-        return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
-      }
-      if (updated.polygon && data.boundary && data.boundary.length >= 3) {
-        const allInside = updated.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
-        if (!allInside) {
-          return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+      if (!isAdmin) {
+        if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
+          return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
+        }
+        if (updated.polygon && data.boundary && data.boundary.length >= 3) {
+          const allInside = updated.polygon.every((p) => isPointInsideBoundary(p, data.boundary));
+          if (!allInside) {
+            return jsonError('Semua titik garis bangunan harus berada di dalam batas wilayah.', 400);
+          }
         }
       }
       current[idx] = updated;

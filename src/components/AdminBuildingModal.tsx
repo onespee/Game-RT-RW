@@ -76,6 +76,7 @@ const KIND_OPTIONS: Array<{ id: BuildingKind; label: string; note: string }> = [
   { id: 'warung_padang', label: 'Warung Masakan Padang', note: 'Atap gonjong + etalase rendang' },
   { id: 'warung_tenda', label: 'Warung Tenda', note: 'Tenda non permanen kaki lima' },
   { id: 'gerobak_jualan', label: 'Gerobak Jualan', note: 'Gerobak PKL beroda + kursi' },
+  { id: 'unisma', label: 'Kampus UNISMA', note: 'Kompleks kampus tanpa jalan raya (30m)' },
   { id: 'gapura', label: 'Gapura Gang', note: 'Gerbang masuk bisa dilewati' },
   { id: 'minimarket', label: 'Indomaret', note: 'Minimarket kanopi merah-biru-kuning' },
   { id: 'billboard', label: 'Billboard Jalan', note: 'Reklame tiang bisa pasang gambar' },
