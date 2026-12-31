@@ -63,6 +63,11 @@ const loader = new GLTFLoader();
 loader.setDRACOLoader(dracoLoader);
 
 const templateCache = new Map<string, Promise<CachedTemplateInfo | null>>();
+const resolvedBaseSizes = new Map<string, THREE.Vector3>();
+
+export function getCachedCatalogBaseSize(url: string): THREE.Vector3 | null {
+  return resolvedBaseSizes.get(url) ?? null;
+}
 
 const _matWorld = new THREE.Matrix4();
 const _normOffset = new THREE.Matrix4();
@@ -154,7 +159,9 @@ function loadTemplateInfo(url: string): Promise<CachedTemplateInfo | null> {
     loader.load(
       url,
       (gltf) => {
-        resolve(extractTemplateInfo(gltf.scene));
+        const info = extractTemplateInfo(gltf.scene);
+        resolvedBaseSizes.set(url, info.baseSize.clone());
+        resolve(info);
       },
       undefined,
       () => {

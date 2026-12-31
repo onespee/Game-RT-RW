@@ -47,6 +47,7 @@ import {
   createCatalogModelGroup,
   createInstancedCatalogBatch,
   disposeNonSharedResources,
+  getCachedCatalogBaseSize,
   InstancedBuildingMeta,
 } from './asiaAssets';
 import { getCatalogModel } from './modelCatalog';
@@ -2289,11 +2290,13 @@ export class KampungEngine {
         if (p.z > maxZ) maxZ = p.z;
       }
       const maxPolySpan = b.polygon.length > 0 ? Math.max(maxX - minX, maxZ - minZ) : 0;
-      const isCustomScaleParity =
+      const labelHint = `${ov?.label ?? ''} ${b.name ?? ''} ${ov?.style ?? ''}`.toLowerCase();
+      // Only expand UNISMA / giant campus buildings (>=45m) 1:1 with the 1.55x world so neighboring shops stay aligned
+      const isUnismaCampus =
         b.id.startsWith('cb_') &&
-        (ov?.kind === 'unisma' || ov?.kind === 'aset_3d' || b.height >= 10 || maxPolySpan >= 18);
-      const fpScale = isCustomScaleParity ? scale : b.landmarkType ? 1.0 : footprintScale;
-      const height = isCustomScaleParity ? b.height * scale : b.height;
+        (ov?.kind === 'unisma' || labelHint.includes('unisma') || maxPolySpan >= 45);
+      const fpScale = isUnismaCampus ? scale : b.landmarkType ? 1.0 : footprintScale;
+      const height = isUnismaCampus ? b.height * scale : b.height;
       return {
         ...b,
         cx,
@@ -4780,6 +4783,7 @@ export class KampungEngine {
         entries: CatalogInstanceEntry[];
       }
     >();
+    const catalogColliderRefits = new Map<string, Array<() => void>>();
     const indoCollector = new IndoInstanceCollector();
     const indoDetailDistSq = this.isLowRamMobile
       ? 26 * 26
@@ -5776,7 +5780,6 @@ export class KampungEngine {
         } else if (
           effectiveKind === 'unisma' ||
           (ov?.kind === 'aset_3d' &&
-            (bw >= 12 || bd >= 12) &&
             (() => {
               const rawStyle = typeof ov.style === 'string' ? ov.style.trim() : '';
               const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
@@ -5789,8 +5792,12 @@ export class KampungEngine {
               );
             })())
         ) {
-          // Keep front roads, sidewalks, gates, and courtyards walkable for UNISMA and large custom GLB campuses
           const isUnismaKind = effectiveKind === 'unisma';
+          const rawStyle = typeof ov?.style === 'string' ? ov.style.trim() : '';
+          const modelId = rawStyle.startsWith('glb:') ? rawStyle.slice(4) : rawStyle;
+          const spec = ov?.kind === 'aset_3d' ? getCatalogModel(modelId) : undefined;
+          const labelHint = `${ov?.label ?? ''} ${b.name ?? ''} ${modelId}`.toLowerCase();
+
           const isRectPoly = b.polygon.length === 4;
           const poly2 = b.polygon[2];
           const edgeW =
@@ -5801,62 +5808,113 @@ export class KampungEngine {
           const cos = Math.cos(-effRotY);
           const sin = Math.sin(-effRotY);
 
-          let halfW = Math.max(isUnismaKind ? 4.0 : 3.0, edgeW * (isUnismaKind ? 0.40 : 0.30));
-          let halfD = Math.max(isUnismaKind ? 3.5 : 2.5, edgeD * 0.20);
-          let shiftX = 0;
-          let shiftZ = -edgeD * 0.18;
-
-          const nearestRoad = this.findNearestRoadPoint(
-            b.cx,
-            b.cz,
-            Math.max(edgeW, edgeD) * 0.95 + 28
-          );
-          if (nearestRoad) {
-            const wx = nearestRoad.x - b.cx;
-            const wz = nearestRoad.z - b.cz;
-            const localX = wx * cos + wz * sin;
-            const localZ = -wx * sin + wz * cos;
-            if (Math.abs(localX) > Math.abs(localZ)) {
-              // Road runs along local +/-X side: trim and push collider away from that side
-              halfW = Math.max(isUnismaKind ? 3.5 : 2.5, edgeW * 0.20);
-              halfD = Math.max(isUnismaKind ? 4.0 : 3.0, edgeD * (isUnismaKind ? 0.40 : 0.30));
-              shiftX = localX >= 0 ? -edgeW * 0.18 : edgeW * 0.18;
-              shiftZ = 0;
-            } else {
-              // Road runs along local +/-Z side: trim and push collider away from that side
-              shiftX = 0;
-              shiftZ = localZ >= 0 ? -edgeD * 0.18 : edgeD * 0.18;
+          // Fit collider to the actual rendered contain-mode GLB footprint so empty padding stays walkable
+          let visW = edgeW;
+          let visD = edgeD;
+          if (spec && spec.fitMode !== 'stretch') {
+            const baseSize = getCachedCatalogBaseSize(spec.url);
+            if (baseSize) {
+              const targetH = Math.max(0.22, b.height || spec.height);
+              const fitS = Math.min(edgeW / baseSize.x, targetH / baseSize.y, edgeD / baseSize.z);
+              if (Number.isFinite(fitS) && fitS > 0) {
+                visW = Math.min(edgeW, baseSize.x * fitS);
+                visD = Math.min(edgeD, baseSize.z * fitS);
+              }
             }
           }
 
-          const rotPts = [
-            { x: shiftX - halfW, z: shiftZ - halfD },
-            { x: shiftX + halfW, z: shiftZ - halfD },
-            { x: shiftX + halfW, z: shiftZ + halfD },
-            { x: shiftX - halfW, z: shiftZ + halfD },
-          ].map((c) => ({
-            x: b.cx + (c.x * cos - c.z * sin),
-            z: b.cz + (c.x * sin + c.z * cos),
-          }));
-          let pMinX = Infinity;
-          let pMaxX = -Infinity;
-          let pMinZ = Infinity;
-          let pMaxZ = -Infinity;
-          for (const rp of rotPts) {
-            if (rp.x < pMinX) pMinX = rp.x;
-            if (rp.x > pMaxX) pMaxX = rp.x;
-            if (rp.z < pMinZ) pMinZ = rp.z;
-            if (rp.z > pMaxZ) pMaxZ = rp.z;
-          }
-          this.colliders.push({
+          const isCampusHero =
+            isUnismaKind || labelHint.includes('unisma') || edgeW >= 45 || edgeD >= 45;
+
+          const computePolyForDims = (visW: number, visD: number) => {
+            let halfW: number;
+            let halfD: number;
+            let shiftX = 0;
+            let shiftZ = 0;
+
+            if (isCampusHero) {
+              // Keep front roads, sidewalks, gates, and courtyards walkable for UNISMA and giant campuses
+              halfW = Math.max(3.5, visW * (isUnismaKind ? 0.40 : 0.34));
+              halfD = Math.max(3.0, visD * 0.20);
+              shiftZ = -visD * 0.18;
+
+              const nearestRoad = this.findNearestRoadPoint(
+                b.cx,
+                b.cz,
+                Math.max(edgeW, edgeD) * 0.95 + 28
+              );
+              if (nearestRoad) {
+                const wx = nearestRoad.x - b.cx;
+                const wz = nearestRoad.z - b.cz;
+                const localX = wx * cos + wz * sin;
+                const localZ = -wx * sin + wz * cos;
+                if (Math.abs(localX) > Math.abs(localZ)) {
+                  halfW = Math.max(3.0, visW * 0.20);
+                  halfD = Math.max(3.5, visD * (isUnismaKind ? 0.40 : 0.34));
+                  shiftX = localX >= 0 ? -visW * 0.18 : visW * 0.18;
+                  shiftZ = 0;
+                } else {
+                  shiftX = 0;
+                  shiftZ = localZ >= 0 ? -visD * 0.18 : visD * 0.18;
+                }
+              }
+            } else {
+              // Keep normal GLB building colliders strictly centered on the visible mesh (no invisible rear walls)
+              halfW = Math.max(1.5, visW * 0.40);
+              halfD = Math.max(1.5, visD * 0.40);
+            }
+
+            const rotPts = [
+              { x: shiftX - halfW, z: shiftZ - halfD },
+              { x: shiftX + halfW, z: shiftZ - halfD },
+              { x: shiftX + halfW, z: shiftZ + halfD },
+              { x: shiftX - halfW, z: shiftZ + halfD },
+            ].map((c) => ({
+              x: b.cx + (c.x * cos - c.z * sin),
+              z: b.cz + (c.x * sin + c.z * cos),
+            }));
+            let pMinX = Infinity;
+            let pMaxX = -Infinity;
+            let pMinZ = Infinity;
+            let pMaxZ = -Infinity;
+            for (const rp of rotPts) {
+              if (rp.x < pMinX) pMinX = rp.x;
+              if (rp.x > pMaxX) pMaxX = rp.x;
+              if (rp.z < pMinZ) pMinZ = rp.z;
+              if (rp.z > pMaxZ) pMaxZ = rp.z;
+            }
+            return { points: rotPts, minX: pMinX, maxX: pMaxX, minZ: pMinZ, maxZ: pMaxZ };
+          };
+
+          const initPoly = computePolyForDims(visW, visD);
+          const collider: PolyCollider = {
             kind: 'poly',
-            points: rotPts,
-            minX: pMinX,
-            maxX: pMaxX,
-            minZ: pMinZ,
-            maxZ: pMaxZ,
+            ...initPoly,
             allowRoadPass: true,
-          });
+          };
+          this.colliders.push(collider);
+
+          if (spec && spec.fitMode !== 'stretch' && !getCachedCatalogBaseSize(spec.url)) {
+            const targetUrl = spec.url;
+            const targetH = Math.max(0.22, b.height || spec.height);
+            const list = catalogColliderRefits.get(targetUrl) ?? [];
+            list.push(() => {
+              const baseSize = getCachedCatalogBaseSize(targetUrl);
+              if (!baseSize || !this.colliders.includes(collider)) return;
+              const fitS = Math.min(edgeW / baseSize.x, targetH / baseSize.y, edgeD / baseSize.z);
+              if (!Number.isFinite(fitS) || fitS <= 0) return;
+              const nextPoly = computePolyForDims(
+                Math.min(edgeW, baseSize.x * fitS),
+                Math.min(edgeD, baseSize.z * fitS)
+              );
+              collider.points = nextPoly.points;
+              collider.minX = nextPoly.minX;
+              collider.maxX = nextPoly.maxX;
+              collider.minZ = nextPoly.minZ;
+              collider.maxZ = nextPoly.maxZ;
+            });
+            catalogColliderRefits.set(targetUrl, list);
+          }
         } else if (b.polygon.length >= 3) {
           this.colliders.push({
             kind: 'poly',
@@ -6803,10 +6861,18 @@ export class KampungEngine {
     for (const batch of catalogBatchMap.values()) {
       const { spec, entries } = batch;
       const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
+      const refitList = catalogColliderRefits.get(spec.url);
+      const onModelReady = refitList
+        ? () => {
+            if (this.disposed) return;
+            for (const fn of refitList) fn();
+          }
+        : undefined;
       if (entries.length >= 2) {
         const instGroup = createInstancedCatalogBatch(spec.url, entries, {
           fallbackColor: fallbackHex,
           walkable: spec.walkable,
+          onReady: onModelReady,
         });
         this.worldGroup.add(instGroup);
         this.buildingObjects.push(instGroup);
@@ -6816,6 +6882,7 @@ export class KampungEngine {
           fallbackColor: fallbackHex,
           fitMode: e.fitMode ?? 'contain',
           walkable: spec.walkable,
+          onReady: onModelReady,
         });
         single.position.set(e.x, e.y, e.z);
         single.rotation.y = e.rotY;
