@@ -2103,9 +2103,9 @@ async function startServer() {
       if (!Number.isFinite(n)) return fallback;
       return Math.round(Math.min(max, Math.max(min, n)) * 10) / 10;
     };
-    const width = clampNum(body.width, 1, 120, 20);
-    const depth = clampNum(body.depth, 1, 120, 16);
-    const height = clampNum(body.height, 0.5, 60, 12);
+    const width = clampNum(body.width, 1, 300, 20);
+    const depth = clampNum(body.depth, 1, 300, 16);
+    const height = clampNum(body.height, 0.5, 100, 12);
     const color = sanitizeHexColor(body.color) || '#22c55e';
     const note =
       String(body.note ?? '').trim().slice(0, 80) || 'Aset 3D custom unggahan Pak Wali';
@@ -3144,9 +3144,9 @@ async function startServer() {
       return;
     }
 
-    const width = Number.isFinite(rawW) ? Math.min(120, Math.max(0.8, rawW)) : 8.5;
-    const depth = Number.isFinite(rawD) ? Math.min(120, Math.max(0.6, rawD)) : 7;
-    const height = Number.isFinite(rawH) ? Math.min(60, Math.max(0.5, rawH)) : 4.2;
+    const width = Number.isFinite(rawW) ? Math.min(300, Math.max(0.8, rawW)) : 8.5;
+    const depth = Number.isFinite(rawD) ? Math.min(300, Math.max(0.6, rawD)) : 7;
+    const height = Number.isFinite(rawH) ? Math.min(100, Math.max(0.5, rawH)) : 4.2;
     const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
     const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
     const style = sanitizeBridgeStyle(body.style);
@@ -3323,9 +3323,9 @@ async function startServer() {
       kind,
       lat: Math.round(rawLat * 1000000) / 1000000,
       lon: Math.round(rawLon * 1000000) / 1000000,
-      width: Number.isFinite(rawW) ? Math.round(Math.min(120, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
-      depth: Number.isFinite(rawD) ? Math.round(Math.min(120, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-      height: Number.isFinite(rawH) ? Math.round(Math.min(60, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
+      width: Number.isFinite(rawW) ? Math.round(Math.min(300, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
+      depth: Number.isFinite(rawD) ? Math.round(Math.min(300, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
+      height: Number.isFinite(rawH) ? Math.round(Math.min(100, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
       rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
       polygon: nextPolygon,
       imageUrl: nextImageUrl,

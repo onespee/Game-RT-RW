@@ -748,12 +748,16 @@ export function buildUnismaCampus(
   addParkedCar(campus, 14.2, 8.8, 0.02, 0x334155);
   addParkedCar(campus, 18.4, 8.8, 0.0, 0xf1f5f9);
 
-  // Scale cleanly to requested bounding footprint while preserving towering natural height
+  // Scale uniformly to preserve original proportions inside the requested footprint (up to 300x300x100m)
   const baseW = 46;
   const baseD = 30;
   const baseH = 30;
-  const scaleFactor = Math.min(targetW / baseW, targetD / baseD, targetH / baseH);
-  const safeScale = Number.isFinite(scaleFactor) && scaleFactor > 0.05 ? scaleFactor : 1;
+  const scaleFactor = Math.min(
+    (Number.isFinite(targetW) && targetW > 0.5 ? targetW : baseW) / baseW,
+    (Number.isFinite(targetD) && targetD > 0.5 ? targetD : baseD) / baseD,
+    (Number.isFinite(targetH) && targetH > 0.5 ? targetH : baseH) / baseH
+  );
+  const safeScale = Number.isFinite(scaleFactor) && scaleFactor > 0.08 ? scaleFactor : 1;
   campus.scale.set(safeScale, safeScale, safeScale);
 
   root.add(campus);

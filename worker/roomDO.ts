@@ -768,9 +768,9 @@ export class RoomDO extends DurableObject {
         return pts.length >= 3 ? pts : undefined;
       };
 
-      const width = Number.isFinite(rawW) ? Math.min(120, Math.max(0.8, rawW)) : 8.5;
-      const depth = Number.isFinite(rawD) ? Math.min(120, Math.max(0.6, rawD)) : 7;
-      const height = Number.isFinite(rawH) ? Math.min(60, Math.max(0.5, rawH)) : 4.2;
+      const width = Number.isFinite(rawW) ? Math.min(300, Math.max(0.8, rawW)) : 8.5;
+      const depth = Number.isFinite(rawD) ? Math.min(300, Math.max(0.6, rawD)) : 7;
+      const height = Number.isFinite(rawH) ? Math.min(100, Math.max(0.5, rawH)) : 4.2;
       const rotDeg = Number.isFinite(rawRot) ? ((rawRot % 360) + 360) % 360 : 0;
       const imageUrl = sanitizeBillboardImageUrl(body.imageUrl);
       const style = sanitizeBridgeStyle(body.style);
@@ -952,9 +952,9 @@ export class RoomDO extends DurableObject {
         kind,
         lat: Math.round(rawLat * 1000000) / 1000000,
         lon: Math.round(rawLon * 1000000) / 1000000,
-        width: Number.isFinite(rawW) ? Math.round(Math.min(120, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
-        depth: Number.isFinite(rawD) ? Math.round(Math.min(120, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
-        height: Number.isFinite(rawH) ? Math.round(Math.min(60, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
+        width: Number.isFinite(rawW) ? Math.round(Math.min(300, Math.max(0.8, rawW)) * 10) / 10 : prev.width,
+        depth: Number.isFinite(rawD) ? Math.round(Math.min(300, Math.max(0.6, rawD)) * 10) / 10 : prev.depth,
+        height: Number.isFinite(rawH) ? Math.round(Math.min(100, Math.max(0.5, rawH)) * 10) / 10 : prev.height,
         rotDeg: Number.isFinite(rawRot) ? Math.round(((rawRot % 360) + 360) % 360) : prev.rotDeg,
         polygon: nextPolygon,
         imageUrl: nextImageUrl,

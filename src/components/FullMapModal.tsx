@@ -408,8 +408,8 @@ function computePolygonMetrics(
   return {
     lat: Math.round(avgLat * 1000000) / 1000000,
     lon: Math.round(avgLon * 1000000) / 1000000,
-    width: Math.round(Math.min(120, Math.max(0.8, maxX - minX)) * 10) / 10,
-    depth: Math.round(Math.min(120, Math.max(0.6, maxZ - minZ)) * 10) / 10,
+    width: Math.round(Math.min(300, Math.max(0.8, maxX - minX)) * 10) / 10,
+    depth: Math.round(Math.min(300, Math.max(0.6, maxZ - minZ)) * 10) / 10,
   };
 }
 
@@ -3014,9 +3014,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={0.5}
-                          max={60}
+                          max={100}
                           step={0.5}
-                          value={Math.min(60, Math.max(0.5, draftBuilding.height))}
+                          value={Math.min(100, Math.max(0.5, draftBuilding.height))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
@@ -3026,11 +3026,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.5}
-                          max={60}
+                          max={100}
                           step={0.5}
                           value={draftBuilding.height}
                           onChange={(e) => {
-                            const val = Math.min(60, Math.max(0.5, Number(e.target.value) || 0.5));
+                            const val = Math.min(100, Math.max(0.5, Number(e.target.value) || 0.5));
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3052,9 +3052,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={1}
-                          max={120}
+                          max={300}
                           step={0.5}
-                          value={Math.min(120, Math.max(1, draftBuilding.width))}
+                          value={Math.min(300, Math.max(1, draftBuilding.width))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
@@ -3064,11 +3064,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.8}
-                          max={120}
+                          max={300}
                           step={0.5}
                           value={draftBuilding.width}
                           onChange={(e) => {
-                            const val = Math.min(120, Math.max(0.8, Number(e.target.value) || 0.8));
+                            const val = Math.min(300, Math.max(0.8, Number(e.target.value) || 0.8));
                             setDraftBuilding((prev) => (prev ? { ...prev, width: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3079,9 +3079,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={1}
-                          max={120}
+                          max={300}
                           step={0.5}
-                          value={Math.min(120, Math.max(1, draftBuilding.depth))}
+                          value={Math.min(300, Math.max(1, draftBuilding.depth))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
@@ -3091,11 +3091,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.6}
-                          max={120}
+                          max={300}
                           step={0.5}
                           value={draftBuilding.depth}
                           onChange={(e) => {
-                            const val = Math.min(120, Math.max(0.6, Number(e.target.value) || 0.6));
+                            const val = Math.min(300, Math.max(0.6, Number(e.target.value) || 0.6));
                             setDraftBuilding((prev) => (prev ? { ...prev, depth: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"
@@ -3106,9 +3106,9 @@ export function FullMapModal({
                         <input
                           type="range"
                           min={0.5}
-                          max={60}
+                          max={100}
                           step={0.5}
-                          value={Math.min(60, Math.max(0.5, draftBuilding.height))}
+                          value={Math.min(100, Math.max(0.5, draftBuilding.height))}
                           onChange={(e) => {
                             const val = Number(e.target.value);
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
@@ -3118,11 +3118,11 @@ export function FullMapModal({
                         <input
                           type="number"
                           min={0.5}
-                          max={60}
+                          max={100}
                           step={0.5}
                           value={draftBuilding.height}
                           onChange={(e) => {
-                            const val = Math.min(60, Math.max(0.5, Number(e.target.value) || 0.5));
+                            const val = Math.min(100, Math.max(0.5, Number(e.target.value) || 0.5));
                             setDraftBuilding((prev) => (prev ? { ...prev, height: val } : null));
                           }}
                           className="h-6 w-12 rounded-md border border-white/20 bg-black/30 px-1 text-right font-mono text-[10px] text-white"

@@ -53,6 +53,7 @@ export function AdminCustomModelsPanel({
   const [depth, setDepth] = useState(20);
   const [height, setHeight] = useState(14);
   const [maxTex, setMaxTex] = useState<GlbTexturePreset>(1024);
+  const [stripRoadMeshes, setStripRoadMeshes] = useState(false);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
@@ -103,7 +104,9 @@ export function AdminCustomModelsPanel({
         }
         setProgressText('Sek loading, woles... Memulai kompresi otomatis');
         const { compressGlbFile } = await import('../game/glbCompress');
-        const comp = await compressGlbFile(selectedFile, maxTex, (msg) => setProgressText(msg));
+        const comp = await compressGlbFile(selectedFile, maxTex, (msg) => setProgressText(msg), {
+          stripRoadMeshes,
+        });
 
         setProgressText('Sek loading, woles... Mengunggah hasil kompres ke server');
         const up = await uploadCustomGlbBytes(comp.bytes, adminToken);
@@ -139,9 +142,9 @@ export function AdminCustomModelsPanel({
           label: cleanName,
           category,
           url: finalUrl,
-          width: Math.max(1, Math.min(120, Number(width) || 20)),
-          depth: Math.max(1, Math.min(120, Number(depth) || 16)),
-          height: Math.max(0.5, Math.min(60, Number(height) || 12)),
+          width: Math.max(1, Math.min(300, Number(width) || 20)),
+          depth: Math.max(1, Math.min(300, Number(depth) || 16)),
+          height: Math.max(0.5, Math.min(100, Number(height) || 12)),
           color: '#22c55e',
           note:
             mode === 'upload'
@@ -283,6 +286,16 @@ export function AdminCustomModelsPanel({
                 ))}
               </div>
             </div>
+            <label className="flex items-center gap-2 text-[10px] text-white/80 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={stripRoadMeshes}
+                disabled={busy}
+                onChange={(e) => setStripRoadMeshes(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-[#4ade80]"
+              />
+              <span>Coba hapus jalan aspal di dalam file .glb (jika mesh terpisah)</span>
+            </label>
           </div>
         ) : (
           <input
@@ -323,7 +336,7 @@ export function AdminCustomModelsPanel({
             <input
               type="number"
               min={1}
-              max={120}
+              max={300}
               step={0.5}
               value={width}
               onChange={(e) => setWidth(Number(e.target.value))}
@@ -335,7 +348,7 @@ export function AdminCustomModelsPanel({
             <input
               type="number"
               min={1}
-              max={120}
+              max={300}
               step={0.5}
               value={depth}
               onChange={(e) => setDepth(Number(e.target.value))}
@@ -347,7 +360,7 @@ export function AdminCustomModelsPanel({
             <input
               type="number"
               min={0.5}
-              max={60}
+              max={100}
               step={0.5}
               value={height}
               onChange={(e) => setHeight(Number(e.target.value))}
