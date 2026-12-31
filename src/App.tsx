@@ -119,6 +119,7 @@ import {
   getDefaultGraphicsQuality,
   GRAPHICS_QUALITY_STORAGE_KEY,
 } from './game/deviceProfile';
+import { registerCustomCatalogModels } from './game/modelCatalog';
 import {
   AuthConfig,
   AuthUser,
@@ -159,8 +160,10 @@ import {
   fetchAnnouncements,
   createAnnouncementAdmin,
   deleteAnnouncementAdmin,
+  CustomModelSpec,
   fetchBuildingProposals,
   fetchCustomBuildings,
+  fetchCustomModels,
   fetchCustomRoads,
   fetchFacilityLevels,
   fetchRoomDeleteRequests,
@@ -520,6 +523,7 @@ export default function App() {
   const pendingFounderBonusRef = useRef<number>(0);
   const [roomDeleteRequests, setRoomDeleteRequests] = useState<RoomDeleteRequest[]>([]);
   const [announcements, setAnnouncements] = useState<MayorAnnouncement[]>([]);
+  const [customModels, setCustomModels] = useState<CustomModelSpec[]>([]);
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
   const [highlightAnnouncementId, setHighlightAnnouncementId] = useState<string | null>(null);
   const [createLocationOpen, setCreateLocationOpen] = useState(false);
@@ -1116,6 +1120,7 @@ export default function App() {
       fetchRooms(),
       fetchRoomDeleteRequests(),
       fetchAnnouncements(),
+      fetchCustomModels(),
     ]).then(
       ([
         realRoadsBase,
@@ -1125,8 +1130,11 @@ export default function App() {
         loadedRooms,
         loadedRoomDeletes,
         loadedAnnouncements,
+        loadedCustomModels,
       ]) => {
         if (!active) return;
+        registerCustomCatalogModels(loadedCustomModels);
+        setCustomModels(loadedCustomModels);
         rawMapDataRef.current = realRoadsBase;
         setRawMapData(realRoadsBase);
         setOverrides(loadedOverrides);
@@ -6696,6 +6704,7 @@ export default function App() {
                 clientId={clientIdRef.current}
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
                 pendingCount={pendingProposals.length}
+                catalogVersion={customModels.length}
                 onOpenAdminLogin={() => {
                   setFullMapOpen(false);
                   void handleOpenReview();
@@ -7469,6 +7478,18 @@ export default function App() {
               roomDeleteRequests={roomDeleteRequests}
               announcements={announcements}
               adminStatus={adminStatus}
+              adminToken={adminToken}
+              customModels={customModels}
+              onCustomModelsChanged={(models) => {
+                registerCustomCatalogModels(models);
+                setCustomModels(models);
+                syncCustomWorld(
+                  applyOverridesToAnchors(rawMapDataRef.current, overridesRef.current),
+                  customRoadsRef.current,
+                  customBuildingsRef.current,
+                  overridesRef.current
+                );
+              }}
               loadingOsm={loadingOsm}
               onClaimAdmin={handleClaimAdmin}
               onLoginAdmin={handleLoginAdmin}

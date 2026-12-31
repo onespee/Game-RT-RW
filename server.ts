@@ -39,6 +39,7 @@ const USER_PROFILES_FILE = safeDataFile('user_profiles.json');
 const ROOM_DELETE_REQUESTS_FILE = safeDataFile('room_delete_requests.json');
 const ANNOUNCEMENTS_FILE = safeDataFile('announcements.json');
 const ADS_FILE = safeDataFile('ad_slots.json');
+const CUSTOM_MODELS_FILE = safeDataFile('custom_models.json');
 const DEFAULT_ROOM_CODE = 'DINOYO-RT01';
 
 const ALLOWED_KINDS = new Set([
@@ -1947,6 +1948,230 @@ async function startServer() {
     } catch {
       res.status(400).json({ error: 'Akses file ditolak.' });
     }
+  });
+
+  // ---- Custom 3D Models (.glb) Catalog & Upload (Admin-only write, public read) ----
+  const ALLOWED_MODEL_CATEGORIES = new Set([
+    'rumah',
+    'usaha',
+    'gedung',
+    'jalan',
+    'kendaraan',
+    'properti',
+  ]);
+  const LOCAL_MODEL_URL_RE = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/;
+  const MODEL_ID_RE = /^[a-z0-9_]{2,40}$/;
+  const MAX_MODEL_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+  type StoredCustomModel = {
+    id: string;
+    label: string;
+    shortLabel: string;
+    category: 'rumah' | 'usaha' | 'gedung' | 'jalan' | 'kendaraan' | 'properti';
+    url: string;
+    source: 'custom';
+    width: number;
+    depth: number;
+    height: number;
+    reward: number;
+    color: string;
+    walkable?: boolean;
+    custom: true;
+    note: string;
+    sizeBytes?: number;
+    originalSizeBytes?: number;
+    createdAt: number;
+  };
+
+  function readCustomModels(): StoredCustomModel[] {
+    const raw = readJsonFile<StoredCustomModel[]>(CUSTOM_MODELS_FILE, []);
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  function writeCustomModels(list: StoredCustomModel[]) {
+    writeJsonFile(CUSTOM_MODELS_FILE, list);
+  }
+
+  function isValidGlbBuffer(buf: Buffer): boolean {
+    if (buf.length < 12) return false;
+    const magic = buf.readUInt32LE(0);
+    const version = buf.readUInt32LE(4);
+    const totalLen = buf.readUInt32LE(8);
+    return magic === 0x46546c67 && version === 2 && totalLen >= 12 && totalLen <= buf.length + 4;
+  }
+
+  function sanitizeModelUrl(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 512) return null;
+    if (LOCAL_MODEL_URL_RE.test(trimmed)) return trimmed;
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol !== 'https:') return null;
+      if (u.username || u.password) return null;
+      if (!/\.glb$/i.test(u.pathname)) return null;
+      return u.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  // Admin: Upload a binary GLB 2.0 model file (max 15 MB, magic-byte checked)
+  app.post(
+    '/api/uploads/model',
+    requireAdmin,
+    express.raw({ type: ['model/gltf-binary', 'application/octet-stream'], limit: '16mb' }),
+    (req, res) => {
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length < 12) {
+        res.status(400).json({ error: 'File .glb tidak valid atau kosong.' });
+        return;
+      }
+      if (buf.length > MAX_MODEL_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'Ukuran file .glb setelah kompres maksimal 15 MB.' });
+        return;
+      }
+      if (!isValidGlbBuffer(buf)) {
+        res.status(400).json({ error: 'Isi file bukan format GLB (glTF 2.0 binary) yang valid.' });
+        return;
+      }
+      const filename = `${crypto.randomUUID()}.glb`;
+      try {
+        const targetPath = safeUploadFile(filename);
+        fs.writeFileSync(targetPath, buf);
+        res.status(201).json({
+          ok: true,
+          modelUrl: `/api/uploads/model/${filename}`,
+          sizeBytes: buf.length,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan file .glb ke server.' });
+      }
+    }
+  );
+
+  // Public: Serve validated uploaded GLB files safely with nosniff header
+  app.get('/api/uploads/model/:filename', (req, res) => {
+    const filename = String(req.params.filename ?? '').trim();
+    if (!/^[a-f0-9-]{36}\.glb$/.test(filename)) {
+      res.status(400).json({ error: 'Nama file tidak valid.' });
+      return;
+    }
+    try {
+      const filePath = safeUploadFile(filename);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({ error: 'Model 3D tidak ditemukan.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.sendFile(filePath);
+    } catch {
+      res.status(400).json({ error: 'Akses file ditolak.' });
+    }
+  });
+
+  // Public: List custom uploaded/linked 3D models
+  app.get('/api/custom-models', (_req, res) => {
+    res.json({ ok: true, models: readCustomModels() });
+  });
+
+  // Admin: Register a new custom 3D model into the catalog
+  app.post('/api/custom-models', requireAdmin, (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const label = String(body.label ?? '').trim().slice(0, 40);
+    if (label.length < 2) {
+      res.status(400).json({ error: 'Isi nama model minimal 2 karakter.' });
+      return;
+    }
+    const rawCat = String(body.category ?? 'gedung').trim();
+    const category = (
+      ALLOWED_MODEL_CATEGORIES.has(rawCat) ? rawCat : 'gedung'
+    ) as StoredCustomModel['category'];
+    const url = sanitizeModelUrl(body.url);
+    if (!url) {
+      res.status(400).json({
+        error: 'URL model harus hasil unggahan server atau tautan HTTPS langsung berakhiran .glb.',
+      });
+      return;
+    }
+    const clampNum = (v: unknown, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.round(Math.min(max, Math.max(min, n)) * 10) / 10;
+    };
+    const width = clampNum(body.width, 1, 120, 20);
+    const depth = clampNum(body.depth, 1, 120, 16);
+    const height = clampNum(body.height, 0.5, 60, 12);
+    const color = sanitizeHexColor(body.color) || '#22c55e';
+    const note =
+      String(body.note ?? '').trim().slice(0, 80) || 'Aset 3D custom unggahan Pak Wali';
+    const shortLabel = label.length > 16 ? `${label.slice(0, 15).trim()}…` : label;
+    const sizeBytes =
+      Number.isFinite(Number(body.sizeBytes)) && Number(body.sizeBytes) > 0
+        ? Math.floor(Number(body.sizeBytes))
+        : undefined;
+    const originalSizeBytes =
+      Number.isFinite(Number(body.originalSizeBytes)) && Number(body.originalSizeBytes) > 0
+        ? Math.floor(Number(body.originalSizeBytes))
+        : undefined;
+
+    const id = `cm_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const model: StoredCustomModel = {
+      id,
+      label,
+      shortLabel,
+      category,
+      url,
+      source: 'custom',
+      width,
+      depth,
+      height,
+      reward: 35000,
+      color,
+      custom: true,
+      note,
+      ...(sizeBytes !== undefined ? { sizeBytes } : {}),
+      ...(originalSizeBytes !== undefined ? { originalSizeBytes } : {}),
+      createdAt: Date.now(),
+    };
+
+    const current = readCustomModels();
+    if (current.length >= 60) {
+      res.status(400).json({ error: 'Batas maksimal 60 aset 3D custom tercapai.' });
+      return;
+    }
+    const next = [model, ...current];
+    writeCustomModels(next);
+    res.status(201).json({ ok: true, model, models: next });
+  });
+
+  // Admin: Remove a custom 3D model (and delete its uploaded GLB file if local)
+  app.delete('/api/custom-models/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!MODEL_ID_RE.test(id)) {
+      res.status(400).json({ error: 'ID model tidak valid.' });
+      return;
+    }
+    const current = readCustomModels();
+    const target = current.find((m) => m.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Model 3D custom tidak ditemukan.' });
+      return;
+    }
+    const next = current.filter((m) => m.id !== id);
+    writeCustomModels(next);
+    const localMatch = LOCAL_MODEL_URL_RE.exec(target.url);
+    if (localMatch) {
+      try {
+        const fp = safeUploadFile(localMatch[1]);
+        if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      } catch {
+        // non-fatal cleanup error
+      }
+    }
+    res.json({ ok: true, models: next });
   });
 
   // Multi-slot Ads & Videotron CRUD

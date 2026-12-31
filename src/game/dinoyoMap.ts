@@ -1666,6 +1666,136 @@ export async function uploadBillboardImage(
   }
 }
 
+export interface CustomModelSpec {
+  id: string;
+  label: string;
+  shortLabel: string;
+  category: 'rumah' | 'usaha' | 'gedung' | 'jalan' | 'kendaraan' | 'properti';
+  url: string;
+  source: 'custom';
+  width: number;
+  depth: number;
+  height: number;
+  reward: number;
+  color: string;
+  custom: true;
+  note: string;
+  sizeBytes?: number;
+  originalSizeBytes?: number;
+  createdAt: number;
+}
+
+export async function fetchCustomModels(): Promise<CustomModelSpec[]> {
+  try {
+    const res = await fetch('/api/custom-models');
+    if (res.ok) {
+      const json = (await res.json()) as { models?: CustomModelSpec[] };
+      if (Array.isArray(json.models)) return json.models;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function uploadCustomGlbBytes(
+  bytes: Uint8Array,
+  adminToken: string
+): Promise<{ ok: true; modelUrl: string; sizeBytes: number } | { ok: false; error: string }> {
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const res = await fetch('/api/uploads/model', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'model/gltf-binary',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: copy.buffer,
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      modelUrl?: string;
+      sizeBytes?: number;
+      error?: string;
+    };
+    if (!res.ok || !json.modelUrl) {
+      return { ok: false, error: json.error || 'Gagal mengunggah file .glb.' };
+    }
+    return {
+      ok: true,
+      modelUrl: json.modelUrl,
+      sizeBytes: json.sizeBytes ?? bytes.byteLength,
+    };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server saat mengunggah .glb.' };
+  }
+}
+
+export async function createCustomModel(
+  input: {
+    label: string;
+    category: CustomModelSpec['category'];
+    url: string;
+    width: number;
+    depth: number;
+    height: number;
+    color?: string;
+    note?: string;
+    sizeBytes?: number;
+    originalSizeBytes?: number;
+  },
+  adminToken: string
+): Promise<
+  { ok: true; model: CustomModelSpec; models: CustomModelSpec[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch('/api/custom-models', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      model?: CustomModelSpec;
+      models?: CustomModelSpec[];
+      error?: string;
+    };
+    if (!res.ok || !json.model || !Array.isArray(json.models)) {
+      return { ok: false, error: json.error || 'Gagal mendaftarkan model 3D.' };
+    }
+    return { ok: true, model: json.model, models: json.models };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function deleteCustomModel(
+  id: string,
+  adminToken: string
+): Promise<{ ok: true; models: CustomModelSpec[] } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`/api/custom-models/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      models?: CustomModelSpec[];
+      error?: string;
+    };
+    if (!res.ok || !Array.isArray(json.models)) {
+      return { ok: false, error: json.error || 'Gagal menghapus model 3D.' };
+    }
+    return { ok: true, models: json.models };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
 export async function loadDinoyoMap(
   customCenter?: { lat: number; lon: number },
   force = false

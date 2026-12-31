@@ -25,6 +25,8 @@ import {
   RoomListItem,
 } from '../game/types';
 import { getRoomDisplayName } from '../game/appearance';
+import { CustomModelSpec } from '../game/dinoyoMap';
+import { AdminCustomModelsPanel } from './AdminCustomModelsPanel';
 
 interface AdminReviewModalProps {
   map: MapDataset;
@@ -33,6 +35,9 @@ interface AdminReviewModalProps {
   roomDeleteRequests: RoomDeleteRequest[];
   announcements: MayorAnnouncement[];
   adminStatus: AdminStatus;
+  adminToken?: string | null;
+  customModels?: CustomModelSpec[];
+  onCustomModelsChanged?: (models: CustomModelSpec[]) => void;
   loadingOsm: boolean;
   onClaimAdmin: (password: string) => Promise<string | null>;
   onLoginAdmin: (password: string) => Promise<string | null>;
@@ -120,6 +125,9 @@ export function AdminReviewModal({
   roomDeleteRequests,
   announcements,
   adminStatus,
+  adminToken = null,
+  customModels = [],
+  onCustomModelsChanged,
   loadingOsm,
   onClaimAdmin,
   onLoginAdmin,
@@ -969,6 +977,13 @@ export function AdminReviewModal({
                     </p>
                   )}
                 </div>
+                {adminToken && onCustomModelsChanged && (
+                  <AdminCustomModelsPanel
+                    adminToken={adminToken}
+                    customModels={customModels}
+                    onModelsChanged={onCustomModelsChanged}
+                  />
+                )}
                 <div className="rounded-2xl border border-red-400/35 bg-[#2a1215]/75 p-3">
                   <p className="text-[11px] font-bold text-red-200">
                     Hak Hancurkan Penuh (Pak Wali)

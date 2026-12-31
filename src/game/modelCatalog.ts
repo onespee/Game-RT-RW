@@ -12,7 +12,7 @@ export interface CatalogModelSpec {
   shortLabel: string;
   category: CatalogCategoryId;
   url: string;
-  source: 'asia3d' | 'kenney';
+  source: 'asia3d' | 'kenney' | 'custom';
   width: number;
   depth: number;
   height: number;
@@ -20,6 +20,7 @@ export interface CatalogModelSpec {
   color: string;
   walkable?: boolean;
   fitMode?: 'contain' | 'stretch';
+  custom?: boolean;
   note: string;
 }
 
@@ -677,7 +678,27 @@ export const MODEL_CATALOG_MAP: Record<string, CatalogModelSpec> = Object.fromEn
   MODEL_CATALOG.map((item) => [item.id, item])
 );
 
+let customCatalogModels: CatalogModelSpec[] = [];
+let customCatalogMap: Record<string, CatalogModelSpec> = {};
+
+export function registerCustomCatalogModels(models: CatalogModelSpec[]): void {
+  customCatalogModels = models.map((m) => ({
+    ...m,
+    source: 'custom',
+    custom: true,
+  }));
+  customCatalogMap = Object.fromEntries(customCatalogModels.map((m) => [m.id, m]));
+}
+
+export function getCustomCatalogModels(): CatalogModelSpec[] {
+  return customCatalogModels;
+}
+
+export function getAllCatalogModels(): CatalogModelSpec[] {
+  return customCatalogModels.length > 0 ? [...customCatalogModels, ...MODEL_CATALOG] : MODEL_CATALOG;
+}
+
 export function getCatalogModel(id?: string | null): CatalogModelSpec | undefined {
   if (!id) return undefined;
-  return MODEL_CATALOG_MAP[id];
+  return customCatalogMap[id] ?? MODEL_CATALOG_MAP[id];
 }

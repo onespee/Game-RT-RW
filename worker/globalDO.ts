@@ -1416,6 +1416,222 @@ export class GlobalStateDO extends DurableObject {
       });
     }
 
+    // ---- Custom 3D Models (.glb) Upload & Catalog (Admin-only write, public read) ----
+    if (path === '/uploads/model' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengunggah model 3D (.glb).', 401);
+      }
+      const arrBuf = await request.arrayBuffer();
+      const bytes = new Uint8Array(arrBuf);
+      const MAX_GLB_BYTES = 15 * 1024 * 1024;
+      if (bytes.byteLength < 12) {
+        return jsonError('File .glb tidak valid atau kosong.', 400);
+      }
+      if (bytes.byteLength > MAX_GLB_BYTES) {
+        return jsonError('Ukuran file .glb setelah kompres maksimal 15 MB.', 413);
+      }
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const magic = dv.getUint32(0, true);
+      const version = dv.getUint32(4, true);
+      const totalLen = dv.getUint32(8, true);
+      if (magic !== 0x46546c67 || version !== 2 || totalLen < 12 || totalLen > bytes.byteLength + 4) {
+        return jsonError('Isi file bukan format GLB (glTF 2.0 binary) yang valid.', 400);
+      }
+      const filename = `${crypto.randomUUID()}.glb`;
+      const rawStep = 32768;
+      const parts: string[] = [];
+      for (let i = 0; i < bytes.byteLength; i += rawStep) {
+        const slice = bytes.subarray(i, Math.min(bytes.byteLength, i + rawStep));
+        let s = '';
+        for (let j = 0; j < slice.length; j++) s += String.fromCharCode(slice[j]);
+        parts.push(s);
+      }
+      const b64 = btoa(parts.join(''));
+      this.ctx.storage.sql.exec(
+        'INSERT INTO uploads (filename, mime, size, created_at) VALUES (?, ?, ?, ?)',
+        filename,
+        'model/gltf-binary',
+        bytes.byteLength,
+        Date.now()
+      );
+      let idx = 0;
+      for (let offset = 0; offset < b64.length; offset += CHUNK_CHARS) {
+        this.ctx.storage.sql.exec(
+          'INSERT INTO upload_chunks (filename, idx, data) VALUES (?, ?, ?)',
+          filename,
+          idx,
+          b64.slice(offset, offset + CHUNK_CHARS)
+        );
+        idx += 1;
+      }
+      return jsonResponse(
+        { ok: true, modelUrl: `/api/uploads/model/${filename}`, sizeBytes: bytes.byteLength },
+        201
+      );
+    }
+
+    const modelGetMatch = /^\/uploads\/model\/([a-f0-9-]{36}\.glb)$/.exec(path);
+    if (modelGetMatch && request.method === 'GET') {
+      const filename = modelGetMatch[1];
+      const meta = this.ctx.storage.sql
+        .exec<{ mime: string }>('SELECT mime FROM uploads WHERE filename = ?', filename)
+        .toArray();
+      if (meta.length === 0) {
+        return jsonError('Model 3D tidak ditemukan.', 404);
+      }
+      const chunks = this.ctx.storage.sql
+        .exec<{ data: string }>(
+          'SELECT data FROM upload_chunks WHERE filename = ? ORDER BY idx ASC',
+          filename
+        )
+        .toArray();
+      const b64 = chunks.map((c) => c.data).join('');
+      let binary: string;
+      try {
+        binary = atob(b64);
+      } catch {
+        return jsonError('Data model rusak.', 500);
+      }
+      const out = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+      return new Response(out, {
+        status: 200,
+        headers: {
+          'Content-Type': 'model/gltf-binary',
+          'Content-Length': String(out.byteLength),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    }
+
+    if (path === '/custom-models' && request.method === 'GET') {
+      const raw = this.getKv('custom_models');
+      let models: unknown[] = [];
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) models = parsed;
+        } catch {
+          models = [];
+        }
+      }
+      return jsonResponse({ ok: true, models });
+    }
+
+    if (path === '/custom-models' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menambahkan model 3D.', 401);
+      }
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const body = parsed.data;
+      const label = String(body.label ?? '').trim().slice(0, 40);
+      if (label.length < 2) {
+        return jsonError('Isi nama model minimal 2 karakter.', 400);
+      }
+      const allowedCats = new Set(['rumah', 'usaha', 'gedung', 'jalan', 'kendaraan', 'properti']);
+      const rawCat = String(body.category ?? 'gedung').trim();
+      const category = allowedCats.has(rawCat) ? rawCat : 'gedung';
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const localRe = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/;
+      let cleanUrl: string | null = null;
+      if (localRe.test(rawUrl)) {
+        cleanUrl = rawUrl;
+      } else {
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol === 'https:' && !u.username && !u.password && /\.glb$/i.test(u.pathname)) {
+            cleanUrl = u.toString();
+          }
+        } catch {
+          cleanUrl = null;
+        }
+      }
+      if (!cleanUrl) {
+        return jsonError(
+          'URL model harus hasil unggahan server atau tautan HTTPS langsung berakhiran .glb.',
+          400
+        );
+      }
+      const clampNum = (v: unknown, min: number, max: number, fallback: number) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.round(Math.min(max, Math.max(min, n)) * 10) / 10;
+      };
+      const rawColor = typeof body.color === 'string' ? body.color.trim() : '';
+      const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '#22c55e';
+      const id = `cm_${Date.now().toString(36)}_${crypto.randomUUID().replace(/-/g, '').slice(0, 6)}`;
+      const model = {
+        id,
+        label,
+        shortLabel: label.length > 16 ? `${label.slice(0, 15).trim()}…` : label,
+        category,
+        url: cleanUrl,
+        source: 'custom',
+        width: clampNum(body.width, 1, 120, 20),
+        depth: clampNum(body.depth, 1, 120, 16),
+        height: clampNum(body.height, 0.5, 60, 12),
+        reward: 35000,
+        color,
+        custom: true,
+        note: String(body.note ?? '').trim().slice(0, 80) || 'Aset 3D custom unggahan Pak Wali',
+        ...(Number.isFinite(Number(body.sizeBytes)) && Number(body.sizeBytes) > 0
+          ? { sizeBytes: Math.floor(Number(body.sizeBytes)) }
+          : {}),
+        ...(Number.isFinite(Number(body.originalSizeBytes)) && Number(body.originalSizeBytes) > 0
+          ? { originalSizeBytes: Math.floor(Number(body.originalSizeBytes)) }
+          : {}),
+        createdAt: Date.now(),
+      };
+      const raw = this.getKv('custom_models');
+      let current: Array<{ id: string; url: string }> = [];
+      if (raw) {
+        try {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) current = arr;
+        } catch {
+          current = [];
+        }
+      }
+      if (current.length >= 60) {
+        return jsonError('Batas maksimal 60 aset 3D custom tercapai.', 400);
+      }
+      const next = [model, ...current];
+      this.setKv('custom_models', JSON.stringify(next));
+      return jsonResponse({ ok: true, model, models: next }, 201);
+    }
+
+    const delModelMatch = /^\/custom-models\/([a-z0-9_]{2,40})$/.exec(path);
+    if (delModelMatch && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghapus model 3D.', 401);
+      }
+      const id = delModelMatch[1];
+      const raw = this.getKv('custom_models');
+      let current: Array<{ id: string; url: string }> = [];
+      if (raw) {
+        try {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) current = arr;
+        } catch {
+          current = [];
+        }
+      }
+      const target = current.find((m) => m.id === id);
+      if (!target) {
+        return jsonError('Model 3D custom tidak ditemukan.', 404);
+      }
+      const next = current.filter((m) => m.id !== id);
+      this.setKv('custom_models', JSON.stringify(next));
+      const localMatch = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/.exec(target.url || '');
+      if (localMatch) {
+        this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
+        this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
+      }
+      return jsonResponse({ ok: true, models: next });
+    }
+
     return jsonError('Not found', 404);
   }
 }

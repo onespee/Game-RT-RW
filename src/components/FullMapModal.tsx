@@ -79,8 +79,8 @@ import { uploadBillboardImage } from '../game/dinoyoMap';
 import {
   CATALOG_CATEGORIES,
   CatalogCategoryId,
+  getAllCatalogModels,
   getCatalogModel,
-  MODEL_CATALOG,
 } from '../game/modelCatalog';
 
 interface FullMapModalProps {
@@ -151,6 +151,7 @@ interface FullMapModalProps {
   clientId?: string | null;
   defaultSubmittedBy?: string;
   pendingCount?: number;
+  catalogVersion?: number;
   onOpenAdminLogin?: () => void;
   onClose: () => void;
 }
@@ -696,18 +697,19 @@ export function FullMapModal({
     return 'house';
   });
   const [catalogCategory, setCatalogCategory] = useState<'semua' | CatalogCategoryId>('semua');
+  const allCatalogModels = getAllCatalogModels();
   const [selectedCatalogId, setSelectedCatalogId] = useState<string>(() => {
     const raw = initialEditTarget?.style;
     if (initialEditTarget?.kind === 'aset_3d' && raw) {
       return raw.startsWith('glb:') ? raw.slice(4) : raw;
     }
-    return MODEL_CATALOG[0]?.id ?? 'joglo';
+    return allCatalogModels[0]?.id ?? 'joglo';
   });
-  const selectedCatalogSpec = getCatalogModel(selectedCatalogId) ?? MODEL_CATALOG[0];
+  const selectedCatalogSpec = getCatalogModel(selectedCatalogId) ?? allCatalogModels[0];
   const filteredCatalogItems =
     catalogCategory === 'semua'
-      ? MODEL_CATALOG
-      : MODEL_CATALOG.filter((m) => m.category === catalogCategory);
+      ? allCatalogModels
+      : allCatalogModels.filter((m) => m.category === catalogCategory);
   const [buildingKindQuery, setBuildingKindQuery] = useState('');
   const [buildingKindCategory, setBuildingKindCategory] = useState<BuildingCategoryId>('semua');
   const filteredKindOptions = KIND_OPTIONS.filter((opt) =>
