@@ -3777,6 +3777,7 @@ export function buildRoadLabelSprite(text: string, isCustom = false): THREE.Spri
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(4.6, 0.9, 1);
   sprite.renderOrder = 6;
+  sprite.userData.labelKind = 'building';
   return sprite;
 }
 
@@ -4189,6 +4190,7 @@ export function buildDamageMarkerSprite(label: string): THREE.Sprite {
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(3.2, 0.9, 1);
   sprite.renderOrder = 20;
+  sprite.userData.labelKind = 'building';
   return sprite;
 }
 

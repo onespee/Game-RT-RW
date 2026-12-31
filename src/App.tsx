@@ -5891,8 +5891,8 @@ export default function App() {
                                 aria-pressed={hideBuildingLabels}
                                 title={
                                   hideBuildingLabels
-                                    ? 'Tampilkan semua label bangunan'
-                                    : 'Sembunyikan semua label bangunan'
+                                    ? 'Tampilkan label bangunan, nama jalan, & status rusak'
+                                    : 'Sembunyikan label bangunan, nama jalan, & status rusak'
                                 }
                                 className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold active:scale-95 ${
                                   hideBuildingLabels
@@ -5930,8 +5930,8 @@ export default function App() {
                                 aria-pressed={hideCharacterLabels}
                                 title={
                                   hideCharacterLabels
-                                    ? 'Tampilkan semua label karakter'
-                                    : 'Sembunyikan semua label karakter'
+                                    ? 'Tampilkan nama pemain, penanda NPC, & label ancaman'
+                                    : 'Sembunyikan nama pemain, penanda NPC, & label ancaman'
                                 }
                                 className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold active:scale-95 ${
                                   hideCharacterLabels
@@ -6589,6 +6589,7 @@ export default function App() {
               engineRef={engineRef}
               hudHidden={filmingHudHidden}
               onHudHiddenChange={setFilmingHudHidden}
+              cleanLabels={filmingCleanLabels}
               onCleanLabelsChange={setFilmingCleanLabels}
               onClose={() => {
                 setFilmingOpen(false);

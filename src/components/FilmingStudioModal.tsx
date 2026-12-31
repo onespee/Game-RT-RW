@@ -27,6 +27,7 @@ interface FilmingStudioBarProps {
   engineRef: React.MutableRefObject<KampungEngine | null>;
   hudHidden: boolean;
   onHudHiddenChange: (hidden: boolean) => void;
+  cleanLabels?: boolean;
   onCleanLabelsChange?: (clean: boolean) => void;
   onClose: () => void;
   onNotify?: (title: string, body: string, tone?: 'good' | 'info' | 'warn') => void;
@@ -150,6 +151,7 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
   engineRef,
   hudHidden,
   onHudHiddenChange,
+  cleanLabels = false,
   onCleanLabelsChange,
   onClose,
   onNotify,
@@ -171,6 +173,12 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
   const autoStartMsRef = useRef<number>(0);
   const autoLastCutRef = useRef<number>(-1);
   const autoRecordingRef = useRef(false);
+  const cleanLabelsRef = useRef(Boolean(cleanLabels));
+  const autoPrevCleanRef = useRef(false);
+
+  useEffect(() => {
+    cleanLabelsRef.current = Boolean(cleanLabels);
+  }, [cleanLabels]);
 
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
@@ -221,7 +229,7 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
       setAutoCutIdx(0);
       setAutoElapsed(0);
       if (restoreLabels) {
-        onCleanLabelsChange?.(false);
+        onCleanLabelsChange?.(autoPrevCleanRef.current);
       }
     },
     [onCleanLabelsChange]
@@ -398,14 +406,15 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
       stopAutoDirector(false);
       stopRecording();
 
-      // Hide HUD & force-hide all building/character labels cleanly (without changing saved prefs)
+      // Hide HUD & force-hide all building/road/damage/character labels cleanly (without changing saved prefs)
+      autoPrevCleanRef.current = cleanLabelsRef.current;
       onHudHiddenChange(true);
       onCleanLabelsChange?.(true);
 
       if (withRecord) {
         const ok = startRecording();
         if (!ok) {
-          onCleanLabelsChange?.(false);
+          onCleanLabelsChange?.(autoPrevCleanRef.current);
           return;
         }
         autoRecordingRef.current = true;
@@ -654,6 +663,24 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !cleanLabels;
+                    autoPrevCleanRef.current = next;
+                    onCleanLabelsChange?.(next);
+                  }}
+                  aria-pressed={cleanLabels}
+                  className={`flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] font-semibold active:scale-95 ${
+                    cleanLabels
+                      ? 'border-rose-400/55 bg-rose-500/20 text-rose-200'
+                      : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                  }`}
+                  title="Sembunyikan/tampilkan semua label bangunan, jalan, kerusakan, & karakter"
+                >
+                  {cleanLabels ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  <span>{cleanLabels ? 'Label Off' : 'Label On'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onHudHiddenChange(!hudHidden)}

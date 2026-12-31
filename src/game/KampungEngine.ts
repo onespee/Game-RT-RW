@@ -2824,6 +2824,14 @@ export class KampungEngine {
         obj.visible = !hideChars;
       }
     });
+    this.damageGroup.traverse((obj) => {
+      if (obj.userData?.labelKind === 'building') {
+        obj.visible = !hideBuildings;
+      }
+    });
+    for (const sp of this.damageSprites) {
+      sp.visible = !hideBuildings;
+    }
     for (const npc of this.npcRigs) {
       npc.marker.visible = !hideChars;
     }
@@ -7669,6 +7677,7 @@ export class KampungEngine {
         if (!a) continue;
         const sprite = buildDamageMarkerSprite(`RUSAK: ${d.label.split(' ')[0]}`);
         sprite.position.set(a.x, d.id === 'lampu_gang' ? 4.8 : d.id === 'got_1' ? 2.1 : 5.4, a.z);
+        sprite.visible = !this.state.hideBuildingLabels;
         this.damageGroup.add(sprite);
         this.damageSprites.push(sprite);
         this.spawnSteamEmitter(
@@ -9098,8 +9107,8 @@ export class KampungEngine {
       }
     }
 
-    // Active mission beacon + player GPS directional arrow
-    if (this.state.beaconTarget && this.state.screen === 'playing') {
+    // Active mission beacon + player GPS directional arrow (hidden during cinematic filming)
+    if (this.state.beaconTarget && this.state.screen === 'playing' && !this.cinematic.active) {
       const tx = this.state.beaconTarget.x * this.worldScale;
       const tz = this.state.beaconTarget.z * this.worldScale;
       const dist = Math.hypot(tx - this.playerX, tz - this.playerZ);
