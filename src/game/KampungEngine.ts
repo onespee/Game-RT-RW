@@ -252,6 +252,24 @@ interface PolyCollider {
   allowRoadPass?: boolean;
 }
 
+export type CinematicShotId =
+  | 'drone_orbit'
+  | 'drone_flyover'
+  | 'pan_horizontal'
+  | 'hero_push_in'
+  | 'pull_back_reveal'
+  | 'follow_side';
+
+export interface CinematicShotConfig {
+  active: boolean;
+  shot: CinematicShotId;
+  paused: boolean;
+  speed: number;
+  distance: number;
+  heightOffset: number;
+  lockAnchor: boolean;
+}
+
 type WorldCollider = BoxCollider | PolyCollider;
 
 function pointToSegmentDistSq(
@@ -719,6 +737,33 @@ export class KampungEngine {
   private charPreviewDistTarget = 3.85;
   private charPreviewIdleTimer = 0;
   private prevCharPreview = false;
+  private cinematic: {
+    active: boolean;
+    shot: CinematicShotId;
+    paused: boolean;
+    speed: number;
+    distance: number;
+    heightOffset: number;
+    lockAnchor: boolean;
+    anchorX: number;
+    anchorY: number;
+    anchorZ: number;
+    baseYaw: number;
+    time: number;
+  } = {
+    active: false,
+    shot: 'drone_orbit',
+    paused: false,
+    speed: 1,
+    distance: 1,
+    heightOffset: 0,
+    lockAnchor: false,
+    anchorX: 0,
+    anchorY: 0,
+    anchorZ: 0,
+    baseYaw: 0,
+    time: 0,
+  };
   private resizeObserver: ResizeObserver | null = null;
 
   // Inputs
@@ -1486,6 +1531,15 @@ export class KampungEngine {
       this.charPreviewIdleTimer = 4.5;
       return;
     }
+    if (this.cinematic.active) {
+      this.cinematic.baseYaw -= deltaYaw * 0.0085;
+      this.cinematic.heightOffset = THREE.MathUtils.clamp(
+        this.cinematic.heightOffset + deltaPitch * 0.04,
+        -1.5,
+        45
+      );
+      return;
+    }
     // Smoothly damped camera orbit target for responsive, silky-smooth rotation
     this.camYawTarget -= deltaYaw * 0.0115;
     this.camPitchTarget = THREE.MathUtils.clamp(
@@ -1501,6 +1555,14 @@ export class KampungEngine {
         this.charPreviewDistTarget + deltaDist * 0.45,
         1.85,
         6.0
+      );
+      return;
+    }
+    if (this.cinematic.active) {
+      this.cinematic.distance = THREE.MathUtils.clamp(
+        this.cinematic.distance + deltaDist * 0.08,
+        0.5,
+        3.5
       );
       return;
     }
@@ -1528,6 +1590,62 @@ export class KampungEngine {
 
   public getCameraMode(): 'normal' | 'alley' {
     return this.camMode;
+  }
+
+  public getCanvasElement(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  public setCinematicMode(next: Partial<CinematicShotConfig> & { active: boolean }) {
+    const wasActive = this.cinematic.active;
+    const prevShot = this.cinematic.shot;
+    const prevLock = this.cinematic.lockAnchor;
+
+    this.cinematic.active = next.active;
+    if (next.shot) this.cinematic.shot = next.shot;
+    if (typeof next.paused === 'boolean') this.cinematic.paused = next.paused;
+    if (typeof next.speed === 'number' && Number.isFinite(next.speed)) {
+      this.cinematic.speed = THREE.MathUtils.clamp(next.speed, 0.25, 2.5);
+    }
+    if (typeof next.distance === 'number' && Number.isFinite(next.distance)) {
+      this.cinematic.distance = THREE.MathUtils.clamp(next.distance, 0.5, 3.5);
+    }
+    if (typeof next.heightOffset === 'number' && Number.isFinite(next.heightOffset)) {
+      this.cinematic.heightOffset = THREE.MathUtils.clamp(next.heightOffset, -1.5, 45);
+    }
+    if (typeof next.lockAnchor === 'boolean') {
+      this.cinematic.lockAnchor = next.lockAnchor;
+    }
+
+    if (next.active && !wasActive) {
+      this.cinematic.baseYaw = this.camYaw;
+      this.cinematic.anchorX = this.playerX;
+      this.cinematic.anchorY = this.playerY;
+      this.cinematic.anchorZ = this.playerZ;
+      this.cinematic.time = 0;
+    } else if (next.active && next.shot && next.shot !== prevShot) {
+      this.cinematic.time = 0;
+    }
+
+    if (next.active && next.lockAnchor && !prevLock) {
+      this.cinematic.anchorX = this.playerX;
+      this.cinematic.anchorY = this.playerY;
+      this.cinematic.anchorZ = this.playerZ;
+    }
+  }
+
+  public restartCinematicShot() {
+    this.cinematic.time = 0;
+    if (!this.cinematic.lockAnchor) {
+      this.cinematic.baseYaw = this.camYaw;
+    }
+  }
+
+  public lockCinematicAnchorToPlayer() {
+    this.cinematic.anchorX = this.playerX;
+    this.cinematic.anchorY = this.playerY;
+    this.cinematic.anchorZ = this.playerZ;
+    this.cinematic.baseYaw = this.camYaw;
   }
 
   private isFlatSurfaceTarget(id: string): boolean {
@@ -9370,6 +9488,101 @@ export class KampungEngine {
       this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-10 * dt));
       this.camera.lookAt(_vCamTarget);
       ap.ringMat.opacity = 0.7 + 0.25 * Math.sin(elapsed * 4.2);
+    } else if (this.cinematic.active) {
+      const c = this.cinematic;
+      if (!c.paused) {
+        c.time += dt * c.speed;
+      }
+      const t = c.time;
+      const distMult = c.distance;
+      const altOff = c.heightOffset;
+      const fx = c.lockAnchor ? c.anchorX : this.playerX;
+      const fy = c.lockAnchor ? c.anchorY : this.playerY;
+      const fz = c.lockAnchor ? c.anchorZ : this.playerZ;
+      const baseYaw = c.baseYaw;
+      const fwdX = -Math.sin(baseYaw);
+      const fwdZ = -Math.cos(baseYaw);
+      const rightX = Math.cos(baseYaw);
+      const rightZ = -Math.sin(baseYaw);
+
+      let camX = fx;
+      let camY = fy + 6;
+      let camZ = fz + 12;
+      let lookX = fx;
+      let lookY = fy + 1.5;
+      let lookZ = fz;
+      let lerpSpeed = 6.5;
+
+      if (c.shot === 'drone_orbit') {
+        const ang = baseYaw + t * 0.42;
+        const r = 18 * distMult;
+        camX = fx + Math.sin(ang) * r;
+        camZ = fz + Math.cos(ang) * r;
+        camY = Math.max(2.0, fy + 8.5 + altOff + Math.sin(t * 0.55) * 1.4);
+        lookY = fy + 1.8 + Math.max(0, altOff * 0.12);
+        lerpSpeed = 8.0;
+      } else if (c.shot === 'drone_flyover') {
+        // Smooth 14-second sweeping flyover from high far front across the subject
+        const cycle = (t / 14) % 1;
+        const e = cycle < 0.5 ? 2 * cycle * cycle : 1 - Math.pow(-2 * cycle + 2, 2) / 2;
+        const along = THREE.MathUtils.lerp(48, -32, e) * distMult;
+        const side = Math.sin(e * Math.PI) * 10 * distMult;
+        camX = fx - fwdX * along + rightX * side;
+        camZ = fz - fwdZ * along + rightZ * side;
+        camY = Math.max(2.4, fy + THREE.MathUtils.lerp(24, 5.2, e) + altOff);
+        lookX = fx + fwdX * THREE.MathUtils.lerp(0, 6, e);
+        lookZ = fz + fwdZ * THREE.MathUtils.lerp(0, 6, e);
+        lookY = fy + THREE.MathUtils.lerp(2.2, 1.4, e);
+        lerpSpeed = 6.0;
+      } else if (c.shot === 'pan_horizontal') {
+        // Gimbal slider horizontal pan sweeping smoothly left <-> right
+        const sweep = Math.sin(t * 0.45);
+        const side = sweep * 22 * distMult;
+        const back = 18 * distMult;
+        camX = fx - fwdX * back + rightX * side;
+        camZ = fz - fwdZ * back + rightZ * side;
+        camY = Math.max(1.4, fy + 4.4 + altOff);
+        lookX = fx + rightX * (sweep * 2.2);
+        lookZ = fz + rightZ * (sweep * 2.2);
+        lookY = fy + 2.0 + Math.max(0, altOff * 0.1);
+        lerpSpeed = 7.5;
+      } else if (c.shot === 'hero_push_in') {
+        // Dramatic low-angle push-in toward subject (auto-resets every 10s)
+        const u = Math.min(1, (t % 10) / 8.8);
+        const e = 1 - Math.pow(1 - u, 3);
+        const back = THREE.MathUtils.lerp(18, 4.2, e) * distMult;
+        camX = fx - fwdX * back + rightX * Math.sin(e * Math.PI) * 1.4;
+        camZ = fz - fwdZ * back + rightZ * Math.sin(e * Math.PI) * 1.4;
+        camY = Math.max(0.85, fy + THREE.MathUtils.lerp(2.4, 1.45, e) + altOff);
+        lookY = fy + THREE.MathUtils.lerp(1.4, 1.85, e);
+        lerpSpeed = 7.5;
+      } else if (c.shot === 'pull_back_reveal') {
+        // Reveal shot pulling backward & upward from close-up to skyline (12s loop)
+        const u = Math.min(1, (t % 12) / 10.5);
+        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const back = THREE.MathUtils.lerp(3.8, 44, e) * distMult;
+        camX = fx - fwdX * back + rightX * Math.sin(e * Math.PI) * 4.5;
+        camZ = fz - fwdZ * back + rightZ * Math.sin(e * Math.PI) * 4.5;
+        camY = Math.max(1.2, fy + THREE.MathUtils.lerp(1.9, 22, e) + altOff);
+        lookY = fy + THREE.MathUtils.lerp(1.5, 2.6, e);
+        lerpSpeed = 6.5;
+      } else {
+        // Side tracking shot gliding beside the character/action
+        const sideDist = 9.5 * distMult;
+        const lead = 2.6 * distMult;
+        camX = fx + rightX * sideDist + fwdX * lead;
+        camZ = fz + rightZ * sideDist + fwdZ * lead;
+        camY = Math.max(1.3, fy + 2.8 + altOff + Math.sin(t * 0.65) * 0.25);
+        lookX = fx + fwdX * 1.6;
+        lookZ = fz + fwdZ * 1.6;
+        lookY = fy + 1.45;
+        lerpSpeed = 7.0;
+      }
+
+      _vCamDesired.set(camX, camY, camZ);
+      _vCamTarget.set(lookX, lookY, lookZ);
+      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-lerpSpeed * dt));
+      this.camera.lookAt(_vCamTarget);
     } else {
       // Smoothly damped zoom distance + zero-lag orbit + gentle pitch lift when a wall blocks behind player
       this.camDist = THREE.MathUtils.damp(this.camDist, this.camDistTarget, 12, dt);
@@ -9386,9 +9599,14 @@ export class KampungEngine {
       this.camera.lookAt(_vCamTarget);
     }
 
-    // Subtle dynamic FOV kick while sprinting for brisk sense of speed
-    const desiredFovOffset =
-      this.state.screen === 'playing' && !this.state.dialogueNpcId && moving && isSprinting
+    // Subtle dynamic FOV kick while sprinting (or smooth telephoto/wide film FOV in cinematic mode)
+    const desiredFovOffset = this.cinematic.active
+      ? this.cinematic.shot === 'drone_flyover' || this.cinematic.shot === 'pull_back_reveal'
+        ? 4.0
+        : this.cinematic.shot === 'hero_push_in' || this.cinematic.shot === 'pan_horizontal'
+          ? -5.5
+          : -1.5
+      : this.state.screen === 'playing' && !this.state.dialogueNpcId && moving && isSprinting
         ? 3.2
         : 0;
     const nextFovOffset = THREE.MathUtils.damp(this.currentFovOffset, desiredFovOffset, 6.5, dt);

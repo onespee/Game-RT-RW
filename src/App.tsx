@@ -43,9 +43,11 @@ import {
   Map as MapIcon,
   Pencil,
   FileDown,
+  Clapperboard,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
+import { FilmingStudioBar } from './components/FilmingStudioModal';
 import { LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
 import type { PerfDebugStats } from './game/KampungEngine';
 import {
@@ -670,6 +672,8 @@ export default function App() {
   );
   const autoLowRamNotifiedRef = useRef(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const [filmingOpen, setFilmingOpen] = useState(false);
+  const [filmingHudHidden, setFilmingHudHidden] = useState(false);
   const [exportingDocx, setExportingDocx] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
@@ -5443,6 +5447,7 @@ export default function App() {
         {/* Active Gameplay HUD (safe-area aware, responsive across portrait/landscape/tablet/PC) */}
         {screen === 'playing' && (
           <>
+            {!(filmingOpen && filmingHudHidden) && (
             <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2.5 pl-safe pr-safe pt-safe px-3 pt-2.5 landscape-short:pt-1.5 lg:px-5 lg:pt-4">
               <RadarMiniMap
                 map={mapData}
@@ -5840,6 +5845,20 @@ export default function App() {
                                 <Aperture className="h-3.5 w-3.5" />
                               </button>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audio.unlock();
+                                audio.playTap();
+                                setHudMenuOpen(false);
+                                setFilmingOpen(true);
+                                setFilmingHudHidden(true);
+                              }}
+                              className="mt-1.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#f2b705]/55 bg-[#f2b705]/18 text-[10.5px] font-bold text-[#fde047] hover:bg-[#f2b705]/28 active:scale-95"
+                            >
+                              <Clapperboard className="h-3.5 w-3.5" />
+                              <span>Mode Syuting (Teaser)</span>
+                            </button>
                           </div>
 
                           {/* Kualitas Grafis */}
@@ -6127,6 +6146,7 @@ export default function App() {
                 ) : null}
               </div>
             </header>
+            )}
 
             {horizonDebug && (
               <HorizonDebugOverlay
@@ -6438,7 +6458,7 @@ export default function App() {
             )}
 
             {/* One-Handed Portrait Controls */}
-            {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {!(filmingOpen && filmingHudHidden) && !transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <TouchControls
                 onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
                 onSprint={(active) => engineRef.current?.setSprint(active)}
@@ -6459,6 +6479,24 @@ export default function App() {
                 phoneAlertPulse={phoneAlertPulse}
               />
             )}
+
+            <FilmingStudioBar
+              open={filmingOpen}
+              engineRef={engineRef}
+              hudHidden={filmingHudHidden}
+              onHudHiddenChange={setFilmingHudHidden}
+              onClose={() => {
+                setFilmingOpen(false);
+                setFilmingHudHidden(false);
+              }}
+              onNotify={(title, body, tone) => {
+                showToast({
+                  title,
+                  body,
+                  tone: tone === 'good' ? 'good' : tone === 'warn' ? 'warn' : 'info',
+                });
+              }}
+            />
 
             {/* Incoming Balai RT Game Invite banner (outside modal) */}
             {incomingGameInvite && !balaiOpen && !activeBoardGame && (
