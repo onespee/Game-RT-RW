@@ -692,7 +692,7 @@ export function FullMapModal({
       : null
   );
   draftBuildingRef.current = draftBuilding;
-  const [nudgeStep, setNudgeStep] = useState<0.5 | 2>(0.5);
+  const [nudgeStep, setNudgeStep] = useState<0.5 | 2 | 5 | 15>(0.5);
   const [lastKind, setLastKind] = useState<BuildingKind>(() => {
     if (initialEditTarget) return initialEditTarget.kind;
     if (initialBuildTarget && initialBuildTarget !== 'explore' && initialBuildTarget !== 'road') {
@@ -771,6 +771,9 @@ export function FullMapModal({
       color: cb.color ?? '',
     });
     setMode('place_building');
+    if (cb.width >= 50 || cb.depth >= 50) {
+      setNudgeStep(5);
+    }
     const lmap = leafletRef.current;
     if (lmap) {
       if (cb.width >= 40 || cb.depth >= 40) {
@@ -778,8 +781,8 @@ export function FullMapModal({
         const halfLon = Math.max(cb.width, 30) / 2 / (111320 * Math.cos((cb.lat * Math.PI) / 180));
         lmap.fitBounds(
           [
-            [cb.lat - halfLat * 1.4, cb.lon - halfLon * 1.4],
-            [cb.lat + halfLat * 1.4, cb.lon + halfLon * 1.4],
+            [cb.lat - halfLat * 1.45, cb.lon - halfLon * 1.45],
+            [cb.lat + halfLat * 1.45, cb.lon + halfLon * 1.45],
           ],
           { animate: true, padding: [60, 60], maxZoom: 19 }
         );
@@ -787,6 +790,19 @@ export function FullMapModal({
         lmap.panTo([cb.lat, cb.lon], { animate: true });
       }
     }
+  };
+  const fitDraftBuildingInView = (target: DraftBuilding) => {
+    const lmap = leafletRef.current;
+    if (!lmap) return;
+    const halfLat = Math.max(target.depth, 24) / 2 / 111320;
+    const halfLon = Math.max(target.width, 24) / 2 / (111320 * Math.cos((target.lat * Math.PI) / 180));
+    lmap.fitBounds(
+      [
+        [target.lat - halfLat * 1.5, target.lon - halfLon * 1.5],
+        [target.lat + halfLat * 1.5, target.lon + halfLon * 1.5],
+      ],
+      { animate: true, padding: [56, 56], maxZoom: 19 }
+    );
   };
   const onEditCustomBuildingRef = useRef(openEditBuilding);
   onEditCustomBuildingRef.current = openEditBuilding;
@@ -1285,7 +1301,10 @@ export function FullMapModal({
       ];
 
       draftPolyRef.current?.setLatLngs(coords);
-      draftPolyRef.current?.setStyle({ fillColor: color });
+      draftPolyRef.current?.setStyle({
+        fillColor: color,
+        fillOpacity: db.width >= 50 || db.depth >= 50 ? 0.24 : 0.48,
+      });
       draftGuideLineRef.current?.setLatLngs([[db.lat, db.lon], handleLatLng]);
       draftFrontBadgeRef.current?.setLatLng(frontEdgeMid);
     };
@@ -1402,7 +1421,7 @@ export function FullMapModal({
         color: '#f2b705',
         weight: 3,
         fillColor: color,
-        fillOpacity: 0.52,
+        fillOpacity: draftBuilding.width >= 50 || draftBuilding.depth >= 50 ? 0.24 : 0.48,
         interactive: false,
       }).addTo(draftGroup);
       draftPolyRef.current = poly;
@@ -1425,7 +1444,7 @@ export function FullMapModal({
       const moveMarker = L.marker([draftBuilding.lat, draftBuilding.lon], {
         icon: makeMoveHandleIcon(),
         draggable: true,
-        zIndexOffset: 1200,
+        zIndexOffset: 1400,
       }).addTo(draftGroup);
 
       let dragStartDraft: DraftBuilding | null = null;
@@ -1484,7 +1503,7 @@ export function FullMapModal({
       const rotMarker = L.marker(handleLatLng, {
         icon: makeRotateHandleIcon(),
         draggable: true,
-        zIndexOffset: 1250,
+        zIndexOffset: 1450,
       }).addTo(draftGroup);
 
       const computeDegFromHandle = (hLat: number, hLng: number, cur: DraftBuilding) => {
@@ -3073,18 +3092,26 @@ export function FullMapModal({
                           <button
                             key={preset.label}
                             type="button"
-                            onClick={() =>
-                              setDraftBuilding((prev) => {
-                                if (!prev) return null;
-                                const round1 = (v: number) => Math.round(v * 10) / 10;
-                                return {
-                                  ...prev,
-                                  width: round1(Math.min(300, Math.max(0.8, prev.width * preset.factor))),
-                                  depth: round1(Math.min(300, Math.max(0.6, prev.depth * preset.factor))),
-                                  height: round1(Math.min(100, Math.max(0.5, prev.height * preset.factor))),
-                                };
-                              })
-                            }
+                            onClick={() => {
+                              if (!draftBuilding) return;
+                              const round1 = (v: number) => Math.round(v * 10) / 10;
+                              const next: DraftBuilding = {
+                                ...draftBuilding,
+                                width: round1(
+                                  Math.min(300, Math.max(0.8, draftBuilding.width * preset.factor))
+                                ),
+                                depth: round1(
+                                  Math.min(300, Math.max(0.6, draftBuilding.depth * preset.factor))
+                                ),
+                                height: round1(
+                                  Math.min(100, Math.max(0.5, draftBuilding.height * preset.factor))
+                                ),
+                              };
+                              setDraftBuilding(next);
+                              if (next.width >= 45 || next.depth >= 45) {
+                                fitDraftBuildingInView(next);
+                              }
+                            }}
                             className="rounded-md border border-[#fde68a]/35 bg-[#fde68a]/12 px-2 py-0.5 text-[9.5px] font-bold text-[#fde68a] hover:bg-[#fde68a]/25 active:scale-95"
                           >
                             {preset.label}
@@ -3182,6 +3209,13 @@ export function FullMapModal({
                         <Move className="h-3 w-3" />
                         Geser titik hijau · Putar titik kuning
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => fitDraftBuildingInView(draftBuilding)}
+                        className="shrink-0 rounded-md border border-[#fde68a]/35 bg-[#fde68a]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#fde68a] hover:bg-[#fde68a]/25 active:scale-95"
+                      >
+                        Pas Layar
+                      </button>
                     </div>
 
                     {/* Smooth Rotation Slider + Quick Angle Buttons */}
@@ -3263,15 +3297,22 @@ export function FullMapModal({
                     <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-1.5">
                       <div className="flex items-center gap-1">
                         <span className="text-[10px] font-semibold text-white/60">Geser:</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNudgeStep((s) => (s === 0.5 ? 2 : 0.5))
-                          }
-                          className="rounded-md border border-[#4ade80]/35 bg-[#4ade80]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#86efac]"
-                        >
-                          {nudgeStep}m
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          {([0.5, 2, 5, 15] as const).map((stepVal) => (
+                            <button
+                              key={stepVal}
+                              type="button"
+                              onClick={() => setNudgeStep(stepVal)}
+                              className={`rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                                nudgeStep === stepVal
+                                  ? 'border-[#4ade80] bg-[#4ade80]/25 text-[#86efac]'
+                                  : 'border-white/15 bg-white/5 text-white/65 hover:text-white'
+                              }`}
+                            >
+                              {stepVal}m
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="flex items-center gap-1">
                         {(
