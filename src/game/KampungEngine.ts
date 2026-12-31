@@ -614,6 +614,7 @@ export class KampungEngine {
     az: number;
     bx: number;
     bz: number;
+    width: number;
     halfWidthSq: number;
     minX: number;
     maxX: number;
@@ -3253,10 +3254,11 @@ export class KampungEngine {
     this.colliders = [];
     this.walkableRoadSegs = [];
     for (const rd of this.map.roads) {
-      if (rd.kind === 'saluran_air' || rd.points.length < 2) continue;
+      if (rd.kind === 'saluran_air' || rd.kind === 'sungai' || rd.points.length < 2) continue;
       const rdId = rd.id.startsWith('road_') ? rd.id : `road_${rd.id}`;
       if (this.overrides[rdId]?.demolished) continue;
-      const hw = Math.max(2.6, (rd.width || 4.0) * 0.5 + 2.2);
+      const width = rd.width || 4.0;
+      const hw = Math.max(3.5, width * 0.5 + 3.5);
       const hwSq = hw * hw;
       for (let i = 0; i < rd.points.length - 1; i++) {
         const a = rd.points[i];
@@ -3266,6 +3268,7 @@ export class KampungEngine {
           az: a.z,
           bx: b.x,
           bz: b.z,
+          width,
           halfWidthSq: hwSq,
           minX: Math.min(a.x, b.x) - hw,
           maxX: Math.max(a.x, b.x) + hw,
@@ -5798,15 +5801,15 @@ export class KampungEngine {
           const cos = Math.cos(-effRotY);
           const sin = Math.sin(-effRotY);
 
-          let halfW = Math.max(isUnismaKind ? 4.0 : 3.0, edgeW * (isUnismaKind ? 0.42 : 0.34));
-          let halfD = Math.max(isUnismaKind ? 3.5 : 2.5, edgeD * 0.24);
+          let halfW = Math.max(isUnismaKind ? 4.0 : 3.0, edgeW * (isUnismaKind ? 0.40 : 0.30));
+          let halfD = Math.max(isUnismaKind ? 3.5 : 2.5, edgeD * 0.20);
           let shiftX = 0;
-          let shiftZ = -edgeD * 0.16;
+          let shiftZ = -edgeD * 0.18;
 
           const nearestRoad = this.findNearestRoadPoint(
             b.cx,
             b.cz,
-            Math.max(edgeW, edgeD) * 0.95 + 24
+            Math.max(edgeW, edgeD) * 0.95 + 28
           );
           if (nearestRoad) {
             const wx = nearestRoad.x - b.cx;
@@ -5815,14 +5818,14 @@ export class KampungEngine {
             const localZ = -wx * sin + wz * cos;
             if (Math.abs(localX) > Math.abs(localZ)) {
               // Road runs along local +/-X side: trim and push collider away from that side
-              halfW = Math.max(isUnismaKind ? 3.5 : 2.5, edgeW * 0.24);
-              halfD = Math.max(isUnismaKind ? 4.0 : 3.0, edgeD * (isUnismaKind ? 0.42 : 0.34));
-              shiftX = localX >= 0 ? -edgeW * 0.16 : edgeW * 0.16;
+              halfW = Math.max(isUnismaKind ? 3.5 : 2.5, edgeW * 0.20);
+              halfD = Math.max(isUnismaKind ? 4.0 : 3.0, edgeD * (isUnismaKind ? 0.40 : 0.30));
+              shiftX = localX >= 0 ? -edgeW * 0.18 : edgeW * 0.18;
               shiftZ = 0;
             } else {
               // Road runs along local +/-Z side: trim and push collider away from that side
               shiftX = 0;
-              shiftZ = localZ >= 0 ? -edgeD * 0.16 : edgeD * 0.16;
+              shiftZ = localZ >= 0 ? -edgeD * 0.18 : edgeD * 0.18;
             }
           }
 
@@ -9460,7 +9463,9 @@ export class KampungEngine {
     maxDist: number
   ): { x: number; z: number; dist: number } | null {
     const segs = this.walkableRoadSegs;
-    let bestDistSq = maxDist * maxDist;
+    const maxDistSq = maxDist * maxDist;
+    let bestScore = Infinity;
+    let bestDistSq = maxDistSq;
     let bestX = 0;
     let bestZ = 0;
     let found = false;
@@ -9474,7 +9479,13 @@ export class KampungEngine {
       const qx = s.ax + t * dx;
       const qz = s.az + t * dz;
       const dSq = (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
-      if (dSq < bestDistSq) {
+      if (dSq > maxDistSq) continue;
+      // Favor wider main roads over narrow kampung alleys behind a campus footprint
+      const dist = Math.sqrt(dSq);
+      const weight = s.width >= 5.5 ? 0.6 : s.width >= 4.2 ? 0.85 : 1.0;
+      const score = dist * weight;
+      if (score < bestScore) {
+        bestScore = score;
         bestDistSq = dSq;
         bestX = qx;
         bestZ = qz;
