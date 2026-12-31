@@ -395,32 +395,31 @@ export function TitleScreen({
           </button>
         </div>
       ) : (
-        <div className="flex items-start justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setPanelMode('main');
-                setMenuOpen(false);
-                onMenuOpenChange?.(false);
-              }}
-              aria-label="Kembali ke tampilan awal"
-              title="Kembali"
-              className="pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/88 text-white/85 transition-colors hover:bg-[#1e2733] cursor-pointer"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="font-display text-base font-bold leading-tight text-[#ffb300] sm:text-xl line-clamp-1">
-                Ngalam Suantai Sayang
-              </h1>
-              <p className="mt-0.5 truncate text-[10.5px] sm:text-[11px] font-medium text-[#fcd34d]">
-                Wayahe mbangun kampunge umak dewe!
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gradient-to-b from-[#12161c]/82 to-transparent px-2 py-2 sm:flex-nowrap sm:items-start">
+          <button
+            type="button"
+            onClick={() => {
+              setPanelMode('main');
+              setMenuOpen(false);
+              onMenuOpenChange?.(false);
+            }}
+            aria-label="Kembali ke tampilan awal"
+            title="Kembali"
+            className="pointer-events-auto order-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-[#151b23]/88 text-white/85 transition-colors hover:bg-[#1e2733] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+
+          <div className="order-3 w-full px-1 pt-0.5 sm:order-2 sm:w-auto sm:flex-1 sm:min-w-0 sm:px-0 sm:pt-0">
+            <h1 className="font-display text-lg font-bold leading-tight text-[#ffb300] lg:text-xl whitespace-normal">
+              Ngalam Suantai Sayang
+            </h1>
+            <p className="mt-0.5 text-[11px] font-medium leading-snug text-[#fcd34d] whitespace-normal">
+              Wayahe mbangun kampunge umak dewe!
+            </p>
           </div>
 
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          <div className="pointer-events-auto order-2 flex shrink-0 items-center gap-1.5 sm:order-3">
             <button
               type="button"
               onClick={onOpenAdminPanel}

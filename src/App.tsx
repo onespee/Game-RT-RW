@@ -6253,6 +6253,56 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Dedicated one-tap button to hide/show all floating labels */}
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      audio.unlock();
+                      audio.playTap();
+                      const allHidden = hideBuildingLabels && hideCharacterLabels;
+                      const nextHidden = !allHidden;
+                      setHideBuildingLabels(nextHidden);
+                      setHideCharacterLabels(nextHidden);
+                      if (!nextHidden && filmingCleanLabels) {
+                        setFilmingCleanLabels(false);
+                      }
+                      try {
+                        localStorage.setItem('oyi_hide_building_labels_v1', nextHidden ? '1' : '0');
+                        localStorage.setItem('oyi_hide_char_labels_v1', nextHidden ? '1' : '0');
+                      } catch {
+                        // ignore storage quota errors
+                      }
+                      engineRef.current?.setLabelVisibility(nextHidden, nextHidden);
+                    }}
+                    aria-pressed={hideBuildingLabels || hideCharacterLabels}
+                    title={
+                      hideBuildingLabels && hideCharacterLabels
+                        ? 'Tampilkan semua label melayang (bangunan, jalan, kerusakan, & karakter)'
+                        : 'Sembunyikan semua label melayang (papan nama fisik tetap tampil)'
+                    }
+                    className={`pointer-events-auto flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[10px] font-bold shadow-md transition active:scale-95 ${
+                      hideBuildingLabels && hideCharacterLabels
+                        ? 'border-rose-400/65 bg-rose-600/90 text-white'
+                        : hideBuildingLabels || hideCharacterLabels
+                          ? 'border-amber-400/55 bg-amber-900/85 text-amber-100'
+                          : 'border-white/20 bg-[#151b23]/90 text-white/90 hover:bg-[#1f2937]'
+                    }`}
+                  >
+                    {hideBuildingLabels || hideCharacterLabels ? (
+                      <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="whitespace-nowrap">
+                      {hideBuildingLabels && hideCharacterLabels
+                        ? 'Label: Off'
+                        : 'Sembunyikan Label'}
+                    </span>
+                  </button>
+                </div>
+
                 {(floodStatus.raining && floodStatus.hasRiver) ||
                 hasSecurityAlert ||
                 damagedFacilities.length > 0 ||

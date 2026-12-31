@@ -2828,6 +2828,8 @@ export class KampungEngine {
         obj.visible = !hideBuildings;
       } else if (kind === 'character') {
         obj.visible = !hideChars;
+      } else if (obj instanceof THREE.Sprite && !obj.userData?.isParticle) {
+        obj.visible = !hideBuildings;
       }
     });
     for (const sp of this.damageSprites) {
@@ -7698,6 +7700,7 @@ export class KampungEngine {
           'smoke'
         );
       }
+      this.applyLabelVisibility(true);
     }
     for (let i = 0; i < this.damageSprites.length; i++) {
       const sp = this.damageSprites[i];
@@ -7952,6 +7955,7 @@ export class KampungEngine {
           walkTime: existing?.walkTime ?? 0,
           label,
         });
+        this.applyLabelVisibility(true);
       } else {
         existing.targetX = wx;
         existing.targetZ = wz;
@@ -10000,6 +10004,7 @@ export class KampungEngine {
         depthWrite: false,
       });
       const sprite = new THREE.Sprite(mat);
+      sprite.userData.isParticle = true;
       const baseScale = isSmoke ? 0.9 + Math.random() * 0.45 : 0.55 + Math.random() * 0.25;
       sprite.scale.set(baseScale, baseScale, 1);
       const life = isSmoke ? 2.6 + Math.random() * 1.1 : 2.1 + Math.random() * 0.9;
