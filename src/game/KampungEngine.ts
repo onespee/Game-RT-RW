@@ -294,6 +294,9 @@ const _vCamDesired = new THREE.Vector3();
 const _groundRayOrigin = new THREE.Vector3();
 const _groundRayDir = new THREE.Vector3(0, -1, 0);
 const _groundBoxTmp = new THREE.Box3();
+const _groundNormalTmp = new THREE.Vector3();
+const _groundMatTmp = new THREE.Matrix4();
+const _groundInstMatTmp = new THREE.Matrix4();
 const _skyMorning = new THREE.Color('#8ac4e6');
 const _skyNoon = new THREE.Color('#73bce8');
 const _skyEvening = new THREE.Color('#e6945d');
@@ -3120,6 +3123,35 @@ export class KampungEngine {
     }
   }
 
+  private registerCampusWalkableMeshes(root: THREE.Object3D, baseY: number) {
+    root.updateMatrixWorld(true);
+    let added = false;
+    root.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || child instanceof THREE.Sprite) return;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      if (mats.length > 0 && mats.every((m) => m && m.transparent && m.opacity < 0.85)) return;
+      _groundBoxTmp.setFromObject(child);
+      if (!Number.isFinite(_groundBoxTmp.min.y) || !Number.isFinite(_groundBoxTmp.max.y)) return;
+      const relMinY = _groundBoxTmp.min.y - baseY;
+      const relMaxY = _groundBoxTmp.max.y - baseY;
+      const spanXZ = Math.max(
+        _groundBoxTmp.max.x - _groundBoxTmp.min.x,
+        _groundBoxTmp.max.z - _groundBoxTmp.min.z
+      );
+      // Include low slabs/plazas/steps and wide ground meshes combined with walls
+      if (relMinY <= 1.8 && (relMaxY <= 2.8 || (spanXZ >= 10 && relMinY <= 0.9))) {
+        child.userData.__campusFloor = true;
+        if (!this.walkableMeshes.includes(child)) {
+          this.walkableMeshes.push(child);
+          added = true;
+        }
+      }
+    });
+    if (added) {
+      this.rebuildWalkableIndex();
+    }
+  }
+
   private sampleWalkableGroundY(
     x: number,
     z: number,
@@ -3132,6 +3164,7 @@ export class KampungEngine {
     const candidates = this.groundCandidates;
     candidates.length = 0;
     const maxAllowedY = currentY + maxStepUp;
+    const maxCampusAllowedY = Math.max(maxAllowedY, Math.min(2.2, currentY + 1.5));
     for (let i = 0; i < surfaces.length; i++) {
       const s = surfaces[i];
       if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
@@ -3140,20 +3173,34 @@ export class KampungEngine {
     }
     if (candidates.length === 0) return 0;
 
-    _groundRayOrigin.set(x, Math.max(currentY, 0) + 2.2, z);
+    _groundRayOrigin.set(x, Math.max(currentY, 0) + 2.5, z);
     this.groundRaycaster.set(_groundRayOrigin, _groundRayDir);
     this.groundRaycaster.near = 0.05;
-    this.groundRaycaster.far = Math.max(6.0, _groundRayOrigin.y + 2.0);
+    this.groundRaycaster.far = Math.max(6.5, _groundRayOrigin.y + 2.0);
     const hits = this.groundRaycaster.intersectObjects(candidates, false);
     this.groundRaycaster.near = 0;
     this.groundRaycaster.far = Infinity;
 
     let bestY = -Infinity;
     for (let i = 0; i < hits.length; i++) {
-      const py = hits[i].point.y;
-      if (py <= maxAllowedY && py > bestY) {
-        bestY = py;
+      const hit = hits[i];
+      const py = hit.point.y;
+      const isCampusFloor = Boolean(hit.object.userData?.__campusFloor);
+      const limitY = isCampusFloor ? maxCampusAllowedY : maxAllowedY;
+      if (py > limitY || py <= bestY) continue;
+      if (isCampusFloor && hit.face) {
+        _groundNormalTmp.copy(hit.face.normal);
+        if (hit.object instanceof THREE.InstancedMesh && hit.instanceId !== undefined) {
+          hit.object.getMatrixAt(hit.instanceId, _groundInstMatTmp);
+          _groundMatTmp.multiplyMatrices(hit.object.matrixWorld, _groundInstMatTmp);
+          _groundNormalTmp.transformDirection(_groundMatTmp);
+        } else {
+          _groundNormalTmp.transformDirection(hit.object.matrixWorld);
+        }
+        // Only treat horizontal floors, courtyards, plazas, and stairs/ramps as walkable ground
+        if (Math.abs(_groundNormalTmp.y) < 0.65) continue;
       }
+      bestY = py;
     }
     return bestY > -Infinity ? bestY : 0;
   }
@@ -5639,6 +5686,8 @@ export class KampungEngine {
             this.walkableMeshes.push(child);
           }
         });
+      } else if (effectiveKind === 'unisma') {
+        this.registerCampusWalkableMeshes(obj, obj.position.y);
       }
       if (!isWalkableZone && !obj.userData.__isInstancedCatalogHost) {
         this.buildingObjects.push(obj);
@@ -6862,12 +6911,21 @@ export class KampungEngine {
       const { spec, entries } = batch;
       const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
       const refitList = catalogColliderRefits.get(spec.url);
-      const onModelReady = refitList
-        ? () => {
-            if (this.disposed) return;
-            for (const fn of refitList) fn();
-          }
-        : undefined;
+      const shouldWalkOnCampus = Boolean(
+        spec.walkable ||
+          spec.custom ||
+          spec.category === 'gedung' ||
+          spec.label.toLowerCase().includes('unisma')
+      );
+      const onModelReady = (readyGroup: THREE.Group) => {
+        if (this.disposed) return;
+        if (refitList) {
+          for (const fn of refitList) fn();
+        }
+        if (shouldWalkOnCampus) {
+          this.registerCampusWalkableMeshes(readyGroup, spec.walkable ? 0.03 : 0);
+        }
+      };
       if (entries.length >= 2) {
         const instGroup = createInstancedCatalogBatch(spec.url, entries, {
           fallbackColor: fallbackHex,
