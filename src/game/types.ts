@@ -72,7 +72,22 @@ export interface CustomBuilding {
   imageUrl?: string;
   style?: string;
   color?: string;
+  createdById?: string;
+  createdByName?: string;
   createdAt: number;
+}
+
+export function canDemolishCustomBuilding(
+  building: Pick<CustomBuilding, 'createdById'>,
+  opts: { isAdmin: boolean; authUserId?: string | null; clientId?: string | null }
+): boolean {
+  if (opts.isAdmin) return true;
+  const ownerId = typeof building.createdById === 'string' ? building.createdById.trim() : '';
+  if (!ownerId || ownerId === 'admin') return false;
+  if (ownerId.startsWith('g:')) {
+    return Boolean(opts.authUserId && ownerId === `g:${opts.authUserId}`);
+  }
+  return Boolean(opts.clientId && ownerId === opts.clientId);
 }
 
 export type BuildingKind =

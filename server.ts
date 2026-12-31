@@ -155,6 +155,8 @@ type StoredCustomBuilding = {
   imageUrl?: string;
   style?: string;
   color?: string;
+  createdById?: string;
+  createdByName?: string;
   createdAt: number;
 };
 type FacilityLevels = {
@@ -339,6 +341,19 @@ function canManageRoomServer(
   if (isAdmin) return true;
   if (!data.createdById) return true;
   return Boolean(actorId) && actorId === data.createdById;
+}
+
+function canDeleteCustomBuildingServer(
+  building: Pick<StoredCustomBuilding, 'createdById'>,
+  opts: { isAdmin: boolean; verifiedUserId: string; clientId: string }
+): boolean {
+  if (opts.isAdmin) return true;
+  const ownerId = typeof building.createdById === 'string' ? building.createdById.trim() : '';
+  if (!ownerId || ownerId === 'admin') return false;
+  if (ownerId.startsWith('g:')) {
+    return Boolean(opts.verifiedUserId && ownerId === opts.verifiedUserId);
+  }
+  return Boolean(opts.clientId && ownerId === opts.clientId);
 }
 
 const BUILDING_REWARD_SERVER: Record<string, number> = {
@@ -2926,6 +2941,17 @@ async function startServer() {
       if (pts.length >= 3) polygon = pts;
     }
 
+    const token = extractBearerToken(req);
+    const isAdmin = isTokenValid(token);
+    const authProfile = !isAdmin ? getAuthenticatedUserProfile(token) : null;
+    const verifiedUserId = authProfile?.user?.id ? `g:${authProfile.user.id}` : '';
+    const requestedCreatorName = String(body.createdByName ?? '').trim().slice(0, 32);
+    const googleUserName = authProfile?.user?.name ? authProfile.user.name.trim().slice(0, 32) : '';
+    const ownerId = isAdmin ? 'admin' : verifiedUserId || extractActorId(req) || undefined;
+    const ownerName = isAdmin
+      ? 'Pak Wali'
+      : requestedCreatorName || googleUserName || 'Warga';
+
     const building: StoredCustomBuilding = {
       id: `cb_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       label,
@@ -2940,6 +2966,8 @@ async function startServer() {
       ...(imageUrl ? { imageUrl } : {}),
       ...(style ? { style } : {}),
       ...(color ? { color } : {}),
+      ...(ownerId ? { createdById: ownerId } : {}),
+      createdByName: ownerName,
       createdAt: Date.now(),
     };
 
@@ -3073,6 +3101,8 @@ async function startServer() {
       imageUrl: nextImageUrl,
       ...(nextStyle ? { style: nextStyle } : { style: undefined }),
       ...(nextColor ? { color: nextColor } : { color: undefined }),
+      createdById: prev.createdById,
+      createdByName: prev.createdByName,
     };
     if (!isPointInsideBoundaryServer({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
       res.status(400).json({
@@ -3095,7 +3125,7 @@ async function startServer() {
     res.json({ ok: true, room: code, building: updated, buildings: current });
   });
 
-  // Requires Google login or Admin: Delete a custom building in a room (Founder or Admin)
+  // Requires Google login or Admin: Delete a custom building (Creator or Admin/Walikota only)
   app.delete('/api/osm/custom-buildings/:id', requireGoogleOrAdmin, (req, res) => {
     const id = String(req.params.id ?? '').trim().slice(0, 64);
     if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
@@ -3103,16 +3133,25 @@ async function startServer() {
       return;
     }
     const { code, data } = readRoomData(req.query.room);
-    const isAdmin = isTokenValid(extractBearerToken(req));
-    if (!canManageRoomServer(data, extractActorId(req), isAdmin)) {
-      res.status(403).json({ error: 'Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus bangunan langsung.' });
-      return;
-    }
-    const nextBuildings = data.buildings.filter((b) => b.id !== id);
-    if (nextBuildings.length === data.buildings.length) {
+    const token = extractBearerToken(req);
+    const isAdmin = isTokenValid(token);
+    const authProfile = !isAdmin ? getAuthenticatedUserProfile(token) : null;
+    const verifiedUserId = authProfile?.user?.id ? `g:${authProfile.user.id}` : '';
+    const clientId = extractActorId(req);
+    const target = data.buildings.find((b) => b.id === id);
+    if (!target) {
       res.status(404).json({ error: 'Bangunan tidak ditemukan.' });
       return;
     }
+    if (!canDeleteCustomBuildingServer(target, { isAdmin, verifiedUserId, clientId })) {
+      res.status(403).json({
+        error: target.createdByName
+          ? `Hanya pembuat (${target.createdByName}) atau Pak Wali (Admin) yang dapat menghancurkan bangunan ini.`
+          : 'Hanya pembuat bangunan ini atau Pak Wali (Admin) yang dapat menghancurkannya.',
+      });
+      return;
+    }
+    const nextBuildings = data.buildings.filter((b) => b.id !== id);
     writeRoomData(code, { ...data, buildings: nextBuildings, updatedAt: Date.now() });
     broadcastRoom(code, { type: 'building:deleted', room: code, id });
     res.json({ ok: true, room: code, buildings: nextBuildings });

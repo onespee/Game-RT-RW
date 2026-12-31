@@ -37,14 +37,10 @@ interface AdminBuildingModalProps {
   onOpenMapTransform?: () => void;
   onChangePjuPower?: (power: PjuPower) => Promise<string | null>;
   isAdmin?: boolean;
-  defaultSubmittedBy?: string;
-  onRequestDemolish?: (input: {
-    buildingId: string;
-    currentLabel?: string;
-    currentKind: BuildingKind;
-    reason: string;
-    submittedBy: string;
-  }) => Promise<string | null>;
+  canDemolish?: boolean;
+  creatorName?: string;
+  isCustom?: boolean;
+  isGuest?: boolean;
   onDirectDemolish?: (buildingId: string) => Promise<string | null>;
   onOpenAdminLogin?: () => void;
   onClose: () => void;
@@ -102,8 +98,10 @@ export function AdminBuildingModal({
   onOpenMapTransform,
   onChangePjuPower,
   isAdmin = false,
-  defaultSubmittedBy = 'Warga Dinoyo',
-  onRequestDemolish,
+  canDemolish = false,
+  creatorName,
+  isCustom = false,
+  isGuest = false,
   onDirectDemolish,
   onOpenAdminLogin,
   onClose,
@@ -168,6 +166,11 @@ export function AdminBuildingModal({
               Ubah Nama &amp; Papan Bangunan
             </h3>
             <p className="font-mono text-[10px] text-white/50">{building.id}</p>
+            {isCustom && creatorName && (
+              <p className="mt-0.5 text-[10px] font-semibold text-[#fcd34d]">
+                Dibuat oleh: {creatorName}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -425,12 +428,16 @@ export function AdminBuildingModal({
               Reset OSM
             </button>
           )}
-          {onRequestDemolish && (
+          {onDirectDemolish && (
             <button
               type="button"
               disabled={submitting}
               onClick={() => setShowDemolish(true)}
-              className="flex h-11 items-center justify-center gap-1 rounded-xl border border-red-400/50 bg-red-950/60 px-3 text-xs font-bold text-red-200 hover:bg-red-900/60 disabled:opacity-60"
+              className={`flex h-11 items-center justify-center gap-1 rounded-xl border px-3 text-xs font-bold disabled:opacity-60 ${
+                canDemolish
+                  ? 'border-red-400/50 bg-red-950/60 text-red-200 hover:bg-red-900/60'
+                  : 'border-white/15 bg-white/5 text-white/60 hover:bg-white/10'
+              }`}
             >
               <Trash2 className="h-3.5 w-3.5" />
               Hancurkan
@@ -447,16 +454,17 @@ export function AdminBuildingModal({
         </div>
       </form>
 
-      {showDemolish && onRequestDemolish && (
+      {showDemolish && onDirectDemolish && (
         <DemolishRequestModal
           buildingId={building.id}
           buildingLabel={label || building.name || building.id}
           buildingKind={kind}
-          defaultSubmittedBy={defaultSubmittedBy}
           isAdmin={isAdmin}
-          onSubmitRequest={onRequestDemolish}
+          canDemolish={canDemolish}
+          creatorName={creatorName}
+          isCustom={isCustom}
+          isGuest={isGuest}
           onDirectDemolish={async () => {
-            if (!onDirectDemolish) return 'Aksi penghancuran tidak tersedia.';
             const err = await onDirectDemolish(building.id);
             if (!err) onClose();
             return err;

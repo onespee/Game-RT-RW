@@ -165,8 +165,23 @@ export type StoredCustomBuilding = {
   imageUrl?: string;
   style?: string;
   color?: string;
+  createdById?: string;
+  createdByName?: string;
   createdAt: number;
 };
+
+export function canDeleteCustomBuilding(
+  building: Pick<StoredCustomBuilding, 'createdById'>,
+  opts: { isAdmin: boolean; verifiedUserId?: string | null; clientId?: string | null }
+): boolean {
+  if (opts.isAdmin) return true;
+  const ownerId = typeof building.createdById === 'string' ? building.createdById.trim() : '';
+  if (!ownerId || ownerId === 'admin') return false;
+  if (ownerId.startsWith('g:')) {
+    return Boolean(opts.verifiedUserId && ownerId === opts.verifiedUserId);
+  }
+  return Boolean(opts.clientId && ownerId === opts.clientId);
+}
 
 export type FacilityLevels = {
   musala: number;

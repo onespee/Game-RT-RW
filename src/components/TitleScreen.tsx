@@ -21,7 +21,6 @@ const HERO_DESKTOP_SRC = '/assets/aistudio/Gemini_Generated_Image_23325fd95014ab
 const HERO_MOBILE_SRC = '/assets/aistudio/Gemini_Generated_Image_00fd07171dffdf64_5271dd78.jpeg';
 import {
   AccessoryId,
-  BuildStartChoice,
   CharacterAppearance,
   CharacterGender,
   MapDataset,
@@ -31,7 +30,7 @@ import {
   SavedProgress,
   formatRupiah,
 } from '../game/types';
-import { BUILD_START_OPTIONS, PLAYABLE_ROLES, ROLES_BY_ID } from '../game/roles';
+import { PLAYABLE_ROLES, ROLES_BY_ID } from '../game/roles';
 import {
   ACCESSORY_OPTIONS,
   BOTTOM_COLOR_OPTIONS,
@@ -81,8 +80,6 @@ interface TitleScreenProps {
   onSelectRole: (role: RoleId) => void;
   appearance: CharacterAppearance;
   onAppearanceChange: (next: CharacterAppearance) => void;
-  startBuildChoice: BuildStartChoice;
-  onSelectStartBuild: (choice: BuildStartChoice) => void;
   onStartNew: () => void;
   onContinue: () => void;
   saved: SavedProgress | null;
@@ -156,8 +153,6 @@ export function TitleScreen({
   onSelectRole,
   appearance,
   onAppearanceChange,
-  startBuildChoice,
-  onSelectStartBuild,
   onStartNew,
   onContinue,
   saved,
@@ -276,8 +271,6 @@ export function TitleScreen({
     .padStart(6, '0')}`;
 
   const activeRole = PLAYABLE_ROLES.find((r) => r.id === selectedRole) ?? PLAYABLE_ROLES[0];
-  const activeBuild =
-    BUILD_START_OPTIONS.find((b) => b.id === startBuildChoice) ?? BUILD_START_OPTIONS[0];
   const selectedRoomObj = rooms.find((r) => r.code === roomCode) ?? null;
 
   const requireNameThen = (action: () => void) => {
@@ -811,17 +804,17 @@ export function TitleScreen({
 
           <div className="min-w-0 md:flex md:flex-col md:justify-between landscape-short:flex landscape-short:flex-col landscape-short:justify-between">
             <div>
-            {/* Role Selector */}
-            <div className="mb-1 flex items-baseline justify-between gap-2">
+            {/* Role Selector (Compact Grid) */}
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
               <span className="text-[11px] font-semibold text-white/85">
-                Pilih peran ({PLAYABLE_ROLES.length} warga)
+                Pilih peran ({PLAYABLE_ROLES.length})
               </span>
               <span className="truncate font-mono text-[10px] font-semibold text-[#6ee7b7] tabular-nums">
                 Modal {formatRupiah(activeRole.startWallet)}
               </span>
             </div>
 
-            <div className="thin-scroll flex md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible pb-1.5">
+            <div className="grid grid-cols-3 gap-1">
               {PLAYABLE_ROLES.map((role) => {
                 const active = role.id === selectedRole;
                 return (
@@ -829,59 +822,16 @@ export function TitleScreen({
                     key={role.id}
                     type="button"
                     onClick={() => onSelectRole(role.id)}
-                    className={`flex min-h-[42px] shrink-0 flex-col items-start rounded-xl border px-2.5 py-1.5 text-left transition-colors whitespace-nowrap ${
+                    title={`${role.label} · Modal ${formatRupiah(role.startWallet)}`}
+                    className={`flex h-8 min-w-0 items-center justify-center rounded-lg border px-1.5 text-center transition-colors ${
                       active
                         ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
                         : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
                     }`}
                   >
-                    <span className="text-[11px] font-bold leading-tight">{role.label}</span>
-                    <span
-                      className={`mt-0.5 font-mono text-[9px] leading-tight tabular-nums ${
-                        active ? 'font-semibold text-[#12161c]/80' : 'text-[#6ee7b7]'
-                      }`}
-                    >
-                      {formatRupiah(role.startWallet)}
+                    <span className="truncate text-[10.5px] font-bold leading-none">
+                      {role.label}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* First Build Choice */}
-            <div className="mt-1 mb-1 flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-semibold text-white/85">Mau bangun apa dulu?</span>
-              <span className="truncate text-[10px] text-white/55">
-                {activeBuild.reward > 0
-                  ? `Upah +${formatRupiah(activeBuild.reward)}`
-                  : 'Langsung masuk ke kampung'}
-              </span>
-            </div>
-
-            <div className="thin-scroll flex md:flex-wrap gap-1.5 overflow-x-auto md:overflow-visible pb-1">
-              {BUILD_START_OPTIONS.map((opt) => {
-                const active = opt.id === startBuildChoice;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onSelectStartBuild(opt.id)}
-                    className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-left transition-colors whitespace-nowrap ${
-                      active
-                        ? 'border-[#4ade80] bg-[#4ade80] text-[#0c1a12]'
-                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                    }`}
-                  >
-                    <span className="block text-[11px] font-bold leading-tight">{opt.label}</span>
-                    {opt.reward > 0 && (
-                      <span
-                        className={`block font-mono text-[9px] leading-tight tabular-nums ${
-                          active ? 'font-semibold text-[#0c1a12]/80' : 'text-[#fcd34d]'
-                        }`}
-                      >
-                        +{formatRupiah(opt.reward)}
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -898,11 +848,7 @@ export function TitleScreen({
                 onClick={() => requireNameThen(onStartNew)}
                 className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-xl bg-[#f2b705] px-3 text-sm font-bold text-[#12161c] shadow-lg transition-transform active:scale-[0.98]"
               >
-                <span className="truncate">
-                  {startBuildChoice === 'explore'
-                    ? 'Mulai Main'
-                    : `Masuk & Bangun ${activeBuild.label}`}
-                </span>
+                <span className="truncate">Wayahe Tampil!</span>
               </button>
               {saved && selectedRoomObj && (
                 <button

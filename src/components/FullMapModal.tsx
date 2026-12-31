@@ -147,15 +147,10 @@ interface FullMapModalProps {
   initialEditRoadId?: string | null;
   isAdmin?: boolean;
   isGuest?: boolean;
+  authUserId?: string | null;
+  clientId?: string | null;
   defaultSubmittedBy?: string;
   pendingCount?: number;
-  onRequestDemolish?: (input: {
-    buildingId: string;
-    currentLabel?: string;
-    currentKind: BuildingKind;
-    reason: string;
-    submittedBy: string;
-  }) => Promise<string | null>;
   onOpenAdminLogin?: () => void;
   onClose: () => void;
 }
@@ -602,9 +597,9 @@ export function FullMapModal({
   initialEditRoadId,
   isAdmin = false,
   isGuest = false,
-  defaultSubmittedBy = 'Warga Dinoyo',
+  authUserId = null,
+  clientId = null,
   pendingCount = 0,
-  onRequestDemolish,
   onOpenAdminLogin,
   onClose,
 }: FullMapModalProps) {
@@ -3298,18 +3293,38 @@ export function FullMapModal({
                       }
                       className="h-9 min-w-0 flex-1 rounded-xl border border-white/20 bg-[#0f141a] px-2.5 text-xs text-white placeholder:text-white/40 focus:border-[#4ade80] focus:outline-none"
                     />
-                    {draftBuilding.editingId && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => setShowDemolishModal(true)}
-                        className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-[#f87171]/50 bg-[#f87171]/15 px-2.5 text-[11px] font-bold text-[#fca5a5]"
-                        aria-label="Hancurkan bangunan"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Hancurkan
-                      </button>
-                    )}
+                    {draftBuilding.editingId && (() => {
+                      const targetCb = customBuildings.find((cb) => cb.id === draftBuilding.editingId);
+                      const ownerId = targetCb?.createdById?.trim() ?? '';
+                      const allowed =
+                        isAdmin ||
+                        (Boolean(ownerId) &&
+                          ownerId !== 'admin' &&
+                          (ownerId.startsWith('g:')
+                            ? Boolean(authUserId && ownerId === `g:${authUserId}`)
+                            : Boolean(clientId && ownerId === clientId)));
+                      return (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setShowDemolishModal(true)}
+                          className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold ${
+                            allowed
+                              ? 'border-[#f87171]/50 bg-[#f87171]/15 text-[#fca5a5]'
+                              : 'border-white/15 bg-white/5 text-white/60'
+                          }`}
+                          aria-label="Hancurkan bangunan"
+                          title={
+                            targetCb?.createdByName
+                              ? `Dibuat oleh ${targetCb.createdByName}`
+                              : undefined
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hancurkan
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       disabled={saving}
@@ -3660,30 +3675,36 @@ export function FullMapModal({
         </div>
       </div>
 
-      {showDemolishModal && draftBuilding?.editingId && onRequestDemolish && (
-        <DemolishRequestModal
-          buildingId={draftBuilding.editingId}
-          buildingLabel={
-            draftBuilding.label ||
-            KIND_OPTIONS.find((k) => k.id === draftBuilding.kind)?.label ||
-            'Bangunan'
-          }
-          buildingKind={draftBuilding.kind}
-          defaultSubmittedBy={defaultSubmittedBy}
-          isAdmin={isAdmin}
-          onSubmitRequest={async (input) => {
-            const err = await onRequestDemolish(input);
-            if (!err) {
-              clearDrafts();
-              setMode('none');
+      {showDemolishModal && draftBuilding?.editingId && (() => {
+        const targetCb = customBuildings.find((cb) => cb.id === draftBuilding.editingId);
+        const ownerId = targetCb?.createdById?.trim() ?? '';
+        const canDemolish =
+          isAdmin ||
+          (Boolean(ownerId) &&
+            ownerId !== 'admin' &&
+            (ownerId.startsWith('g:')
+              ? Boolean(authUserId && ownerId === `g:${authUserId}`)
+              : Boolean(clientId && ownerId === clientId)));
+        return (
+          <DemolishRequestModal
+            buildingId={draftBuilding.editingId}
+            buildingLabel={
+              draftBuilding.label ||
+              KIND_OPTIONS.find((k) => k.id === draftBuilding.kind)?.label ||
+              'Bangunan'
             }
-            return err;
-          }}
-          onDirectDemolish={handleDeleteEditingBuilding}
-          onOpenAdminLogin={() => onOpenAdminLogin?.()}
-          onClose={() => setShowDemolishModal(false)}
-        />
-      )}
+            buildingKind={draftBuilding.kind}
+            isAdmin={isAdmin}
+            canDemolish={canDemolish}
+            creatorName={targetCb?.createdByName}
+            isCustom
+            isGuest={isGuest}
+            onDirectDemolish={handleDeleteEditingBuilding}
+            onOpenAdminLogin={() => onOpenAdminLogin?.()}
+            onClose={() => setShowDemolishModal(false)}
+          />
+        );
+      })()}
     </div>
   );
 }

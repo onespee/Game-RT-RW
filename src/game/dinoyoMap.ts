@@ -937,15 +937,17 @@ export async function createCustomBuilding(
     imageUrl?: string;
     style?: string;
     color?: string;
+    createdByName?: string;
   },
-  room?: string
+  room?: string,
+  adminToken?: string
 ): Promise<
   { ok: true; building: CustomBuilding; buildings: CustomBuilding[] } | { ok: false; error: string }
 > {
   try {
     const res = await fetch(`/api/osm/custom-buildings${roomQuery(room)}`, {
       method: 'POST',
-      headers: buildActorHeaders({ 'Content-Type': 'application/json' }),
+      headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
       body: JSON.stringify({ ...input, room }),
     });
     const json = (await res.json()) as {
@@ -966,8 +968,9 @@ export async function createCustomBuilding(
 
 export async function updateCustomBuilding(
   id: string,
-  input: Partial<Omit<CustomBuilding, 'id' | 'createdAt'>>,
-  room?: string
+  input: Partial<Omit<CustomBuilding, 'id' | 'createdAt' | 'createdById' | 'createdByName'>>,
+  room?: string,
+  adminToken?: string
 ): Promise<
   { ok: true; building: CustomBuilding; buildings: CustomBuilding[] } | { ok: false; error: string }
 > {
@@ -976,7 +979,7 @@ export async function updateCustomBuilding(
       `/api/osm/custom-buildings/${encodeURIComponent(id)}${roomQuery(room)}`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildActorHeaders({ 'Content-Type': 'application/json' }, adminToken),
         body: JSON.stringify({ ...input, room }),
       }
     );

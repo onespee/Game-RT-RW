@@ -101,6 +101,7 @@ import {
   TerritoryPoint,
   ToastNotice,
   WeatherInfo,
+  canDemolishCustomBuilding,
   formatClock,
   formatRupiah,
   getGuyubTitle,
@@ -690,7 +691,6 @@ export default function App() {
   const [messages, setMessages] = useState<PhoneMessage[]>(() => createInitialGroupWa('07:05'));
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [fullMapOpen, setFullMapOpen] = useState(false);
-  const [startBuildChoice, setStartBuildChoice] = useState<BuildStartChoice>('explore');
   const [mapInitialTarget, setMapInitialTarget] = useState<BuildStartChoice | null>(null);
   const [mapInitialEditId, setMapInitialEditId] = useState<string | null>(null);
   const [mapInitialEditRoadId, setMapInitialEditRoadId] = useState<string | null>(null);
@@ -2594,14 +2594,8 @@ export default function App() {
         yaw: Math.PI,
       });
       setScreen('playing');
-      const shouldOpenBuilder = !keepProgress && startBuildChoice !== 'explore';
-      if (shouldOpenBuilder) {
-        setMapInitialTarget(startBuildChoice);
-        setFullMapOpen(true);
-      } else {
-        setMapInitialTarget(null);
-        setFullMapOpen(false);
-      }
+      setMapInitialTarget(null);
+      setFullMapOpen(false);
       const selectedRoomInfo = rooms.find((r) => r.code === cleanRoom);
       showToast({
         title: `Hari ${startDayNum} · ${displayName}`,
@@ -2609,7 +2603,7 @@ export default function App() {
         tone: 'info',
       });
     },
-    [playerName, appearance, roomCode, rooms, worldFacilities, startBuildChoice, showToast]
+    [playerName, appearance, roomCode, rooms, worldFacilities, showToast]
   );
 
   const scheduleCloudProfileSync = useCallback(
@@ -3173,7 +3167,9 @@ export default function App() {
       showToast({
         title: next ? 'Mode Hancurkan aktif' : 'Mode Hancurkan selesai',
         body: next
-          ? 'Ketuk bangunan, jalan, teras, gapura, lampu, pohon, atau benda fisik di 3D untuk diajukan ke Pak Wali.'
+          ? adminTokenRef.current
+            ? 'Akses Pak Wali: ketuk bangunan, fasum, jalan, lampu, pohon, atau benda mana pun untuk langsung menghancurkan.'
+            : 'Ketuk bangunan atau benda buatanmu sendiri di 3D untuk langsung menghancurkan.'
           : 'Kembali ke mode bermain biasa.',
         tone: next ? 'warn' : 'info',
       });
@@ -3509,7 +3505,18 @@ export default function App() {
         return GUEST_BUILD_LOCK_MSG;
       }
       const code = sanitizeRoomCode(roomCodeRef.current);
-      const res = await createCustomBuilding(input, code);
+      const creatorName =
+        playerName.trim() ||
+        authUser?.name ||
+        (adminTokenRef.current ? 'Pak Wali' : undefined);
+      const res = await createCustomBuilding(
+        {
+          ...input,
+          ...(creatorName ? { createdByName: creatorName } : {}),
+        },
+        code,
+        adminTokenRef.current ?? undefined
+      );
       if (!res.ok) return res.error;
       audio.playCoin();
       setCustomBuildings(res.buildings);
@@ -3524,7 +3531,7 @@ export default function App() {
       });
       return null;
     },
-    [rawMapData, customRoads, overrides, syncCustomWorld, applyDelta, showToast]
+    [rawMapData, customRoads, overrides, syncCustomWorld, applyDelta, showToast, playerName, authUser?.name]
   );
 
   const handleUpdateCustomBuilding = useCallback(
@@ -3536,7 +3543,7 @@ export default function App() {
         return GUEST_BUILD_LOCK_MSG;
       }
       const code = sanitizeRoomCode(roomCodeRef.current);
-      const res = await updateCustomBuilding(id, input, code);
+      const res = await updateCustomBuilding(id, input, code, adminTokenRef.current ?? undefined);
       if (!res.ok) return res.error;
       audio.playCoin();
       setCustomBuildings(res.buildings);
@@ -3949,57 +3956,32 @@ export default function App() {
     [adminToken, showToast]
   );
 
-  const handleRequestDemolish = useCallback(
-    async (input: {
-      buildingId: string;
-      currentLabel?: string;
-      currentKind: BuildingKind;
-      reason: string;
-      submittedBy: string;
-    }): Promise<string | null> => {
-      if (!authTokenRef.current && !adminTokenRef.current) {
-        return GUEST_BUILD_LOCK_MSG;
-      }
-      setSubmittingProposal(true);
-      try {
-        const res = await submitBuildingProposal(
-          {
-            buildingId: input.buildingId,
-            actionType: 'demolish',
-            roomCode: sanitizeRoomCode(roomCodeRef.current),
-            currentLabel: input.currentLabel,
-            currentKind: input.currentKind,
-            proposedLabel: input.currentLabel || 'Bangunan',
-            proposedKind: input.currentKind,
-            reason: input.reason,
-            submittedBy: input.submittedBy,
-          },
-          adminTokenRef.current ?? adminToken
-        );
-        if (!res.ok) return res.error;
-        audio.playCoin();
-        setProposals(res.proposals);
-        showToast({
-          title: 'Permohonan ijin terkirim!',
-          body: `${LOADING_TEXT} Menunggu persetujuan Pak Wali sebelum bangunan dihancurkan.`,
-          tone: 'good',
-        });
-        return null;
-      } finally {
-        setSubmittingProposal(false);
-      }
-    },
-    [adminToken, showToast]
-  );
-
   const handleDirectDemolishTarget = useCallback(
     async (target: { id: string; label: string; kind: BuildingKind }): Promise<string | null> => {
       if (!authTokenRef.current && !adminTokenRef.current) {
         showToast({ title: 'Masuk Google diperlukan', body: GUEST_BUILD_LOCK_MSG, tone: 'warn' });
         return GUEST_BUILD_LOCK_MSG;
       }
-      if (customBuildingsRef.current.some((cb) => cb.id === target.id)) {
+      const cb = customBuildingsRef.current.find((item) => item.id === target.id);
+      if (cb) {
+        const allowed = canDemolishCustomBuilding(cb, {
+          isAdmin: adminStatus.authenticated,
+          authUserId: authUser?.id ?? null,
+          clientId: clientIdRef.current,
+        });
+        if (!allowed) {
+          const msg = cb.createdByName
+            ? `Hanya pembuat (${cb.createdByName}) atau Pak Wali (Admin) yang dapat menghancurkan bangunan ini.`
+            : 'Hanya pembuat bangunan ini atau Pak Wali (Admin) yang dapat menghancurkannya.';
+          showToast({ title: 'Tidak bisa dihancurkan', body: msg, tone: 'warn' });
+          return msg;
+        }
         return handleDeleteCustomBuilding(target.id);
+      }
+      if (!adminStatus.authenticated) {
+        const msg = 'Hanya Pak Wali (Admin) yang dapat menghancurkan bangunan, fasilitas, atau benda bawaan.';
+        showToast({ title: 'Akses Pak Wali diperlukan', body: msg, tone: 'warn' });
+        return msg;
       }
       const res = await saveBuildingOverrideDirect({
         buildingId: target.id,
@@ -4036,7 +4018,7 @@ export default function App() {
       });
       return null;
     },
-    [adminToken, handleDeleteCustomBuilding, syncCustomWorld, showToast]
+    [adminToken, adminStatus.authenticated, authUser?.id, handleDeleteCustomBuilding, syncCustomWorld, showToast]
   );
 
   const handleClaimAdmin = useCallback(
@@ -5403,12 +5385,6 @@ export default function App() {
               saveAppearance(nextApp);
               scheduleCloudProfileSync({ appearance: nextApp });
             }}
-            startBuildChoice={startBuildChoice}
-            onSelectStartBuild={(choice) => {
-              audio.unlock();
-              audio.playTap();
-              setStartBuildChoice(choice);
-            }}
             onStartNew={() => startDay(role, 1)}
             onContinue={() => saved && startDay(saved.role, saved.day, saved)}
             saved={saved}
@@ -6290,7 +6266,11 @@ export default function App() {
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-300" />
-                  <span className="font-semibold">Hancurkan: ketuk objek fisik apa pun di 3D</span>
+                  <span className="font-semibold">
+                    {adminStatus.authenticated
+                      ? 'Pak Wali: ketuk bangunan / fasum / benda apa pun'
+                      : 'Hancurkan: ketuk bangunan / benda buatanmu sendiri'}
+                  </span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -6712,9 +6692,10 @@ export default function App() {
                 initialEditRoadId={mapInitialEditRoadId}
                 isAdmin={adminStatus.authenticated}
                 isGuest={!authUser && !adminStatus.authenticated}
+                authUserId={authUser?.id ?? null}
+                clientId={clientIdRef.current}
                 defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
                 pendingCount={pendingProposals.length}
-                onRequestDemolish={handleRequestDemolish}
                 onOpenAdminLogin={() => {
                   setFullMapOpen(false);
                   void handleOpenReview();
@@ -6767,8 +6748,22 @@ export default function App() {
                     : undefined
                 }
                 isAdmin={adminStatus.authenticated}
-                defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
-                onRequestDemolish={handleRequestDemolish}
+                isGuest={!authUser && !adminStatus.authenticated}
+                isCustom={customBuildings.some((cb) => cb.id === editingBuilding.id)}
+                creatorName={
+                  customBuildings.find((cb) => cb.id === editingBuilding.id)?.createdByName
+                }
+                canDemolish={(() => {
+                  const cb = customBuildings.find((item) => item.id === editingBuilding.id);
+                  if (cb) {
+                    return canDemolishCustomBuilding(cb, {
+                      isAdmin: adminStatus.authenticated,
+                      authUserId: authUser?.id ?? null,
+                      clientId: clientIdRef.current,
+                    });
+                  }
+                  return adminStatus.authenticated;
+                })()}
                 onDirectDemolish={async (id) => {
                   const ov = overridesRef.current[id];
                   const label = ov?.label || editingBuilding.name || id;
@@ -7163,28 +7158,41 @@ export default function App() {
               </div>
             )}
 
-            {demolishTarget && (
-              <Suspense fallback={<LoadingOverlay compact />}>
-                <DemolishRequestModal
-                buildingId={demolishTarget.id}
-                buildingLabel={demolishTarget.label}
-                buildingKind={demolishTarget.kind}
-                defaultSubmittedBy={playerName.trim() || ROLES_BY_ID[role].label}
-                isAdmin={adminStatus.authenticated}
-                onSubmitRequest={handleRequestDemolish}
-                onDirectDemolish={async () => {
-                  const target = demolishTarget;
-                  if (!target) return 'Target tidak ditemukan.';
-                  return handleDirectDemolishTarget(target);
-                }}
-                onOpenAdminLogin={() => {
-                  setDemolishTarget(null);
-                  void handleOpenReview();
-                }}
-                onClose={() => setDemolishTarget(null)}
-              />
-              </Suspense>
-            )}
+            {demolishTarget && (() => {
+              const targetCb = customBuildings.find((cb) => cb.id === demolishTarget.id);
+              const isCustom = Boolean(targetCb);
+              const canDemolish = targetCb
+                ? canDemolishCustomBuilding(targetCb, {
+                    isAdmin: adminStatus.authenticated,
+                    authUserId: authUser?.id ?? null,
+                    clientId: clientIdRef.current,
+                  })
+                : adminStatus.authenticated;
+              return (
+                <Suspense fallback={<LoadingOverlay compact />}>
+                  <DemolishRequestModal
+                    buildingId={demolishTarget.id}
+                    buildingLabel={demolishTarget.label}
+                    buildingKind={demolishTarget.kind}
+                    isAdmin={adminStatus.authenticated}
+                    canDemolish={canDemolish}
+                    creatorName={targetCb?.createdByName}
+                    isCustom={isCustom}
+                    isGuest={!authUser && !adminStatus.authenticated}
+                    onDirectDemolish={async () => {
+                      const target = demolishTarget;
+                      if (!target) return 'Target tidak ditemukan.';
+                      return handleDirectDemolishTarget(target);
+                    }}
+                    onOpenAdminLogin={() => {
+                      setDemolishTarget(null);
+                      void handleOpenReview();
+                    }}
+                    onClose={() => setDemolishTarget(null)}
+                  />
+                </Suspense>
+              );
+            })()}
 
             {showSecurityInfo && (
               <div

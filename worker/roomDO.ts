@@ -17,6 +17,7 @@ import {
   StoredCustomBuilding,
   StoredCustomRoad,
   arePointsInsideBoundary,
+  canDeleteCustomBuilding,
   canManageRoom,
   computeBoundaryAreaM2,
   getBuildingCommission,
@@ -775,6 +776,32 @@ export class RoomDO extends DurableObject {
       const color = sanitizeHexColor(body.color);
       const polygon = sanitizePolygon(body.polygon);
 
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const rawVerifiedUserId = String(request.headers.get('X-User-Id') ?? '').trim();
+      const verifiedUserId = /^g:[a-zA-Z0-9._:-]{1,64}$/.test(rawVerifiedUserId)
+        ? rawVerifiedUserId
+        : '';
+      if (!isAdmin && !verifiedUserId) {
+        return jsonError(
+          'Mode Tamu hanya bisa berkeliling & mengobrol. Silakan masuk dengan akun Google untuk membangun.',
+          401
+        );
+      }
+      let verifiedUserName = '';
+      const rawUserName = String(request.headers.get('X-User-Name') ?? '').trim();
+      if (rawUserName) {
+        try {
+          verifiedUserName = decodeURIComponent(rawUserName).trim().slice(0, 32);
+        } catch {
+          verifiedUserName = rawUserName.slice(0, 32);
+        }
+      }
+      const requestedCreatorName = String(body.createdByName ?? '').trim().slice(0, 32);
+      const ownerId = isAdmin ? 'admin' : verifiedUserId;
+      const ownerName = isAdmin
+        ? 'Pak Wali'
+        : requestedCreatorName || verifiedUserName || 'Warga';
+
       const building: StoredCustomBuilding = {
         id: `cb_${Date.now()}_${randomHex(3)}`,
         label,
@@ -789,6 +816,8 @@ export class RoomDO extends DurableObject {
         ...(imageUrl ? { imageUrl } : {}),
         ...(style ? { style } : {}),
         ...(color ? { color } : {}),
+        createdById: ownerId,
+        createdByName: ownerName,
         createdAt: Date.now(),
       };
 
@@ -834,6 +863,17 @@ export class RoomDO extends DurableObject {
     const buildingIdMatch = /^\/buildings\/([a-zA-Z0-9_-]{1,64})$/.exec(url.pathname);
     if (buildingIdMatch && request.method === 'PUT') {
       const id = buildingIdMatch[1];
+      const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const rawVerifiedUserId = String(request.headers.get('X-User-Id') ?? '').trim();
+      const verifiedUserId = /^g:[a-zA-Z0-9._:-]{1,64}$/.test(rawVerifiedUserId)
+        ? rawVerifiedUserId
+        : '';
+      if (!isAdmin && !verifiedUserId) {
+        return jsonError(
+          'Mode Tamu hanya bisa berkeliling & mengobrol. Silakan masuk dengan akun Google untuk mengubah bangunan.',
+          401
+        );
+      }
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return parsed.response;
       const body = parsed.data;
@@ -917,6 +957,8 @@ export class RoomDO extends DurableObject {
         imageUrl: nextImageUrl,
         ...(nextStyle ? { style: nextStyle } : { style: undefined }),
         ...(nextColor ? { color: nextColor } : { color: undefined }),
+        createdById: prev.createdById,
+        createdByName: prev.createdByName,
       };
       if (!isPointInsideBoundary({ lat: updated.lat, lon: updated.lon }, data.boundary)) {
         return jsonError('Posisi bangunan di luar garis batas wilayah! Geser ke dalam garis atau revisi batas di Peta.', 400);
@@ -937,16 +979,32 @@ export class RoomDO extends DurableObject {
       const id = buildingIdMatch[1];
       const data = this.readRoomData();
       const isAdmin = request.headers.get('X-Is-Admin') === '1';
+      const rawVerifiedUserId = String(request.headers.get('X-User-Id') ?? '').trim();
+      const verifiedUserId = /^g:[a-zA-Z0-9._:-]{1,64}$/.test(rawVerifiedUserId)
+        ? rawVerifiedUserId
+        : '';
+      if (!isAdmin && !verifiedUserId) {
+        return jsonError(
+          'Mode Tamu hanya bisa berkeliling & mengobrol. Silakan masuk dengan akun Google untuk menghancurkan bangunan buatanmu.',
+          401
+        );
+      }
       const actorId =
         sanitizeActorId(request.headers.get('X-Client-Id')) ||
         sanitizeActorId(url.searchParams.get('actorId'));
-      if (!canManageRoom(data, actorId, isAdmin)) {
-        return jsonError('Hanya Pendiri wilayah atau Pak Wali yang bisa menghapus bangunan langsung.', 403);
-      }
-      const nextBuildings = data.buildings.filter((b) => b.id !== id);
-      if (nextBuildings.length === data.buildings.length) {
+      const target = data.buildings.find((b) => b.id === id);
+      if (!target) {
         return jsonError('Bangunan tidak ditemukan.', 404);
       }
+      if (!canDeleteCustomBuilding(target, { isAdmin, verifiedUserId, clientId: actorId })) {
+        return jsonError(
+          target.createdByName
+            ? `Hanya pembuat (${target.createdByName}) atau Pak Wali (Admin) yang dapat menghancurkan bangunan ini.`
+            : 'Hanya pembuat bangunan ini atau Pak Wali (Admin) yang dapat menghancurkannya.',
+          403
+        );
+      }
+      const nextBuildings = data.buildings.filter((b) => b.id !== id);
       this.writeRoomData({ ...data, buildings: nextBuildings, updatedAt: Date.now() });
       this.broadcast({ type: 'building:deleted', room: roomCode, id });
       return jsonResponse({ ok: true, room: roomCode, buildings: nextBuildings });

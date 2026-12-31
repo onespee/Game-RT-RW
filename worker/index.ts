@@ -74,9 +74,12 @@ async function forwardToRoom(
   const stub = getRoomStub(env, roomCode);
   const headers = new Headers(request.headers);
   headers.delete('X-Is-Admin');
+  headers.delete('X-User-Id');
+  headers.delete('X-User-Name');
   headers.set('X-Room-Code', roomCode);
   const authHeader = headers.get('Authorization');
   if (authHeader && authHeader.startsWith('Bearer ')) {
+    let isAdmin = false;
     try {
       const statusRes = await getGlobalStub(env).fetch('https://global/admin/status', {
         method: 'GET',
@@ -84,10 +87,37 @@ async function forwardToRoom(
       });
       if (statusRes.ok) {
         const sj = (await statusRes.json()) as { authenticated?: boolean };
-        if (sj.authenticated) headers.set('X-Is-Admin', '1');
+        if (sj.authenticated) {
+          isAdmin = true;
+          headers.set('X-Is-Admin', '1');
+        }
       }
     } catch {
       // treat as non-admin on lookup error
+    }
+    if (!isAdmin && targetPath.startsWith('/buildings')) {
+      try {
+        const meRes = await getGlobalStub(env).fetch('https://global/auth/me', {
+          method: 'GET',
+          headers: { Authorization: authHeader },
+        });
+        if (meRes.ok) {
+          const mj = (await meRes.json()) as {
+            ok?: boolean;
+            user?: { id?: string; name?: string };
+          };
+          const uid = typeof mj.user?.id === 'string' ? mj.user.id.trim().slice(0, 64) : '';
+          if (uid && /^[a-zA-Z0-9._:-]+$/.test(uid)) {
+            headers.set('X-User-Id', `g:${uid}`);
+            const uname = typeof mj.user?.name === 'string' ? mj.user.name.trim().slice(0, 32) : '';
+            if (uname) {
+              headers.set('X-User-Name', encodeURIComponent(uname));
+            }
+          }
+        }
+      } catch {
+        // treat as unauthenticated user on lookup error
+      }
     }
   }
   const init: RequestInit = {

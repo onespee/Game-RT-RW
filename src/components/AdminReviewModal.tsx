@@ -969,6 +969,14 @@ export function AdminReviewModal({
                     </p>
                   )}
                 </div>
+                <div className="rounded-2xl border border-red-400/35 bg-[#2a1215]/75 p-3">
+                  <p className="text-[11px] font-bold text-red-200">
+                    Hak Hancurkan Penuh (Pak Wali)
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/75">
+                    Sebagai Pak Wali (Admin), kamu bisa langsung menghancurkan semua bangunan warga, fasum bawaan, pohon, lampu PJU, bangku, atau jalan lewat menu <span className="font-bold text-white">Hancurkan</span> di layar 3D, <span className="font-bold text-white">Edit</span> label, atau <span className="font-bold text-white">Peta</span> tanpa menunggu persetujuan.
+                  </p>
+                </div>
               </>
             ) : (
               <form onSubmit={handleAuthSubmit} className="space-y-3">
