@@ -229,6 +229,8 @@ export interface EngineStateSync {
   adSlots?: AdSlot[];
   headlampMode?: 'auto' | 'on' | 'off';
   dofEnabled?: boolean;
+  hideBuildingLabels?: boolean;
+  hideCharacterLabels?: boolean;
   charPreview?: boolean;
   graphicsQuality?: GraphicsQuality;
 }
@@ -871,6 +873,8 @@ export class KampungEngine {
   private lastDamageSig = '';
   private damageSprites: THREE.Sprite[] = [];
   private lastNightFactor = 0;
+  private lastHideBuildingLabels: boolean | null = null;
+  private lastHideCharacterLabels: boolean | null = null;
 
   // Multi-slot Ads & Videotron LED screens
   private adGroup = new THREE.Group();
@@ -1456,6 +1460,7 @@ export class KampungEngine {
     const spawnY = this.sampleWalkableGroundY(sx, sz, 0, 0.8);
     built.rig.root.position.set(sx, spawnY, sz);
     this.threatGroup.add(built.rig.root);
+    built.marker.visible = !this.state.hideCharacterLabels;
     this.activeThreat = {
       kind,
       rig: built.rig,
@@ -2776,6 +2781,39 @@ export class KampungEngine {
       this.rebuildPlayer(next.role);
     }
     this.applyTaskVisuals();
+    this.applyLabelVisibility(false);
+  }
+
+  private applyLabelVisibility(force = false) {
+    const hideBuildings = Boolean(this.state.hideBuildingLabels);
+    const hideChars = Boolean(this.state.hideCharacterLabels);
+    if (
+      !force &&
+      this.lastHideBuildingLabels === hideBuildings &&
+      this.lastHideCharacterLabels === hideChars
+    ) {
+      return;
+    }
+    this.lastHideBuildingLabels = hideBuildings;
+    this.lastHideCharacterLabels = hideChars;
+
+    this.worldGroup.traverse((obj) => {
+      const kind = obj.userData?.labelKind;
+      if (kind === 'building') {
+        obj.visible = !hideBuildings;
+      } else if (kind === 'character') {
+        obj.visible = !hideChars;
+      }
+    });
+    for (const npc of this.npcRigs) {
+      npc.marker.visible = !hideChars;
+    }
+    for (const entry of this.peerMeshes.values()) {
+      entry.label.visible = !hideChars;
+    }
+    if (this.activeThreat) {
+      this.activeThreat.marker.visible = !hideChars;
+    }
   }
 
   public triggerBurst(x: number, y: number, z: number, color: number, count = 12) {
@@ -7107,6 +7145,7 @@ export class KampungEngine {
     }
 
     this.applyTaskVisuals();
+    this.applyLabelVisibility(true);
     this.rebuildTraffic();
     this.ensurePlayerUnstuck(this.map.source === 'osm_live');
     this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
@@ -7841,6 +7880,8 @@ export class KampungEngine {
         const label = buildBuildingLabelSprite(labelText, isFounder ? '#f2b705' : '#38bdf8');
         label.scale.set(isFounder ? 4.3 : 3.4, 0.72, 1);
         label.position.set(0, 2.55, 0);
+        label.userData.labelKind = 'character';
+        label.visible = !this.state.hideCharacterLabels;
         rig.root.add(label);
 
         const startX = existing ? existing.curX : wx;

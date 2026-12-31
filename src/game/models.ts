@@ -1406,6 +1406,7 @@ export function buildNpcGroup(npc: NpcProfile, textures: ProceduralTextures): {
   });
   const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), markerMat);
   marker.position.set(0, 2.35, 0);
+  marker.userData.labelKind = 'character';
   rig.root.add(marker);
 
   rig.root.position.set(npc.x, 0, npc.z);
@@ -3728,6 +3729,7 @@ export function buildBuildingLabelSprite(text: string, accentHex = '#f2b705'): T
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(5.4, 1.18, 1);
   sprite.renderOrder = 10;
+  sprite.userData.labelKind = 'building';
   return sprite;
 }
 
@@ -4023,6 +4025,7 @@ export function buildTroublemakerRig(
   );
   marker.scale.set(3.1, 0.68, 1);
   marker.position.set(0, 2.52, 0);
+  marker.userData.labelKind = 'character';
   rig.root.add(marker);
 
   return { rig, marker };

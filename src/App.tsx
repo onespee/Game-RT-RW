@@ -11,8 +11,10 @@ import {
   ZoomIn,
   ZoomOut,
   Eye,
+  EyeOff,
   Award,
   Building2,
+  Users,
   MapPin,
   Megaphone,
   ShieldCheck,
@@ -662,6 +664,20 @@ export default function App() {
   const [dofEnabled, setDofEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem('oyi_dof_enabled_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [hideBuildingLabels, setHideBuildingLabels] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('oyi_hide_building_labels_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [hideCharacterLabels, setHideCharacterLabels] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('oyi_hide_char_labels_v1') === '1';
     } catch {
       return false;
     }
@@ -1658,6 +1674,8 @@ export default function App() {
           adSlots,
           headlampMode,
           dofEnabled,
+          hideBuildingLabels,
+          hideCharacterLabels,
           graphicsQuality,
           charPreview: screen === 'title' && charPreviewMode,
         },
@@ -1789,6 +1807,8 @@ export default function App() {
       adSlots,
       headlampMode,
       dofEnabled,
+      hideBuildingLabels,
+      hideCharacterLabels,
       graphicsQuality,
       charPreview: screen === 'title' && charPreviewMode,
     });
@@ -1837,6 +1857,8 @@ export default function App() {
     adSlots,
     headlampMode,
     dofEnabled,
+    hideBuildingLabels,
+    hideCharacterLabels,
     graphicsQuality,
   ]);
 
@@ -5843,6 +5865,86 @@ export default function App() {
                                 }`}
                               >
                                 <Aperture className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div className="mt-1.5 grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setHideBuildingLabels((prev) => {
+                                    const next = !prev;
+                                    try {
+                                      localStorage.setItem(
+                                        'oyi_hide_building_labels_v1',
+                                        next ? '1' : '0'
+                                      );
+                                    } catch {
+                                      // ignore storage quota errors
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                aria-pressed={hideBuildingLabels}
+                                title={
+                                  hideBuildingLabels
+                                    ? 'Tampilkan semua label bangunan'
+                                    : 'Sembunyikan semua label bangunan'
+                                }
+                                className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold active:scale-95 ${
+                                  hideBuildingLabels
+                                    ? 'border-rose-400/55 bg-rose-500/20 text-rose-200'
+                                    : 'border-white/15 bg-white/5 text-white/85 hover:bg-white/10'
+                                }`}
+                              >
+                                {hideBuildingLabels ? (
+                                  <EyeOff className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <Building2 className="h-3 w-3 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {hideBuildingLabels ? 'Bangunan: Off' : 'Label Bangunan'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setHideCharacterLabels((prev) => {
+                                    const next = !prev;
+                                    try {
+                                      localStorage.setItem(
+                                        'oyi_hide_char_labels_v1',
+                                        next ? '1' : '0'
+                                      );
+                                    } catch {
+                                      // ignore storage quota errors
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                aria-pressed={hideCharacterLabels}
+                                title={
+                                  hideCharacterLabels
+                                    ? 'Tampilkan semua label karakter'
+                                    : 'Sembunyikan semua label karakter'
+                                }
+                                className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold active:scale-95 ${
+                                  hideCharacterLabels
+                                    ? 'border-rose-400/55 bg-rose-500/20 text-rose-200'
+                                    : 'border-white/15 bg-white/5 text-white/85 hover:bg-white/10'
+                                }`}
+                              >
+                                {hideCharacterLabels ? (
+                                  <EyeOff className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <Users className="h-3 w-3 shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {hideCharacterLabels ? 'Karakter: Off' : 'Label Karakter'}
+                                </span>
                               </button>
                             </div>
                             <button
