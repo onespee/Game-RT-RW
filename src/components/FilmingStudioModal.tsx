@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sparkles,
   Square,
   Unlock,
   Video,
@@ -26,6 +27,7 @@ interface FilmingStudioBarProps {
   engineRef: React.MutableRefObject<KampungEngine | null>;
   hudHidden: boolean;
   onHudHiddenChange: (hidden: boolean) => void;
+  onCleanLabelsChange?: (clean: boolean) => void;
   onClose: () => void;
   onNotify?: (title: string, body: string, tone?: 'good' | 'info' | 'warn') => void;
 }
@@ -45,6 +47,77 @@ const SHOT_PRESETS: Array<{
 ];
 
 const SPEED_OPTIONS = [0.5, 1, 1.5] as const;
+const AUTO_DURATIONS = [15, 30, 45] as const;
+type AutoDuration = (typeof AUTO_DURATIONS)[number];
+
+interface AutoCutSpec {
+  shot: CinematicShotId;
+  label: string;
+  weight: number; // proportional duration weight
+  distance: number;
+  heightOffset: number;
+  speed: number;
+  yawOffset: number;
+}
+
+// Curated 6-cut cinematic teaser storyboard (default 30s -> 5s, 5s, 6s, 5s, 4s, 5s)
+const AUTO_DIRECTOR_CUTS: AutoCutSpec[] = [
+  {
+    shot: 'drone_flyover',
+    label: 'Wide Reveal',
+    weight: 5,
+    distance: 1.45,
+    heightOffset: 8,
+    speed: 1.75,
+    yawOffset: 0.35,
+  },
+  {
+    shot: 'hero_push_in',
+    label: 'Low Hero',
+    weight: 5,
+    distance: 0.85,
+    heightOffset: -0.6,
+    speed: 1.55,
+    yawOffset: -0.55,
+  },
+  {
+    shot: 'drone_orbit',
+    label: '3/4 Orbit',
+    weight: 6,
+    distance: 1.15,
+    heightOffset: 3.5,
+    speed: 1.2,
+    yawOffset: 1.25,
+  },
+  {
+    shot: 'follow_side',
+    label: 'Side Track',
+    weight: 5,
+    distance: 0.9,
+    heightOffset: -0.2,
+    speed: 1.1,
+    yawOffset: 0.0,
+  },
+  {
+    shot: 'pan_horizontal',
+    label: 'Horizon Pan',
+    weight: 4,
+    distance: 1.25,
+    heightOffset: 2.2,
+    speed: 1.1,
+    yawOffset: -1.1,
+  },
+  {
+    shot: 'pull_back_reveal',
+    label: 'Grand Finale',
+    weight: 5,
+    distance: 1.5,
+    heightOffset: 10,
+    speed: 1.85,
+    yawOffset: 0.2,
+  },
+];
+const AUTO_TOTAL_WEIGHT = AUTO_DIRECTOR_CUTS.reduce((acc, c) => acc + c.weight, 0);
 
 function formatRecTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -77,6 +150,7 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
   engineRef,
   hudHidden,
   onHudHiddenChange,
+  onCleanLabelsChange,
   onClose,
   onNotify,
 }) => {
@@ -88,6 +162,15 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
   const [lockAnchor, setLockAnchor] = useState(false);
   const [letterbox, setLetterbox] = useState(true);
   const [minimized, setMinimized] = useState(false);
+
+  const [autoDuration, setAutoDuration] = useState<AutoDuration>(30);
+  const [autoActive, setAutoActive] = useState(false);
+  const [autoCutIdx, setAutoCutIdx] = useState(0);
+  const [autoElapsed, setAutoElapsed] = useState(0);
+  const autoTimerRef = useRef<number>(0);
+  const autoStartMsRef = useRef<number>(0);
+  const autoLastCutRef = useRef<number>(-1);
+  const autoRecordingRef = useRef(false);
 
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
@@ -116,14 +199,33 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
     [distance, engineRef, heightOffset, lockAnchor, open, paused, shot, speed]
   );
 
-  // Push cinematic config whenever panel opens/closes or settings change
+  // Push cinematic config whenever panel opens/closes or manual settings change
   useEffect(() => {
     if (!open) {
       engineRef.current?.setCinematicMode({ active: false });
       return;
     }
+    if (autoActive) return;
     syncEngine({ active: true });
-  }, [open, shot, paused, speed, distance, heightOffset, lockAnchor, syncEngine, engineRef]);
+  }, [open, autoActive, shot, paused, speed, distance, heightOffset, lockAnchor, syncEngine, engineRef]);
+
+  const stopAutoDirector = useCallback(
+    (restoreLabels = true) => {
+      if (autoTimerRef.current) {
+        window.clearInterval(autoTimerRef.current);
+        autoTimerRef.current = 0;
+      }
+      autoLastCutRef.current = -1;
+      autoRecordingRef.current = false;
+      setAutoActive(false);
+      setAutoCutIdx(0);
+      setAutoElapsed(0);
+      if (restoreLabels) {
+        onCleanLabelsChange?.(false);
+      }
+    },
+    [onCleanLabelsChange]
+  );
 
   const stopRecording = useCallback(() => {
     if (compRafRef.current) {
@@ -151,20 +253,29 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
     setRecSeconds(0);
   }, []);
 
+  const stopAllAuto = useCallback(() => {
+    const wasRec = autoRecordingRef.current;
+    stopAutoDirector(true);
+    if (wasRec) stopRecording();
+    setMinimized(false);
+  }, [stopAutoDirector, stopRecording]);
+
   // Ensure cleanup on close or unmount
   useEffect(() => {
     if (!open) {
+      stopAutoDirector(true);
       stopRecording();
       setMinimized(false);
     }
-  }, [open, stopRecording]);
+  }, [open, stopAutoDirector, stopRecording]);
 
   useEffect(() => {
     return () => {
+      stopAutoDirector(true);
       stopRecording();
       engineRef.current?.setCinematicMode({ active: false });
     };
-  }, [engineRef, stopRecording]);
+  }, [engineRef, stopAutoDirector, stopRecording]);
 
   const startRecording = useCallback(() => {
     const eng = engineRef.current;
@@ -251,11 +362,113 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
       }, 1000);
       onHudHiddenChange(true);
       onNotify?.('Mulai Syuting', 'Rekaman bersih tanpa tombol UI sedang berjalan.', 'info');
+      return true;
     } catch {
       stopRecording();
       onNotify?.('Gagal Merekam', 'Perangkat tidak mengizinkan perekaman canvas WebGL ini.', 'warn');
+      return false;
     }
   }, [engineRef, letterbox, onHudHiddenChange, onNotify, stopRecording]);
+
+  const applyAutoCut = useCallback(
+    (idx: number, snap: boolean) => {
+      const spec = AUTO_DIRECTOR_CUTS[idx];
+      if (!spec) return;
+      setShot(spec.shot);
+      setAutoCutIdx(idx);
+      engineRef.current?.setCinematicMode({
+        active: true,
+        shot: spec.shot,
+        paused: false,
+        speed: spec.speed,
+        distance: spec.distance,
+        heightOffset: spec.heightOffset,
+        yawOffset: spec.yawOffset,
+        lockAnchor,
+        resetTime: true,
+        snap,
+      });
+    },
+    [engineRef, lockAnchor]
+  );
+
+  const startAutoDirector = useCallback(
+    (withRecord: boolean) => {
+      if (!engineRef.current) return;
+      stopAutoDirector(false);
+      stopRecording();
+
+      // Hide HUD & force-hide all building/character labels cleanly (without changing saved prefs)
+      onHudHiddenChange(true);
+      onCleanLabelsChange?.(true);
+
+      if (withRecord) {
+        const ok = startRecording();
+        if (!ok) {
+          onCleanLabelsChange?.(false);
+          return;
+        }
+        autoRecordingRef.current = true;
+      } else {
+        autoRecordingRef.current = false;
+      }
+
+      setPaused(false);
+      setMinimized(true);
+      setAutoActive(true);
+      setAutoElapsed(0);
+      autoStartMsRef.current = performance.now();
+      autoLastCutRef.current = 0;
+      applyAutoCut(0, true);
+
+      if (!withRecord) {
+        onNotify?.(
+          'Auto-Director Aktif',
+          `Preview ${autoDuration} detik tanpa label bangunan & karakter.`,
+          'info'
+        );
+      }
+
+      const cutEnds: number[] = [];
+      let acc = 0;
+      for (const cut of AUTO_DIRECTOR_CUTS) {
+        acc += (cut.weight / AUTO_TOTAL_WEIGHT) * autoDuration;
+        cutEnds.push(acc);
+      }
+
+      autoTimerRef.current = window.setInterval(() => {
+        const elapsedSec = (performance.now() - autoStartMsRef.current) / 1000;
+        if (elapsedSec >= autoDuration) {
+          const wasRec = autoRecordingRef.current;
+          stopAutoDirector(true);
+          if (wasRec) stopRecording();
+          setMinimized(false);
+          if (!wasRec) {
+            onNotify?.('Auto-Director Selesai', `Rangkaian ${autoDuration} detik selesai diputar.`, 'good');
+          }
+          return;
+        }
+        setAutoElapsed(elapsedSec);
+        const nextIdx = cutEnds.findIndex((end) => elapsedSec < end);
+        const resolvedIdx = nextIdx === -1 ? AUTO_DIRECTOR_CUTS.length - 1 : nextIdx;
+        if (resolvedIdx !== autoLastCutRef.current) {
+          autoLastCutRef.current = resolvedIdx;
+          applyAutoCut(resolvedIdx, true);
+        }
+      }, 100);
+    },
+    [
+      applyAutoCut,
+      autoDuration,
+      engineRef,
+      onCleanLabelsChange,
+      onHudHiddenChange,
+      onNotify,
+      startRecording,
+      stopAutoDirector,
+      stopRecording,
+    ]
+  );
 
   const takeSnapshot = useCallback(() => {
     const eng = engineRef.current;
@@ -342,26 +555,64 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
           className="pointer-events-auto fixed right-3 top-3 z-50 flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#12171f]/88 px-2.5 py-1.5 text-white shadow-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={() => (recording ? stopRecording() : startRecording())}
-            className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-bold active:scale-95 ${
-              recording ? 'bg-red-600 text-white' : 'bg-[#f2b705] text-[#12161c]'
-            }`}
-          >
-            {recording ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                <span className="font-mono tabular-nums">{formatRecTime(recSeconds)}</span>
+          {autoActive ? (
+            <>
+              <div className="flex flex-col min-w-[116px]">
+                <div className="flex items-center justify-between gap-2 text-[9.5px] font-bold">
+                  <span className="flex items-center gap-1 text-[#fde047]">
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span>
+                      Cut {autoCutIdx + 1}/{AUTO_DIRECTOR_CUTS.length} ·{' '}
+                      {AUTO_DIRECTOR_CUTS[autoCutIdx]?.label}
+                    </span>
+                  </span>
+                  <span className="font-mono text-white/85 tabular-nums">
+                    {Math.max(0, Math.ceil(autoDuration - autoElapsed))}s
+                  </span>
+                </div>
+                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className={`h-full transition-[width] duration-100 ${
+                      recording ? 'bg-red-500' : 'bg-[#f2b705]'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, (autoElapsed / autoDuration) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={stopAllAuto}
+                className="flex h-7 items-center gap-1 rounded-lg bg-red-600 px-2 text-[10px] font-bold text-white hover:bg-red-500 active:scale-95"
+                title="Hentikan Auto-Director"
+              >
                 <Square className="h-3 w-3 fill-current" />
-              </>
-            ) : (
-              <>
-                <Video className="h-3.5 w-3.5" />
-                <span>REC</span>
-              </>
-            )}
-          </button>
+                <span>Stop</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => (recording ? stopRecording() : startRecording())}
+              className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] font-bold active:scale-95 ${
+                recording ? 'bg-red-600 text-white' : 'bg-[#f2b705] text-[#12161c]'
+              }`}
+            >
+              {recording ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                  <span className="font-mono tabular-nums">{formatRecTime(recSeconds)}</span>
+                  <Square className="h-3 w-3 fill-current" />
+                </>
+              ) : (
+                <>
+                  <Video className="h-3.5 w-3.5" />
+                  <span>REC</span>
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMinimized(false)}
@@ -438,6 +689,71 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
               </div>
             </div>
 
+            {/* Auto-Director multi-angle teaser bar */}
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#f2b705]/35 bg-[#f2b705]/10 px-2 py-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
+                <div className="min-w-0">
+                  <p className="text-[10.5px] font-bold leading-tight text-[#fef08a]">
+                    Auto-Director · 6 Angle Tanpa Label
+                  </p>
+                  <p className="truncate text-[9px] text-white/65">
+                    Otomatis sembunyikan label bangunan &amp; karakter saat diputar/direkam
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-0.5 rounded-lg border border-white/15 bg-black/30 p-0.5">
+                  {AUTO_DURATIONS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={autoActive}
+                      onClick={() => setAutoDuration(d)}
+                      className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold disabled:opacity-50 ${
+                        autoDuration === d
+                          ? 'bg-[#f2b705] text-[#12161c]'
+                          : 'text-white/65 hover:text-white'
+                      }`}
+                    >
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+                {autoActive ? (
+                  <button
+                    type="button"
+                    onClick={stopAllAuto}
+                    className="flex h-7 items-center gap-1 rounded-lg bg-red-600 px-2.5 text-[10px] font-bold text-white hover:bg-red-500 active:scale-95"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => startAutoDirector(false)}
+                      className="flex h-7 items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 text-[10px] font-bold text-white hover:bg-white/20 active:scale-95"
+                      title="Putar preview 6 angle otomatis tanpa merekam"
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startAutoDirector(true)}
+                      className="flex h-7 items-center gap-1 rounded-lg bg-[#f2b705] px-2.5 text-[10px] font-extrabold text-[#12161c] hover:bg-[#fcd34d] active:scale-95"
+                      title="Rekam teaser otomatis 6 angle tanpa label lalu simpan video"
+                    >
+                      <Video className="h-3 w-3" />
+                      <span>Rekam Auto</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
             {/* Shot presets */}
             <div className="grid grid-cols-3 gap-1 sm:grid-cols-6">
               {SHOT_PRESETS.map((preset) => {
@@ -447,7 +763,10 @@ export const FilmingStudioBar: React.FC<FilmingStudioBarProps> = ({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => setShot(preset.id)}
+                    onClick={() => {
+                      if (autoActive) stopAllAuto();
+                      setShot(preset.id);
+                    }}
                     className={`flex items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10px] font-semibold transition active:scale-95 ${
                       active
                         ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'

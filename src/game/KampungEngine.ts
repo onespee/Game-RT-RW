@@ -270,6 +270,9 @@ export interface CinematicShotConfig {
   distance: number;
   heightOffset: number;
   lockAnchor: boolean;
+  yawOffset?: number;
+  snap?: boolean;
+  resetTime?: boolean;
 }
 
 type WorldCollider = BoxCollider | PolyCollider;
@@ -751,6 +754,8 @@ export class KampungEngine {
     anchorY: number;
     anchorZ: number;
     baseYaw: number;
+    yawOffset: number;
+    snapPending: boolean;
     time: number;
   } = {
     active: false,
@@ -764,6 +769,8 @@ export class KampungEngine {
     anchorY: 0,
     anchorZ: 0,
     baseYaw: 0,
+    yawOffset: 0,
+    snapPending: false,
     time: 0,
   };
   private resizeObserver: ResizeObserver | null = null;
@@ -1621,15 +1628,27 @@ export class KampungEngine {
     if (typeof next.lockAnchor === 'boolean') {
       this.cinematic.lockAnchor = next.lockAnchor;
     }
+    if (typeof next.yawOffset === 'number' && Number.isFinite(next.yawOffset)) {
+      this.cinematic.yawOffset = next.yawOffset;
+    }
 
     if (next.active && !wasActive) {
       this.cinematic.baseYaw = this.camYaw;
+      if (typeof next.yawOffset !== 'number') this.cinematic.yawOffset = 0;
       this.cinematic.anchorX = this.playerX;
       this.cinematic.anchorY = this.playerY;
       this.cinematic.anchorZ = this.playerZ;
       this.cinematic.time = 0;
-    } else if (next.active && next.shot && next.shot !== prevShot) {
+    } else if (next.active && (next.resetTime || (next.shot && next.shot !== prevShot))) {
       this.cinematic.time = 0;
+    }
+
+    if (next.active && next.snap) {
+      this.cinematic.snapPending = true;
+    }
+    if (!next.active) {
+      this.cinematic.yawOffset = 0;
+      this.cinematic.snapPending = false;
     }
 
     if (next.active && next.lockAnchor && !prevLock) {
@@ -9540,7 +9559,7 @@ export class KampungEngine {
       const fx = c.lockAnchor ? c.anchorX : this.playerX;
       const fy = c.lockAnchor ? c.anchorY : this.playerY;
       const fz = c.lockAnchor ? c.anchorZ : this.playerZ;
-      const baseYaw = c.baseYaw;
+      const baseYaw = c.baseYaw + c.yawOffset;
       const fwdX = -Math.sin(baseYaw);
       const fwdZ = -Math.cos(baseYaw);
       const rightX = Math.cos(baseYaw);
@@ -9622,7 +9641,12 @@ export class KampungEngine {
 
       _vCamDesired.set(camX, camY, camZ);
       _vCamTarget.set(lookX, lookY, lookZ);
-      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-lerpSpeed * dt));
+      if (c.snapPending) {
+        this.camera.position.copy(_vCamDesired);
+        c.snapPending = false;
+      } else {
+        this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-lerpSpeed * dt));
+      }
       this.camera.lookAt(_vCamTarget);
     } else {
       // Smoothly damped zoom distance + zero-lag orbit + gentle pitch lift when a wall blocks behind player

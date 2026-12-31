@@ -690,6 +690,7 @@ export default function App() {
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [filmingOpen, setFilmingOpen] = useState(false);
   const [filmingHudHidden, setFilmingHudHidden] = useState(false);
+  const [filmingCleanLabels, setFilmingCleanLabels] = useState(false);
   const [exportingDocx, setExportingDocx] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
@@ -1674,8 +1675,8 @@ export default function App() {
           adSlots,
           headlampMode,
           dofEnabled,
-          hideBuildingLabels,
-          hideCharacterLabels,
+          hideBuildingLabels: hideBuildingLabels || filmingCleanLabels,
+          hideCharacterLabels: hideCharacterLabels || filmingCleanLabels,
           graphicsQuality,
           charPreview: screen === 'title' && charPreviewMode,
         },
@@ -1807,8 +1808,8 @@ export default function App() {
       adSlots,
       headlampMode,
       dofEnabled,
-      hideBuildingLabels,
-      hideCharacterLabels,
+      hideBuildingLabels: hideBuildingLabels || filmingCleanLabels,
+      hideCharacterLabels: hideCharacterLabels || filmingCleanLabels,
       graphicsQuality,
       charPreview: screen === 'title' && charPreviewMode,
     });
@@ -1859,6 +1860,7 @@ export default function App() {
     dofEnabled,
     hideBuildingLabels,
     hideCharacterLabels,
+    filmingCleanLabels,
     graphicsQuality,
   ]);
 
@@ -6587,9 +6589,11 @@ export default function App() {
               engineRef={engineRef}
               hudHidden={filmingHudHidden}
               onHudHiddenChange={setFilmingHudHidden}
+              onCleanLabelsChange={setFilmingCleanLabels}
               onClose={() => {
                 setFilmingOpen(false);
                 setFilmingHudHidden(false);
+                setFilmingCleanLabels(false);
               }}
               onNotify={(title, body, tone) => {
                 showToast({
