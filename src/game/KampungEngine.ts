@@ -2263,11 +2263,28 @@ export class KampungEngine {
     const buildings = raw.buildings.map((b) => {
       const cx = b.cx * scale;
       const cz = b.cz * scale;
-      const fpScale = b.landmarkType ? 1.0 : footprintScale;
+      const ov = this.overrides[b.id];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const p of b.polygon) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+      const maxPolySpan = b.polygon.length > 0 ? Math.max(maxX - minX, maxZ - minZ) : 0;
+      const isCustomScaleParity =
+        b.id.startsWith('cb_') &&
+        (ov?.kind === 'unisma' || ov?.kind === 'aset_3d' || b.height >= 10 || maxPolySpan >= 18);
+      const fpScale = isCustomScaleParity ? scale : b.landmarkType ? 1.0 : footprintScale;
+      const height = isCustomScaleParity ? b.height * scale : b.height;
       return {
         ...b,
         cx,
         cz,
+        height,
         polygon: b.polygon.map((p) => ({
           x: cx + (p.x - b.cx) * fpScale,
           z: cz + (p.z - b.cz) * fpScale,
@@ -2319,8 +2336,8 @@ export class KampungEngine {
     if (explicitRoadWidthIds) {
       this.roadWidthOverrideIds = new Set(explicitRoadWidthIds);
     }
-    this.map = this.expandMapForPlayability(nextMap);
     if (nextOverrides) this.overrides = { ...nextOverrides };
+    this.map = this.expandMapForPlayability(nextMap);
     this.rebuildWorldPreservingPlayer();
     this.rebuildBoundaryVisuals();
   }
