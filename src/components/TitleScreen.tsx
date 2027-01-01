@@ -867,7 +867,7 @@ export function TitleScreen({
                 rel="noreferrer"
                 className="underline hover:text-white/75"
               >
-                Asia 3D Assets by PandhuWibowo
+                Asia 3D Assets oleh PandhuWibowo
               </a>{' '}
               (CC BY 4.0) · Data cuaca: Open-Meteo.com. Elevasi: Mapzen Terrain Tiles (AWS Open Data)
             </p>

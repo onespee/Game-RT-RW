@@ -50,6 +50,15 @@ import {
   getCachedCatalogBaseSize,
   InstancedBuildingMeta,
 } from './asiaAssets';
+import {
+  ALLEY_NON_CAR_MODELS,
+  CAR_VEHICLE_MODELS,
+  createAsiaVehicleSlot,
+  MAIN_ROAD_NON_CAR_MODELS,
+  MAX_ACTIVE_VEHICLES,
+  type VehicleAssetHandle,
+  type VehicleModelName,
+} from './vehicleAssets';
 import { getCatalogModel } from './modelCatalog';
 import {
   buildCommercialBuilding,
@@ -853,6 +862,7 @@ export class KampungEngine {
     kind: 'mobil' | 'motor';
     group: THREE.Group;
     headlightMat: THREE.MeshStandardMaterial;
+    asset?: VehicleAssetHandle;
     segIdx: number;
     dir: 1 | -1;
     t: number;
@@ -864,6 +874,7 @@ export class KampungEngine {
     hornCooldown: number;
     passSoundCooldown: number;
   }> = [];
+  private parkedVehicleAssets: Array<{ handle: VehicleAssetHandle; x: number; z: number }> = [];
   private playerHitCooldown = 0;
   private playerStaggerTimer = 0;
   private knockVx = 0;
@@ -3570,6 +3581,8 @@ export class KampungEngine {
     this.motor1Mesh = null;
     this.motor2Mesh = null;
     this.baksoPos = null;
+    for (const pv of this.parkedVehicleAssets) pv.handle.dispose();
+    this.parkedVehicleAssets = [];
     this.swimmingFish = [];
     this.clearSteamParticles();
 
@@ -6200,9 +6213,10 @@ export class KampungEngine {
 
       if (overriddenKinds.has('poskamling')) {
         if (!this.overrides.prop_motor_1?.demolished) {
-          const motor1 = createAsiaPropGroup(ASIA_MODEL_URLS.maxiScooter, 1.18, {
+          const pv = createAsiaVehicleSlot('maxi_scooter_sport', {
             fallback: buildMotorMatic(0xd94e4e),
           });
+          const motor1 = pv.group;
           motor1.position.set(A.poskamling.x - 3.6, 0, A.poskamling.z + 2.4);
           motor1.rotation.y = 0.6;
           motor1.userData = {
@@ -6213,6 +6227,7 @@ export class KampungEngine {
           this.worldGroup.add(motor1);
           this.buildingObjects.push(motor1);
           this.motor1Mesh = motor1;
+          this.parkedVehicleAssets.push({ handle: pv, x: motor1.position.x, z: motor1.position.z });
         }
         const pakJai = NPC_PROFILES.find((n) => n.id === 'pak_jai');
         if (pakJai) {
@@ -6235,9 +6250,10 @@ export class KampungEngine {
 
       if (overriddenKinds.has('warung')) {
         if (!this.overrides.prop_motor_2?.demolished) {
-          const motor2 = createAsiaPropGroup(ASIA_MODEL_URLS.underboneMotor, 1.12, {
+          const pv = createAsiaVehicleSlot('underbone_motorcycle', {
             fallback: buildMotorMatic(0x2b50aa),
           });
+          const motor2 = pv.group;
           motor2.position.set(A.warung_sri.x + 3.6, 0, A.warung_sri.z + 2.0);
           motor2.rotation.y = -1.1;
           motor2.userData = {
@@ -6248,9 +6264,15 @@ export class KampungEngine {
           this.worldGroup.add(motor2);
           this.buildingObjects.push(motor2);
           this.motor2Mesh = motor2;
+          this.parkedVehicleAssets.push({ handle: pv, x: motor2.position.x, z: motor2.position.z });
         }
         if (!this.overrides.prop_bakso_cart?.demolished) {
-          const bakso = createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72);
+          const pv = createAsiaVehicleSlot('bakso_cart', {
+            onAllFailed: (slot) => {
+              slot.add(createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72));
+            },
+          });
+          const bakso = pv.group;
           bakso.position.set(A.warung_sri.x - 4.4, 0, A.warung_sri.z + 3.0);
           bakso.rotation.y = 0.4;
           bakso.userData = {
@@ -6261,6 +6283,7 @@ export class KampungEngine {
           this.worldGroup.add(bakso);
           this.buildingObjects.push(bakso);
           this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
+          this.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
           this.spawnSteamEmitter(
             this.steamGroup,
             this.steamParticles,
@@ -6735,11 +6758,12 @@ export class KampungEngine {
       this.buildingObjects.push(this.paketMesh);
     }
 
-    // Parked authentic Indonesian vehicles & props (Asia 3D Assets GLB with procedural fallback)
+    // Parked authentic Indonesian vehicles & props (Asia 3D Assets GLB URL with LOD & fallback)
     if (!this.overrides.prop_motor_1?.demolished) {
-      const motor1 = createAsiaPropGroup(ASIA_MODEL_URLS.maxiScooter, 1.18, {
+      const pv = createAsiaVehicleSlot('maxi_scooter_sport', {
         fallback: buildMotorMatic(0xd94e4e),
       });
+      const motor1 = pv.group;
       motor1.position.set(A.poskamling.x - 3.2, 0, A.poskamling.z + 2.2);
       motor1.rotation.y = 0.6;
       motor1.userData = {
@@ -6750,12 +6774,14 @@ export class KampungEngine {
       this.worldGroup.add(motor1);
       this.buildingObjects.push(motor1);
       this.motor1Mesh = motor1;
+      this.parkedVehicleAssets.push({ handle: pv, x: motor1.position.x, z: motor1.position.z });
     }
 
     if (!this.overrides.prop_motor_2?.demolished) {
-      const motor2 = createAsiaPropGroup(ASIA_MODEL_URLS.underboneMotor, 1.12, {
+      const pv = createAsiaVehicleSlot('underbone_motorcycle', {
         fallback: buildMotorMatic(0x2b50aa),
       });
+      const motor2 = pv.group;
       motor2.position.set(A.warung_sri.x + 3.2, 0, A.warung_sri.z + 1.8);
       motor2.rotation.y = -1.1;
       motor2.userData = {
@@ -6766,10 +6792,20 @@ export class KampungEngine {
       this.worldGroup.add(motor2);
       this.buildingObjects.push(motor2);
       this.motor2Mesh = motor2;
+      this.parkedVehicleAssets.push({ handle: pv, x: motor2.position.x, z: motor2.position.z });
     }
 
     if (!this.overrides.prop_angkot?.demolished) {
-      const angkot = createAsiaPropGroup(ASIA_MODEL_URLS.angkot, 1.98);
+      const pv = createAsiaVehicleSlot('angkot', {
+        onAllFailed: (slot) => {
+          slot.add(
+            createAsiaPropGroup(ASIA_MODEL_URLS.angkot, 1.98, {
+              fallback: buildVehicleMesh('mobil', 0x0284c7).group,
+            })
+          );
+        },
+      });
+      const angkot = pv.group;
       angkot.position.set(A.poskamling.x - 6.8, 0, A.poskamling.z + 10.5);
       angkot.rotation.y = Math.PI * 0.5;
       angkot.userData = {
@@ -6779,10 +6815,16 @@ export class KampungEngine {
       };
       this.worldGroup.add(angkot);
       this.buildingObjects.push(angkot);
+      this.parkedVehicleAssets.push({ handle: pv, x: angkot.position.x, z: angkot.position.z });
     }
 
     if (!this.overrides.prop_becak?.demolished) {
-      const becak = createAsiaPropGroup(ASIA_MODEL_URLS.becak, 1.55);
+      const pv = createAsiaVehicleSlot('becak', {
+        onAllFailed: (slot) => {
+          slot.add(createAsiaPropGroup(ASIA_MODEL_URLS.becak, 1.55));
+        },
+      });
+      const becak = pv.group;
       becak.position.set(A.warung_sri.x + 5.2, 0, A.warung_sri.z + 3.6);
       becak.rotation.y = -0.8;
       becak.userData = {
@@ -6792,10 +6834,16 @@ export class KampungEngine {
       };
       this.worldGroup.add(becak);
       this.buildingObjects.push(becak);
+      this.parkedVehicleAssets.push({ handle: pv, x: becak.position.x, z: becak.position.z });
     }
 
     if (!this.overrides.prop_bakso_cart?.demolished) {
-      const bakso = createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72);
+      const pv = createAsiaVehicleSlot('bakso_cart', {
+        onAllFailed: (slot) => {
+          slot.add(createAsiaPropGroup(ASIA_MODEL_URLS.baksoCart, 1.72));
+        },
+      });
+      const bakso = pv.group;
       bakso.position.set(A.warung_sri.x - 4.4, 0, A.warung_sri.z + 3.2);
       bakso.rotation.y = 0.45;
       bakso.userData = {
@@ -6806,6 +6854,7 @@ export class KampungEngine {
       this.worldGroup.add(bakso);
       this.buildingObjects.push(bakso);
       this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
+      this.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
       this.spawnSteamEmitter(
         this.steamGroup,
         this.steamParticles,
@@ -7369,6 +7418,7 @@ export class KampungEngine {
   }
 
   private rebuildTraffic() {
+    for (const v of this.vehicles) v.asset?.dispose();
     this.clearGroup(this.trafficGroup);
     this.vehicles = [];
     this.trafficSegments = [];
@@ -7468,9 +7518,12 @@ export class KampungEngine {
     const mainSegIndices = this.trafficSegments
       .map((s, idx) => (s.allowCars ? idx : -1))
       .filter((idx) => idx >= 0);
-    // Larger pool so rush hours (06:30-08:30 & 16:00-18:30 WIB) genuinely pack Jalan Raya
+    // Larger pool capped at MAX_ACTIVE_VEHICLES (10)
     const basePool = Math.max(this.trafficSegments.length * 2, mainSegIndices.length > 0 ? 18 : 10);
-    const vehicleCount = Math.min(28, basePool);
+    const vehicleCount = Math.min(MAX_ACTIVE_VEHICLES, basePool);
+    let carModelIdx = 0;
+    let mainNonCarIdx = 0;
+    let alleyNonCarIdx = 0;
 
     for (let i = 0; i < vehicleCount; i++) {
       // Heavily favor Jalan Raya / main road segments for extra rush-hour vehicles
@@ -7484,9 +7537,17 @@ export class KampungEngine {
       const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
+      const modelName: VehicleModelName = isCar
+        ? CAR_VEHICLE_MODELS[carModelIdx++ % CAR_VEHICLE_MODELS.length]
+        : seg.allowCars
+          ? MAIN_ROAD_NON_CAR_MODELS[mainNonCarIdx++ % MAIN_ROAD_NON_CAR_MODELS.length]
+          : ALLEY_NON_CAR_MODELS[alleyNonCarIdx++ % ALLEY_NON_CAR_MODELS.length];
       const built = buildVehicleMesh(kind, color);
       const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
       built.group.scale.setScalar(vScale);
+      const asset = createAsiaVehicleSlot(modelName, {
+        fallback: built.group,
+      });
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       const t = (i * 0.381966) % 1;
       const rw = seg.roadWidth;
@@ -7501,12 +7562,13 @@ export class KampungEngine {
           : Math.min(1.35, rw * 0.24);
       const speed = isCar ? 6.0 + (i % 3) * 1.3 : 6.8 + (i % 3) * 1.3;
       const initYaw = Math.atan2(seg.dx * dir, seg.dz * dir);
-      built.group.rotation.y = initYaw;
-      this.trafficGroup.add(built.group);
+      asset.group.rotation.y = initYaw;
+      this.trafficGroup.add(asset.group);
       this.vehicles.push({
         kind,
-        group: built.group,
+        group: asset.group,
         headlightMat: built.headlightMat,
+        asset,
         segIdx,
         dir,
         t,
@@ -7522,6 +7584,19 @@ export class KampungEngine {
   }
 
   private updateTraffic(dt: number, nightFactor: number, isRain: boolean) {
+    const camX = this.camera.position.x;
+    const camY = this.camera.position.y;
+    const camZ = this.camera.position.z;
+    for (let pi = 0; pi < this.parkedVehicleAssets.length; pi++) {
+      const pv = this.parkedVehicleAssets[pi];
+      if (!pv.handle.group.parent) continue;
+      const dx = camX - pv.x;
+      const dz = camZ - pv.z;
+      if (dx * dx + dz * dz <= this.lodDistance * this.lodDistance) {
+        pv.handle.update(Math.hypot(dx, camY, dz));
+      }
+    }
+
     if (this.vehicles.length === 0 || this.trafficSegments.length === 0) return;
     if (this.playerHitCooldown > 0) this.playerHitCooldown = Math.max(0, this.playerHitCooldown - dt);
     if (this.playerStaggerTimer > 0) this.playerStaggerTimer = Math.max(0, this.playerStaggerTimer - dt);
@@ -7533,7 +7608,10 @@ export class KampungEngine {
       !this.state.modalOpen;
     const beamGlow = Math.max(nightFactor * 2.4, isRain ? 1.35 : 0.25);
     const trafficProfile = getTrafficScheduleInfo(this.state.minutes, this.state.weatherCondition);
-    const activeCount = Math.max(2, Math.round(this.vehicles.length * trafficProfile.densityRatio));
+    const activeCount = Math.min(
+      MAX_ACTIVE_VEHICLES,
+      Math.max(2, Math.round(this.vehicles.length * trafficProfile.densityRatio))
+    );
     const speedMult = trafficProfile.speedFactor;
 
     for (let vi = 0; vi < this.vehicles.length; vi++) {
@@ -7547,6 +7625,7 @@ export class KampungEngine {
       if (v.hornCooldown > 0) v.hornCooldown = Math.max(0, v.hornCooldown - dt);
       if (v.passSoundCooldown > 0) v.passSoundCooldown = Math.max(0, v.passSoundCooldown - dt);
 
+      const prevT = v.t;
       v.t += (v.speed * speedMult * dt * v.dir) / Math.max(1, seg.len);
       if (v.t > 1) {
         v.t = 1;
@@ -7555,6 +7634,7 @@ export class KampungEngine {
         v.t = 0;
         v.dir = 1;
       }
+      const travelDist = Math.abs(v.t - prevT) * seg.len;
 
       const vxDir = seg.dx * v.dir;
       const vzDir = seg.dz * v.dir;
@@ -7578,6 +7658,7 @@ export class KampungEngine {
       v.yaw += yawDiff * (1 - Math.exp(-9 * dt));
       v.group.rotation.y = v.yaw;
       v.headlightMat.emissiveIntensity = beamGlow;
+      v.asset?.update(Math.hypot(camX - px, camY, camZ - pz), travelDist);
 
       if (isPlaying) {
         const dxp = this.playerX - px;
