@@ -882,6 +882,8 @@ export class KampungEngine {
   private lastNightFactor = 0;
   private lastHideBuildingLabels: boolean | null = null;
   private lastHideCharacterLabels: boolean | null = null;
+  private frameCaptureCb: ((canvas: HTMLCanvasElement) => void) | null = null;
+  private pendingSnapshotCbs: Array<(canvas: HTMLCanvasElement) => void> = [];
 
   // Multi-slot Ads & Videotron LED screens
   private adGroup = new THREE.Group();
@@ -1606,6 +1608,14 @@ export class KampungEngine {
 
   public getCanvasElement(): HTMLCanvasElement {
     return this.renderer.domElement;
+  }
+
+  public setFrameCaptureCallback(cb: ((canvas: HTMLCanvasElement) => void) | null) {
+    this.frameCaptureCb = cb;
+  }
+
+  public captureNextFrame(cb: (canvas: HTMLCanvasElement) => void) {
+    this.pendingSnapshotCbs.push(cb);
   }
 
   public setCinematicMode(next: Partial<CinematicShotConfig> & { active: boolean }) {
@@ -9810,6 +9820,24 @@ export class KampungEngine {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
+      }
+
+      if (this.frameCaptureCb) {
+        try {
+          this.frameCaptureCb(this.renderer.domElement);
+        } catch {
+          // ignore capture callback errors so render loop stays alive
+        }
+      }
+      if (this.pendingSnapshotCbs.length > 0) {
+        const snapCbs = this.pendingSnapshotCbs.splice(0);
+        for (const scb of snapCbs) {
+          try {
+            scb(this.renderer.domElement);
+          } catch {
+            // ignore snapshot callback errors
+          }
+        }
       }
 
       if (this.state.perfDebug) {
