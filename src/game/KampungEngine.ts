@@ -982,9 +982,7 @@ export class KampungEngine {
         ? 0.85
         : this.graphicsQuality === 'rendah'
           ? 1
-          : this.isMobileDevice
-            ? 1.5
-            : 2;
+          : 2;
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
     this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.graphicsQuality !== 'rendah';
@@ -1260,7 +1258,7 @@ export class KampungEngine {
   private shouldUsePostProcessing(quality: GraphicsQuality): boolean {
     if (this.isSoftwareGl) return false;
     if (this.state.dofEnabled) return true;
-    return quality !== 'rendah' && !this.isMobileDevice;
+    return quality !== 'rendah' && (quality === 'tinggi' || !this.isMobileDevice);
   }
 
   private ensurePostProcessing(): void {
@@ -1287,7 +1285,6 @@ export class KampungEngine {
       0.42,
       0.88
     );
-    bloomPass.enabled = !this.isMobileDevice;
     composer.addPass(bloomPass);
 
     const gradePass = new ShaderPass(ColorGradeShader);
@@ -1310,9 +1307,7 @@ export class KampungEngine {
           : 1.0
         : this.graphicsQuality === 'sedang'
           ? 1.5
-          : this.isMobileDevice
-            ? 1.5
-            : 2.0;
+          : 2.0;
     return Math.min(2.0, Math.max(0.75, Math.min(dpr, cap) * this.pixelRatioScale));
   }
 
@@ -1331,8 +1326,10 @@ export class KampungEngine {
     this.sunLight.castShadow = useShadows;
     if (useShadows) {
       const nextRes =
-        quality === 'tinggi' && !this.isMobileDevice
-          ? 2048
+        quality === 'tinggi'
+          ? this.isMobileDevice
+            ? 1536
+            : 2048
           : 1024;
       const nextHalf =
         quality === 'tinggi'
@@ -1355,13 +1352,7 @@ export class KampungEngine {
     }
     this.renderer.shadowMap.needsUpdate = true;
     const ultraLight = this.isLowRamMobile && quality === 'rendah';
-    this.lodDistance = ultraLight
-      ? 72
-      : quality === 'rendah'
-        ? 95
-        : quality === 'sedang' || this.isMobileDevice
-          ? 145
-          : 220;
+    this.lodDistance = ultraLight ? 72 : quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 220;
 
     if (this.shouldUsePostProcessing(quality)) {
       this.ensurePostProcessing();
@@ -1375,23 +1366,11 @@ export class KampungEngine {
     });
     this.gardenSystem.setConfig({
       maxDist: ultraLight ? 14 : quality === 'rendah' ? 20 : quality === 'sedang' ? 26 : 30,
-      densityRatio: ultraLight
-        ? 0.25
-        : quality === 'rendah'
-          ? 0.45
-          : quality === 'sedang' || this.isMobileDevice
-            ? 0.75
-            : 1.0,
+      densityRatio: ultraLight ? 0.25 : quality === 'rendah' ? 0.45 : quality === 'sedang' ? 0.75 : 1.0,
     });
     this.litterSystem.setConfig({
       maxDist: ultraLight ? 18 : quality === 'rendah' ? 25 : quality === 'sedang' ? 32 : 40,
-      densityRatio: ultraLight
-        ? 0.25
-        : quality === 'rendah'
-          ? 0.5
-          : quality === 'sedang' || this.isMobileDevice
-            ? 0.8
-            : 1.0,
+      densityRatio: ultraLight ? 0.25 : quality === 'rendah' ? 0.5 : quality === 'sedang' ? 0.8 : 1.0,
     });
 
     // Scale instanced grass tufts count smoothly with zero rebuild (legacy fallback if present)
@@ -9235,13 +9214,12 @@ export class KampungEngine {
           }
         }
 
-        // Auto-downgrade graphics preset if sustained FPS stays below 30 on mobile (frameMs > 33.3ms) or 25 on desktop (> 40ms)
+        // Auto-downgrade graphics preset if sustained FPS stays below 25 (frameMs > 40ms)
         if (this.lowFpsDowngradeCooldown > 0) {
           this.lowFpsDowngradeCooldown -= rawDt;
           this.lowFpsDowngradeAccum = 0;
         } else if (this.graphicsQuality !== 'rendah') {
-          const downgradeThresholdMs = this.isMobileDevice ? 1000 / 30 : 40;
-          if (this.emaFrameMs > downgradeThresholdMs) {
+          if (this.emaFrameMs > 40) {
             this.lowFpsDowngradeAccum += rawDt;
             if (this.lowFpsDowngradeAccum >= 3.5) {
               const nextQuality: GraphicsQuality =
@@ -10055,7 +10033,8 @@ export class KampungEngine {
       const useComposer =
         this.composer &&
         !this.isSoftwareGl &&
-        (Boolean(this.bokehPass?.enabled) || (this.graphicsQuality !== 'rendah' && !this.isMobileDevice));
+        this.graphicsQuality !== 'rendah' &&
+        (this.graphicsQuality === 'tinggi' || !this.isMobileDevice || Boolean(this.bokehPass?.enabled));
       if (this.state.horizonDebug) {
         this.prevHorizonDebug = true;
         this.horizonDebugTimer += dt;
