@@ -47,8 +47,27 @@ export function SpeechBubbleOverlay({
       const now = Date.now();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      const topSafe = 54;
+      const bottomSafe = 116;
+      const sidePad = 10;
+      const gapY = 16;
+      const gapX = 10;
 
-      for (const b of list) {
+      interface PlacedBubble {
+        id: string;
+        el: HTMLDivElement;
+        variant: ActiveSpeechBubble['variant'];
+        order: number;
+        x: number;
+        bottomY: number;
+        w: number;
+        h: number;
+      }
+
+      const visible: PlacedBubble[] = [];
+
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
         const el = elMapRef.current.get(b.id);
         if (!el) continue;
 
@@ -72,10 +91,69 @@ export function SpeechBubbleOverlay({
           continue;
         }
 
-        const clampedX = Math.max(114, Math.min(vw - 114, proj.x));
-        const clampedY = Math.max(58, Math.min(vh - 126, proj.y));
-        el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
-        el.style.opacity = '1';
+        const w = el.offsetWidth || Math.min(238, vw - sidePad * 2);
+        const h = el.offsetHeight || 64;
+        const halfW = w * 0.5;
+        const x = Math.max(halfW + sidePad, Math.min(vw - halfW - sidePad, proj.x));
+        const bottomY = Math.max(h + topSafe, Math.min(vh - bottomSafe, proj.y));
+
+        visible.push({ id: b.id, el, variant: b.variant, order: i, x, bottomY, w, h });
+      }
+
+      // Prioritize reply (player) bubbles closest to head; push initial NPC/older bubbles up cleanly above them
+      const placed: PlacedBubble[] = [];
+      const sorted = [...visible].sort((a, b) => {
+        const aPri = a.variant === 'player' ? 0 : 1;
+        const bPri = b.variant === 'player' ? 0 : 1;
+        if (aPri !== bPri) return aPri - bPri;
+        return b.order - a.order;
+      });
+
+      for (const cur of sorted) {
+        for (let pass = 0; pass < 3; pass++) {
+          let moved = false;
+          for (const other of placed) {
+            const minDistX = (cur.w + other.w) * 0.5 + gapX;
+            const dx = Math.abs(cur.x - other.x);
+            if (dx >= minDistX) continue;
+
+            const curTop = cur.bottomY - cur.h;
+            const otherTop = other.bottomY - other.h;
+            const overlapsY = cur.bottomY + gapY > otherTop && curTop < other.bottomY + gapY;
+            if (!overlapsY) continue;
+
+            // Preferred: stack cur cleanly above other
+            const nextBottom = otherTop - gapY;
+            if (nextBottom - cur.h >= topSafe) {
+              cur.bottomY = nextBottom;
+              moved = true;
+            } else {
+              // Short viewport fallback: nudge horizontally side-by-side
+              const shiftDir = cur.x < other.x ? -1 : 1;
+              const halfW = cur.w * 0.5;
+              const candidateX = other.x + shiftDir * minDistX;
+              const altX = other.x - shiftDir * minDistX;
+              if (candidateX >= halfW + sidePad && candidateX <= vw - halfW - sidePad) {
+                cur.x = candidateX;
+              } else if (altX >= halfW + sidePad && altX <= vw - halfW - sidePad) {
+                cur.x = altX;
+              } else {
+                cur.bottomY = Math.max(cur.h + topSafe, nextBottom);
+              }
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+        placed.push(cur);
+      }
+
+      for (let idx = 0; idx < placed.length; idx++) {
+        const p = placed[idx];
+        // Reply bubble (idx 0) always renders with higher z-index than pushed-back bubbles
+        p.el.style.zIndex = String(placed.length - idx + 1);
+        p.el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.bottomY)}px, 0) translate(-50%, -100%)`;
+        p.el.style.opacity = '1';
       }
     };
 

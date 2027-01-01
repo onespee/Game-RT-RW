@@ -1293,12 +1293,15 @@ export function buildCharacterRig(
   modelOffset.add(bodyPivot);
   root.add(modelOffset);
 
-  root.scale.setScalar(costume.scale);
+  // Gently balance procedural custom characters so they match GLB asset heights naturally
+  const customBalance = 0.94;
+  const effectiveScale = costume.scale * customBalance;
+  root.scale.setScalar(effectiveScale);
   return {
     root,
     bodyPivot,
     footOffsetY,
-    headHeight: Math.max(1.2, rawHeadH * costume.scale),
+    headHeight: Math.max(1.2, rawHeadH * effectiveScale),
     headGroup,
     leftLeg,
     rightLeg,

@@ -45,8 +45,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Pak tani bertopi caping',
     url: '/models/chars/kakek_asia.glb',
     gender: 'pria',
-    targetHeight: 1.734,
-    preserveOriginalScale: true,
+    targetHeight: 1.74,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -57,8 +56,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Ibu warga desa',
     url: '/models/chars/nenek_asia.glb',
     gender: 'wanita',
-    targetHeight: 1.536,
-    preserveOriginalScale: true,
+    targetHeight: 1.6,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -69,8 +67,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Bapak warga desa',
     url: '/models/chars/bapak_asia.glb',
     gender: 'pria',
-    targetHeight: 1.634,
-    preserveOriginalScale: true,
+    targetHeight: 1.73,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -81,8 +78,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Pegawai negeri wanita',
     url: '/models/chars/ibu_asia.glb',
     gender: 'wanita',
-    targetHeight: 1.58,
-    preserveOriginalScale: true,
+    targetHeight: 1.65,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -93,8 +89,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Driver ojol berjaket',
     url: '/models/chars/pemuda_asia.glb?v=2',
     gender: 'pria',
-    targetHeight: 1.698,
-    preserveOriginalScale: true,
+    targetHeight: 1.75,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -105,8 +100,7 @@ export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Penjaga warung ramah',
     url: '/models/chars/pemudi_asia.glb',
     gender: 'wanita',
-    targetHeight: 1.57,
-    preserveOriginalScale: true,
+    targetHeight: 1.64,
     clothMaterials: [],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -163,7 +157,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Lurik, sarung & songkok',
     url: '/models/chars/bapak_warga.glb',
     gender: 'pria',
-    targetHeight: 1.72,
+    targetHeight: 1.74,
     clothMaterials: ['body_main', 'cloth_1'],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -174,7 +168,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Kebaya & selendang',
     url: '/models/chars/ibu_warga.glb',
     gender: 'wanita',
-    targetHeight: 1.6,
+    targetHeight: 1.65,
     clothMaterials: ['body_main', 'cloth_1', 'shoulder_cloth'],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -185,7 +179,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Kemeja rapi harian',
     url: '/models/chars/pemuda_warga.glb',
     gender: 'pria',
-    targetHeight: 1.74,
+    targetHeight: 1.75,
     clothMaterials: ['body_main'],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -196,7 +190,7 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
     subtitle: 'Berhijab rapi harian',
     url: '/models/chars/pemudi_warga.glb',
     gender: 'wanita',
-    targetHeight: 1.62,
+    targetHeight: 1.65,
     clothMaterials: ['body_main'],
     credit: ASIA_CHAR_CREDIT,
   },
@@ -1101,8 +1095,10 @@ export function attachPresetAvatarToRig(
     box.getSize(size);
     box.getCenter(center);
 
+    // Cancel parent rig.root.scale so asset presets always render at their balanced world targetHeight
+    const parentScale = Math.max(0.01, rig.root.scale.y || 1);
     if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > 0.1) {
-      const s = spec.targetHeight / size.y;
+      const s = spec.targetHeight / parentScale / size.y;
       cloned.scale.multiplyScalar(s);
       cloned.updateMatrixWorld(true);
       box.setFromObject(cloned);
@@ -1114,7 +1110,7 @@ export function attachPresetAvatarToRig(
     cloned.position.z -= center.z;
     cloned.position.y -= box.min.y;
     rig.footOffsetY = 0;
-    rig.headHeight = Math.max(1.2, size.y * (rig.root.scale.y || 1));
+    rig.headHeight = Math.max(1.2, size.y * parentScale);
 
     rig.bodyPivot.visible = false;
     rig.root.add(wrapper);

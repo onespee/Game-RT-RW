@@ -1664,14 +1664,14 @@ export class KampungEngine {
 
     if (anchor.kind === 'player') {
       wx = this.playerX;
-      wy = this.playerY + 2.25;
+      wy = this.playerY + (this.playerRig?.headHeight ?? 1.72) + 0.42;
       wz = this.playerZ;
       found = true;
     } else if (anchor.kind === 'npc') {
       const npc = this.npcRigs.find((n) => n.id === anchor.id);
       if (npc) {
         wx = npc.x;
-        wy = npc.y + 2.25;
+        wy = npc.y + npc.rig.headHeight + 0.42;
         wz = npc.z;
         found = true;
       }
@@ -1679,7 +1679,7 @@ export class KampungEngine {
       const peer = this.peerMeshes.get(anchor.id);
       if (peer) {
         wx = peer.curX;
-        wy = peer.curY + 2.25;
+        wy = peer.curY + peer.rig.headHeight + 0.42;
         wz = peer.curZ;
         found = true;
       }
