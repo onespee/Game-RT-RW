@@ -46,10 +46,24 @@ import {
   Pencil,
   FileDown,
   Clapperboard,
+  Compass,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
 import { FilmingStudioBar } from './components/FilmingStudioModal';
+import {
+  FEATURE_TOUR_STORAGE_KEY,
+  FeatureTourOverlay,
+} from './components/FeatureTourOverlay';
+import {
+  FirstTimeHintBar,
+  type HintFeatureKey,
+  loadHintsDismissed,
+  loadTriedFeatures,
+  saveHintsDismissed,
+  saveTriedFeatures,
+  type TriedFeaturesMap,
+} from './components/FirstTimeHintBar';
 import { HardRefreshGuide, LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
 import type { PerfDebugStats } from './game/KampungEngine';
 import {
@@ -690,6 +704,17 @@ export default function App() {
   );
   const autoLowRamNotifiedRef = useRef(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourSeen, setTourSeen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FEATURE_TOUR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [triedFeatures, setTriedFeatures] = useState<TriedFeaturesMap>(() => loadTriedFeatures());
+  const [hintsDismissed, setHintsDismissed] = useState<boolean>(() => loadHintsDismissed());
+  const tourAutoCheckedRef = useRef(false);
   const [filmingOpen, setFilmingOpen] = useState(false);
   const [filmingHudHidden, setFilmingHudHidden] = useState(false);
   const [filmingCleanLabels, setFilmingCleanLabels] = useState(false);
@@ -1787,6 +1812,80 @@ export default function App() {
     }, 10000);
     return () => window.clearTimeout(timer);
   }, [engineWanted, engineReady, contextLost, engineLoadError]);
+
+  // Auto-open short spotlight feature tour once for first-time players
+  useEffect(() => {
+    if (tourAutoCheckedRef.current) return;
+    if (
+      screen !== 'playing' ||
+      !engineReady ||
+      phoneOpen ||
+      fullMapOpen ||
+      Boolean(dialogue) ||
+      Boolean(miniGame) ||
+      reviewOpen ||
+      Boolean(editingBuilding) ||
+      Boolean(demolishTarget) ||
+      balaiOpen ||
+      Boolean(activeBoardGame) ||
+      filmingOpen
+    ) {
+      return;
+    }
+    let seen = false;
+    try {
+      seen = localStorage.getItem(FEATURE_TOUR_STORAGE_KEY) === '1';
+    } catch {
+      seen = false;
+    }
+    if (seen) {
+      tourAutoCheckedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      tourAutoCheckedRef.current = true;
+      setTourOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    screen,
+    engineReady,
+    phoneOpen,
+    fullMapOpen,
+    dialogue,
+    miniGame,
+    reviewOpen,
+    editingBuilding,
+    demolishTarget,
+    balaiOpen,
+    activeBoardGame,
+    filmingOpen,
+  ]);
+
+  const markFeatureTried = useCallback((key: HintFeatureKey) => {
+    setTriedFeatures((prev) => {
+      if (prev[key]) return prev;
+      const next: TriedFeaturesMap = { ...prev, [key]: true };
+      saveTriedFeatures(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (phoneOpen) markFeatureTried('phone');
+  }, [phoneOpen, markFeatureTried]);
+
+  useEffect(() => {
+    if (fullMapOpen) markFeatureTried('radar');
+  }, [fullMapOpen, markFeatureTried]);
+
+  useEffect(() => {
+    if (hudMenuOpen) markFeatureTried('menu');
+  }, [hudMenuOpen, markFeatureTried]);
+
+  useEffect(() => {
+    if (hideBuildingLabels || hideCharacterLabels) markFeatureTried('labels');
+  }, [hideBuildingLabels, hideCharacterLabels, markFeatureTried]);
 
   const forceHardReload = useCallback(() => {
     try {
@@ -4336,6 +4435,34 @@ export default function App() {
     setMessages((prev) => prev.map((m) => ({ ...m, unread: false })));
   }, []);
 
+  const handleHintTrigger = useCallback(
+    (key: HintFeatureKey) => {
+      audio.unlock();
+      audio.playTap();
+      markFeatureTried(key);
+      if (key === 'phone') {
+        handleOpenPhone();
+      } else if (key === 'radar') {
+        setFullMapOpen(true);
+      } else if (key === 'menu') {
+        setHudMenuOpen(true);
+      } else if (key === 'labels') {
+        const allHidden = hideBuildingLabels && hideCharacterLabels;
+        const nextHidden = !allHidden;
+        setHideBuildingLabels(nextHidden);
+        setHideCharacterLabels(nextHidden);
+        try {
+          localStorage.setItem('oyi_hide_building_labels_v1', nextHidden ? '1' : '0');
+          localStorage.setItem('oyi_hide_char_labels_v1', nextHidden ? '1' : '0');
+        } catch {
+          // ignore storage errors
+        }
+        engineRef.current?.setLabelVisibility(nextHidden, nextHidden);
+      }
+    },
+    [markFeatureTried, handleOpenPhone, hideBuildingLabels, hideCharacterLabels]
+  );
+
   const handleReplyWa = useCallback(
     (messageId: string, option: PhoneReplyOption) => {
       audio.playTap();
@@ -5588,6 +5715,7 @@ export default function App() {
                   >
                     <button
                       type="button"
+                      data-tour="menu"
                       onClick={(e) => {
                         e.stopPropagation();
                         audio.unlock();
@@ -6153,6 +6281,20 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
+                                audio.unlock();
+                                audio.playTap();
+                                setHudMenuOpen(false);
+                                setTourOpen(true);
+                              }}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#f2b705]/30 bg-[#f2b705]/10 py-1.5 text-[10.5px] font-semibold text-[#fde68a] hover:bg-[#f2b705]/20 active:scale-95"
+                            >
+                              <Compass className="h-3.5 w-3.5 text-[#fcd34d]" />
+                              <span>Panduan Fitur</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
                                 audio.playTap();
                                 setHorizonDebug((prev) => {
                                   const next = !prev;
@@ -6257,6 +6399,7 @@ export default function App() {
                 <div className="flex items-center justify-end gap-1">
                   <button
                     type="button"
+                    data-tour="labels"
                     onClick={(e) => {
                       e.stopPropagation();
                       audio.unlock();
@@ -6627,6 +6770,26 @@ export default function App() {
             {/* Single-line Empty Land / Builder CTA or Objective Reminder above Thumb Zone */}
             {!transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <div className="pointer-events-none absolute inset-x-4 bottom-[148px] landscape-short:bottom-3 desktop-fine:bottom-5 z-10 flex flex-col items-center gap-1 text-center">
+                <FirstTimeHintBar
+                  visible={
+                    tourSeen &&
+                    !tourOpen &&
+                    !filmingOpen &&
+                    !hudMenuOpen &&
+                    !toast &&
+                    !proposeMode &&
+                    !demolishMode
+                  }
+                  unreadWa={unreadWa}
+                  tried={triedFeatures}
+                  dismissed={hintsDismissed}
+                  onTrigger={handleHintTrigger}
+                  onDismiss={() => {
+                    audio.playTap();
+                    setHintsDismissed(true);
+                    saveHintsDismissed(true);
+                  }}
+                />
                 {floodStatus.raining && floodStatus.flooded && (
                   <button
                     type="button"
@@ -6746,6 +6909,19 @@ export default function App() {
                   body,
                   tone: tone === 'good' ? 'good' : tone === 'warn' ? 'warn' : 'info',
                 });
+              }}
+            />
+
+            <FeatureTourOverlay
+              open={tourOpen}
+              onFinish={() => {
+                setTourOpen(false);
+                setTourSeen(true);
+                try {
+                  localStorage.setItem(FEATURE_TOUR_STORAGE_KEY, '1');
+                } catch {
+                  // ignore storage errors
+                }
               }}
             />
 

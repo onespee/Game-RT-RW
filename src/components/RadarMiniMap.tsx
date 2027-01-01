@@ -365,6 +365,7 @@ export function RadarMiniMap({
   return (
     <button
       type="button"
+      data-tour="radar"
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onClick={(e) => {

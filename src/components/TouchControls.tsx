@@ -127,6 +127,7 @@ export function TouchControls({
       {/* Left Thumb: Virtual Joystick (hidden on fine-pointer desktop PCs) */}
       <div
         ref={baseRef}
+        data-tour="joystick"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -149,12 +150,14 @@ export function TouchControls({
 
       {/* Right Thumb Arc (mobile/touch) / Desktop Horizontal Quick Action Bar */}
       <div
+        data-tour="actions"
         className="pointer-events-auto relative h-[198px] w-[144px] landscape-short:origin-bottom-right landscape-short:scale-[0.84] desktop-fine:flex desktop-fine:h-auto desktop-fine:w-auto desktop-fine:items-end desktop-fine:gap-2 desktop-fine:scale-100"
         onPointerDown={(e) => e.stopPropagation()}
       >
         {/* HP Warga (arc tip above right thumb) */}
         <button
           type="button"
+          data-tour="phone"
           onClick={onOpenPhone}
           className={`absolute right-0 bottom-[150px] desktop-fine:static desktop-fine:h-12 desktop-fine:w-auto desktop-fine:flex-row desktop-fine:gap-1.5 desktop-fine:px-3.5 desktop-fine:rounded-xl flex h-[48px] w-[48px] flex-col items-center justify-center rounded-full border text-[9px] desktop-fine:text-xs font-bold shadow-md transition-transform active:scale-90 touch-none ${
             phoneAlertPulse
