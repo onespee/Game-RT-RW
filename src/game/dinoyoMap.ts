@@ -1666,6 +1666,17 @@ export async function uploadBillboardImage(
   }
 }
 
+export interface VehicleBodyAd {
+  enabled: boolean;
+  title: string;
+  subtitle?: string;
+  bgColor: string;
+  textColor: string;
+  imageUrl?: string;
+  showSides: boolean;
+  showRear: boolean;
+}
+
 export interface CustomModelSpec {
   id: string;
   label: string;
@@ -1682,6 +1693,7 @@ export interface CustomModelSpec {
   note: string;
   sizeBytes?: number;
   originalSizeBytes?: number;
+  ad?: VehicleBodyAd;
   createdAt: number;
 }
 
@@ -1766,6 +1778,37 @@ export async function createCustomModel(
     };
     if (!res.ok || !json.model || !Array.isArray(json.models)) {
       return { ok: false, error: json.error || 'Gagal mendaftarkan model 3D.' };
+    }
+    return { ok: true, model: json.model, models: json.models };
+  } catch {
+    return { ok: false, error: 'Tidak bisa terhubung ke server.' };
+  }
+}
+
+export async function updateCustomModelAd(
+  id: string,
+  ad: VehicleBodyAd | null,
+  adminToken: string
+): Promise<
+  { ok: true; model: CustomModelSpec; models: CustomModelSpec[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`/api/custom-models/${encodeURIComponent(id)}/ad`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ ad }),
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      model?: CustomModelSpec;
+      models?: CustomModelSpec[];
+      error?: string;
+    };
+    if (!res.ok || !json.model || !Array.isArray(json.models)) {
+      return { ok: false, error: json.error || 'Gagal menyimpan iklan bodi kendaraan.' };
     }
     return { ok: true, model: json.model, models: json.models };
   } catch {

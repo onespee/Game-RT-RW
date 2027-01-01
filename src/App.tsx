@@ -2014,6 +2014,7 @@ export default function App() {
         width: m.width,
         depth: m.depth,
         height: m.height,
+        ad: m.ad,
       }));
     engineRef.current.setCustomTrafficVehicles(vehicles);
   }, [customModels, engineReady]);

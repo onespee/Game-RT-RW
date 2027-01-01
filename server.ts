@@ -1965,6 +1965,17 @@ async function startServer() {
   const MODEL_ID_RE = /^[a-z0-9_]{2,40}$/;
   const MAX_MODEL_UPLOAD_BYTES = 15 * 1024 * 1024;
 
+  type ServerVehicleBodyAd = {
+    enabled: boolean;
+    title: string;
+    subtitle?: string;
+    bgColor: string;
+    textColor: string;
+    imageUrl?: string;
+    showSides: boolean;
+    showRear: boolean;
+  };
+
   type StoredCustomModel = {
     id: string;
     label: string;
@@ -1982,7 +1993,40 @@ async function startServer() {
     note: string;
     sizeBytes?: number;
     originalSizeBytes?: number;
+    ad?: ServerVehicleBodyAd;
     createdAt: number;
+  };
+
+  const sanitizeVehicleAd = (raw: unknown): ServerVehicleBodyAd | undefined => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const o = raw as Record<string, unknown>;
+    const title = String(o.title ?? '').trim().slice(0, 36);
+    const subtitle = String(o.subtitle ?? '').trim().slice(0, 48);
+    const rawImg = typeof o.imageUrl === 'string' ? o.imageUrl.trim() : '';
+    let imageUrl: string | undefined;
+    if (/^\/api\/uploads\/billboard\/[a-f0-9-]{36}\.(png|jpe?g|webp)$/i.test(rawImg)) {
+      imageUrl = rawImg;
+    } else if (rawImg) {
+      try {
+        const u = new URL(rawImg);
+        if (u.protocol === 'https:' && !u.username && !u.password) imageUrl = u.toString();
+      } catch {
+        imageUrl = undefined;
+      }
+    }
+    const bgColor = sanitizeHexColor(o.bgColor) || '#facc15';
+    const textColor = sanitizeHexColor(o.textColor) || '#111827';
+    const enabled = Boolean(o.enabled && (title || imageUrl));
+    return {
+      enabled,
+      title,
+      ...(subtitle ? { subtitle } : {}),
+      bgColor,
+      textColor,
+      ...(imageUrl ? { imageUrl } : {}),
+      showSides: o.showSides !== false,
+      showRear: o.showRear !== false,
+    };
   };
 
   function readCustomModels(): StoredCustomModel[] {
@@ -2147,6 +2191,34 @@ async function startServer() {
     const next = [model, ...current];
     writeCustomModels(next);
     res.status(201).json({ ok: true, model, models: next });
+  });
+
+  // Admin: Set or clear side/rear body ad on a custom vehicle (bus, pickup box, truck)
+  app.put('/api/custom-models/:id/ad', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!MODEL_ID_RE.test(id)) {
+      res.status(400).json({ error: 'ID model tidak valid.' });
+      return;
+    }
+    const current = readCustomModels();
+    const idx = current.findIndex((m) => m.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Model 3D custom tidak ditemukan.' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const sanitizedAd = body.ad === null ? undefined : sanitizeVehicleAd(body.ad);
+    const updated: StoredCustomModel = {
+      ...current[idx],
+      ...(sanitizedAd ? { ad: sanitizedAd } : {}),
+    };
+    if (!sanitizedAd) {
+      delete updated.ad;
+    }
+    const next = [...current];
+    next[idx] = updated;
+    writeCustomModels(next);
+    res.json({ ok: true, model: updated, models: next });
   });
 
   // Admin: Remove a custom 3D model (and delete its uploaded GLB file if local)

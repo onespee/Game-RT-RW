@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import type { VehicleBodyAd } from './dinoyoMap';
 
 export const ASIA_VEHICLE_BASE_URL =
   'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/vehicles/';
@@ -12,9 +13,6 @@ export type VehicleModelName =
   | 'angkot'
   | 'becak'
   | 'delman'
-  | 'underbone_motorcycle'
-  | 'maxi_scooter_sport'
-  | 'maxi_scooter_elegant'
   | 'pickup_truck'
   | 'luxury_mpv'
   | 'electric_suv'
@@ -86,30 +84,6 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
   },
-  underbone_motorcycle: {
-    name: 'underbone_motorcycle',
-    category: 'motor',
-    scale: 0.92,
-    innerRotY: 0,
-    wheelSpinAxis: 'x',
-    wheelSpinSign: 1,
-  },
-  maxi_scooter_sport: {
-    name: 'maxi_scooter_sport',
-    category: 'motor',
-    scale: 0.9,
-    innerRotY: 0,
-    wheelSpinAxis: 'x',
-    wheelSpinSign: 1,
-  },
-  maxi_scooter_elegant: {
-    name: 'maxi_scooter_elegant',
-    category: 'motor',
-    scale: 0.9,
-    innerRotY: 0,
-    wheelSpinAxis: 'x',
-    wheelSpinSign: 1,
-  },
   becak: {
     name: 'becak',
     category: 'motor',
@@ -148,18 +122,12 @@ export const CAR_VEHICLE_MODELS: readonly VehicleModelName[] = [
 ];
 
 export const MAIN_ROAD_NON_CAR_MODELS: readonly VehicleModelName[] = [
-  'underbone_motorcycle',
-  'maxi_scooter_sport',
-  'maxi_scooter_elegant',
   'becak',
   'delman',
   'bakso_cart',
 ];
 
 export const ALLEY_NON_CAR_MODELS: readonly VehicleModelName[] = [
-  'underbone_motorcycle',
-  'maxi_scooter_sport',
-  'maxi_scooter_elegant',
   'becak',
   'bakso_cart',
 ];
@@ -197,6 +165,7 @@ export interface CustomTrafficVehicleSpec {
   width?: number;
   depth?: number;
   height?: number;
+  ad?: VehicleBodyAd;
 }
 
 export interface VehicleAssetHandle {
@@ -541,12 +510,16 @@ function ensureCustomVehicleTemplate(url: string): Promise<CachedVehicleTemplate
   return promise;
 }
 
+export type VehicleBodyAdProfile = 'bus' | 'pickup_box' | 'truck';
+
 export interface InferredVehicleSize {
   kind: 'mobil' | 'motor';
   presetLabel: string;
   width: number;
   length: number;
   height: number;
+  adEligible?: boolean;
+  bodyProfile?: VehicleBodyAdProfile;
 }
 
 /**
@@ -571,26 +544,80 @@ export function inferStandardVehicleDimensions(
   if (/\b(delman|andong|dokar|kuda|carriage)\b/.test(s)) {
     return { kind: 'motor', presetLabel: 'Delman', width: 1.5, length: 3.8, height: 2.2 };
   }
+  // Ojek online WITH seated rider is much taller (~1.72m) than a bare parked scooter (~1.25m)
+  if (/\b(ojek\s?online|ojol|gojek|grab|maxim|driver\s?motor|kurir\s?motor|ojek)\b/.test(s)) {
+    return {
+      kind: 'motor',
+      presetLabel: 'Ojek Online (dengan pengendara)',
+      width: 0.85,
+      length: 2.05,
+      height: 1.72,
+    };
+  }
   if (
-    /\b(motor|motorcycle|ojol|vespa|matic|scooter|skuter|bebek|underbone|nmax|pcx|aerox|vario|beat|scoopy|cbr|ninja|r15|r25|rx|trail|klx|harley|chopper|moge)\b/.test(
+    /\b(motor|motorcycle|vespa|matic|scooter|skuter|bebek|underbone|nmax|pcx|aerox|vario|beat|scoopy|cbr|ninja|r15|r25|rx|trail|klx|harley|chopper|moge)\b/.test(
       s
     )
   ) {
     return { kind: 'motor', presetLabel: 'Motor', width: 0.82, length: 2.0, height: 1.25 };
   }
+  // Specific Bus Trans Jatim preset (full regional BRT length & height)
+  if (/\b(trans\s?jatim|transjatim)\b/.test(s)) {
+    return {
+      kind: 'mobil',
+      presetLabel: 'Bus Trans Jatim',
+      width: 2.5,
+      length: 10.6,
+      height: 3.25,
+      adEligible: true,
+      bodyProfile: 'bus',
+    };
+  }
   if (/\b(bus|bis|trans|tayo|damri|akap|pariwisata|intercity|city\s?bus|coach)\b/.test(s)) {
-    return { kind: 'mobil', presetLabel: 'Bus', width: 2.45, length: 9.2, height: 3.1 };
+    return {
+      kind: 'mobil',
+      presetLabel: 'Bus',
+      width: 2.48,
+      length: 10.2,
+      height: 3.2,
+      adEligible: true,
+      bodyProfile: 'bus',
+    };
   }
   if (/\b(damkar|pemadam|fire\s?truck|ambulans|ambulan|ambulance)\b/.test(s)) {
     return { kind: 'mobil', presetLabel: 'Ambulans / Damkar', width: 2.2, length: 5.5, height: 2.55 };
   }
+  // Pickup Box / Blind Van MUST be checked BEFORE open pickup or generic truck/box
+  if (
+    /\b(pickup\s?box|pick\s?up\s?box|pickupbox|blind\s?van|gran\s?max\s?box|l300\s?box|carry\s?box|mobil\s?box|van\s?box)\b/.test(
+      s
+    )
+  ) {
+    return {
+      kind: 'mobil',
+      presetLabel: 'Pickup Box',
+      width: 1.88,
+      length: 4.65,
+      height: 2.3,
+      adEligible: true,
+      bodyProfile: 'pickup_box',
+    };
+  }
+  if (/\b(truk|truck|canter|fuso|box|kontainer|container|dump|molen|tangki|engkel|tronton)\b/.test(s)) {
+    return {
+      kind: 'mobil',
+      presetLabel: 'Truk',
+      width: 2.25,
+      length: 6.4,
+      height: 2.85,
+      adEligible: true,
+      bodyProfile: 'truck',
+    };
+  }
   if (/\b(pickup|pick\s?up|l300|colt|gran\s?max|carry|bak)\b/.test(s)) {
     return { kind: 'mobil', presetLabel: 'Pickup', width: 1.85, length: 4.6, height: 1.95 };
   }
-  if (/\b(truk|truck|canter|fuso|box|kontainer|container|dump|molen|tangki|engkel|tronton)\b/.test(s)) {
-    return { kind: 'mobil', presetLabel: 'Truk', width: 2.25, length: 6.2, height: 2.75 };
-  }
-  if (/\b(angkot|mikrolet|lyn|minibus|elf|hiace|van|travel|shuttle|bemo)\b/.test(s)) {
+  if (/\b(angkot|mikrolet|lyn|minibus|elf|hiace|van|travel|shuttle)\b/.test(s)) {
     return { kind: 'mobil', presetLabel: 'Angkot / Minibus', width: 1.85, length: 4.4, height: 2.05 };
   }
   if (
@@ -606,20 +633,276 @@ export function inferStandardVehicleDimensions(
     const wOverH = rawAspect.alignedWidth / rawAspect.rawY;
     const lOverH = rawAspect.alignedLen / rawAspect.rawY;
     if (wOverH < 0.78 && lOverH < 2.2) {
-      return { kind: 'motor', presetLabel: 'Motor (deteksi bentuk)', width: 0.85, length: 2.05, height: 1.25 };
+      return { kind: 'motor', presetLabel: 'Motor (deteksi bentuk)', width: 0.85, length: 2.05, height: 1.35 };
     }
     if (lOverH >= 3.05) {
-      return { kind: 'mobil', presetLabel: 'Bus / Truk Panjang (deteksi bentuk)', width: 2.45, length: 8.8, height: 3.0 };
+      return {
+        kind: 'mobil',
+        presetLabel: 'Bus / Truk Panjang (deteksi bentuk)',
+        width: 2.48,
+        length: 10.2,
+        height: 3.15,
+        adEligible: true,
+        bodyProfile: 'bus',
+      };
     }
   }
 
   return { kind: 'mobil', presetLabel: 'Mobil / Angkot (standar)', width: 1.88, length: 4.4, height: 1.85 };
 }
 
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function paintAdCanvas(
+  ctx: CanvasRenderingContext2D,
+  cw: number,
+  ch: number,
+  ad: VehicleBodyAd,
+  img?: HTMLImageElement | null
+) {
+  ctx.clearRect(0, 0, cw, ch);
+  drawRoundedRectPath(ctx, 4, 4, cw - 8, ch - 8, 18);
+  ctx.fillStyle = ad.bgColor || '#facc15';
+  ctx.fill();
+  ctx.save();
+  drawRoundedRectPath(ctx, 4, 4, cw - 8, ch - 8, 18);
+  ctx.clip();
+
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    const dstRatio = cw / ch;
+    let sx = 0;
+    let sy = 0;
+    let sw = img.naturalWidth;
+    let sh = img.naturalHeight;
+    if (imgRatio > dstRatio) {
+      sw = img.naturalHeight * dstRatio;
+      sx = (img.naturalWidth - sw) * 0.5;
+    } else {
+      sh = img.naturalWidth / dstRatio;
+      sy = (img.naturalHeight - sh) * 0.5;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    if (ad.title) {
+      const grad = ctx.createLinearGradient(0, ch * 0.45, 0, ch);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.72)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+  } else {
+    // Subtle diagonal graphic accent strip for real Indonesian transit/fleet ad look
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(cw * 0.72, 0);
+    ctx.lineTo(cw, 0);
+    ctx.lineTo(cw, ch);
+    ctx.lineTo(cw * 0.56, ch);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Outer crisp border
+  drawRoundedRectPath(ctx, 6, 6, cw - 12, ch - 12, 16);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(17,24,39,0.85)';
+  ctx.stroke();
+
+  if (ad.title || ad.subtitle) {
+    const textColor = img ? '#ffffff' : ad.textColor || '#111827';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const hasSub = Boolean(ad.subtitle);
+    const titleY = img ? ch * (hasSub ? 0.68 : 0.78) : ch * (hasSub ? 0.4 : 0.5);
+    const subY = img ? ch * 0.86 : ch * 0.68;
+
+    if (ad.title) {
+      const maxW = cw - 44;
+      let fontSize = Math.round(ch * 0.34);
+      ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      while (fontSize > 18 && ctx.measureText(ad.title).width > maxW) {
+        fontSize -= 2;
+        ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      }
+      if (img) {
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 8;
+      }
+      ctx.fillStyle = textColor;
+      ctx.fillText(ad.title.toUpperCase(), cw * 0.5, titleY, maxW);
+      ctx.shadowBlur = 0;
+    }
+
+    if (ad.subtitle) {
+      const maxW = cw - 48;
+      let subSize = Math.round(ch * 0.165);
+      ctx.font = `700 ${subSize}px system-ui, -apple-system, sans-serif`;
+      while (subSize > 12 && ctx.measureText(ad.subtitle).width > maxW) {
+        subSize -= 1;
+        ctx.font = `700 ${subSize}px system-ui, -apple-system, sans-serif`;
+      }
+      ctx.fillStyle = img ? 'rgba(255,255,255,0.92)' : textColor;
+      ctx.globalAlpha = img ? 1 : 0.88;
+      ctx.fillText(ad.subtitle, cw * 0.5, subY, maxW);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+interface AdPanelResources {
+  group: THREE.Group;
+  dispose: () => void;
+}
+
+function createVehicleBodyAdPanels(
+  bounds: THREE.Box3,
+  profile: VehicleBodyAdProfile,
+  ad: VehicleBodyAd
+): AdPanelResources | null {
+  if (!ad.enabled || (!ad.showSides && !ad.showRear) || (!ad.title && !ad.imageUrl)) {
+    return null;
+  }
+
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  bounds.getSize(size);
+  bounds.getCenter(center);
+
+  const W = Math.max(0.8, size.x);
+  const H = Math.max(0.8, size.y);
+  const L = Math.max(1.2, size.z);
+  const halfW = W * 0.5;
+  const halfL = L * 0.5;
+  const pad = 0.03;
+
+  // Profile-tuned ad zone placement (below windows on buses, on rear cargo box on pickup_box/truck)
+  const cfg =
+    profile === 'bus'
+      ? {
+          sideLen: L * 0.62,
+          sideH: H * 0.25,
+          sideY: bounds.min.y + H * 0.39,
+          sideZ: center.z - L * 0.02,
+          rearW: W * 0.78,
+          rearH: H * 0.3,
+          rearY: bounds.min.y + H * 0.45,
+        }
+      : {
+          sideLen: L * 0.54,
+          sideH: H * 0.42,
+          sideY: bounds.min.y + H * 0.62,
+          sideZ: center.z - L * 0.16,
+          rearW: W * 0.82,
+          rearH: H * 0.42,
+          rearY: bounds.min.y + H * 0.62,
+        };
+
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose: () => void }> = [];
+  const textures: THREE.CanvasTexture[] = [];
+  const canvases: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture }> = [];
+  let alive = true;
+
+  const makePanel = (
+    pw: number,
+    ph: number,
+    cw: number,
+    ch: number
+  ): THREE.Mesh => {
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    paintAdCanvas(ctx, cw, ch, ad, null);
+    tex.needsUpdate = true;
+
+    const geo = new THREE.PlaneGeometry(pw, ph);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.55,
+      metalness: 0.05,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+
+    disposables.push(geo, mat, tex);
+    textures.push(tex);
+    canvases.push({ canvas, ctx, tex });
+    return mesh;
+  };
+
+  if (ad.showSides) {
+    // Left side (+X facing outward right-hand of +Z nose)
+    const leftPanel = makePanel(cfg.sideLen, cfg.sideH, 512, 192);
+    leftPanel.position.set(halfW + pad, cfg.sideY, cfg.sideZ);
+    leftPanel.rotation.y = Math.PI * 0.5;
+    group.add(leftPanel);
+
+    // Right side (-X facing outward)
+    const rightPanel = makePanel(cfg.sideLen, cfg.sideH, 512, 192);
+    rightPanel.position.set(-halfW - pad, cfg.sideY, cfg.sideZ);
+    rightPanel.rotation.y = -Math.PI * 0.5;
+    group.add(rightPanel);
+  }
+
+  if (ad.showRear) {
+    // Rear face (-Z facing backward)
+    const rearPanel = makePanel(cfg.rearW, cfg.rearH, 384, 256);
+    rearPanel.position.set(center.x, cfg.rearY, -halfL - pad);
+    rearPanel.rotation.y = Math.PI;
+    group.add(rearPanel);
+  }
+
+  if (ad.imageUrl) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!alive) return;
+      for (const entry of canvases) {
+        paintAdCanvas(entry.ctx, entry.canvas.width, entry.canvas.height, ad, img);
+        entry.tex.needsUpdate = true;
+      }
+    };
+    img.src = ad.imageUrl;
+  }
+
+  return {
+    group,
+    dispose: () => {
+      alive = false;
+      for (const d of disposables) d.dispose();
+    },
+  };
+}
+
 function buildCustomVehicleInstance(
   spec: CustomTrafficVehicleSpec,
   tpl: CachedVehicleTemplate
-): BuiltLodInstance {
+): BuiltLodInstance & { disposeAd?: () => void } {
   const wrapper = new THREE.Group();
   const pivot = new THREE.Group();
   const model = tpl.scene.clone(true);
@@ -647,14 +930,18 @@ function buildCustomVehicleInstance(
   if (!Number.isFinite(effectiveScale) || effectiveScale <= 0) effectiveScale = 1;
 
   // Extra hard guardrails for final world footprint on Indonesian streets
-  const maxWidth = Math.max(std.width * 1.15, 2.65);
+  const maxLen = std.bodyProfile === 'bus' ? 10.8 : 9.5;
+  const maxWidth =
+    std.bodyProfile === 'bus' || std.bodyProfile === 'truck'
+      ? 2.75
+      : Math.max(std.width * 1.15, 2.65);
   if (alignedWidth * effectiveScale > maxWidth) {
     effectiveScale = maxWidth / alignedWidth;
   }
-  if (alignedLen * effectiveScale > 9.5) {
-    effectiveScale = 9.5 / alignedLen;
+  if (alignedLen * effectiveScale > maxLen) {
+    effectiveScale = maxLen / alignedLen;
   }
-  if (rawY * effectiveScale < 1.0 && alignedLen * (1.0 / rawY) <= 9.5) {
+  if (rawY * effectiveScale < 1.0 && alignedLen * (1.0 / rawY) <= maxLen) {
     effectiveScale = 1.0 / rawY;
   }
 
@@ -677,18 +964,32 @@ function buildCustomVehicleInstance(
 
   wrapper.add(pivot);
 
+  // Attach optional side & rear body ad panels for Bus, Pickup Box, and Truck
+  let disposeAd: (() => void) | undefined;
+  if (std.adEligible && std.bodyProfile && spec.ad?.enabled) {
+    wrapper.updateMatrixWorld(true);
+    const finalBox = new THREE.Box3().setFromObject(pivot);
+    const adRes = createVehicleBodyAdPanels(finalBox, std.bodyProfile, spec.ad);
+    if (adRes) {
+      wrapper.add(adRes.group);
+      disposeAd = adRes.dispose;
+    }
+  }
+
   return {
     root: wrapper,
     wheels,
     spinAxis,
     spinSign: 1,
+    disposeAd,
   };
 }
 
 /**
  * Creates a traffic vehicle slot for a user-uploaded GLB (`category === 'kendaraan'`).
  * Shows `fallback` until the cached GLB resolves, auto-aligns front to +Z, scales safely
- * to street dimensions, grounds wheels to y = 0, and spins separated wheel meshes.
+ * to street dimensions, grounds wheels to y = 0, spins separated wheel meshes, and
+ * mounts optional side & rear ad panels on bus / pickup box / truck models.
  */
 export function createCustomVehicleSlot(
   spec: CustomTrafficVehicleSpec,
@@ -705,7 +1006,7 @@ export function createCustomVehicleSlot(
   }
 
   const key = `custom:${spec.url}`;
-  let instance: BuiltLodInstance | null = null;
+  let instance: (BuiltLodInstance & { disposeAd?: () => void }) | null = null;
   let requested = false;
   let disposed = false;
   let failedNotified = false;
@@ -779,6 +1080,7 @@ export function createCustomVehicleSlot(
   const dispose = () => {
     disposed = true;
     if (instance) {
+      instance.disposeAd?.();
       group.remove(instance.root);
       instance = null;
     }

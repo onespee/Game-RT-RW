@@ -1,14 +1,25 @@
 import { useRef, useState } from 'react';
-import { Box, Link2, Trash2, UploadCloud } from 'lucide-react';
+import { Box, Image as ImageIcon, Link2, Megaphone, Trash2, UploadCloud } from 'lucide-react';
 import {
   CustomModelSpec,
+  VehicleBodyAd,
   createCustomModel,
   deleteCustomModel,
+  updateCustomModelAd,
+  uploadBillboardImage,
   uploadCustomGlbBytes,
 } from '../game/dinoyoMap';
 import type { CatalogCategoryId } from '../game/modelCatalog';
 import type { GlbTexturePreset } from '../game/glbCompress';
 import { inferStandardVehicleDimensions } from '../game/vehicleAssets';
+
+const AD_COLOR_PRESETS: Array<{ label: string; bg: string; fg: string }> = [
+  { label: 'Kuning', bg: '#facc15', fg: '#111827' },
+  { label: 'Merah', bg: '#dc2626', fg: '#ffffff' },
+  { label: 'Biru', bg: '#0284c7', fg: '#ffffff' },
+  { label: 'Hijau', bg: '#16a34a', fg: '#ffffff' },
+  { label: 'Putih', bg: '#f8fafc', fg: '#111827' },
+];
 
 interface AdminCustomModelsPanelProps {
   adminToken: string;
@@ -62,6 +73,19 @@ export function AdminCustomModelsPanel({
   const [progressText, setProgressText] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Inline body-ad editor state (for Bus, Bus Trans Jatim, Pickup Box, Truk)
+  const adImgInputRef = useRef<HTMLInputElement | null>(null);
+  const [editingAdId, setEditingAdId] = useState<string | null>(null);
+  const [adTitle, setAdTitle] = useState('');
+  const [adSubtitle, setAdSubtitle] = useState('');
+  const [adBg, setAdBg] = useState('#facc15');
+  const [adFg, setAdFg] = useState('#111827');
+  const [adImageUrl, setAdImageUrl] = useState('');
+  const [adShowSides, setAdShowSides] = useState(true);
+  const [adShowRear, setAdShowRear] = useState(true);
+  const [adSaving, setAdSaving] = useState(false);
+  const [adUploadingImg, setAdUploadingImg] = useState(false);
 
   const handlePickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
@@ -197,6 +221,128 @@ export function AdminCustomModelsPanel({
       setNotice({ ok: true, text: 'Model 3D custom berhasil dihapus dari katalog.' });
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const openAdEditor = (m: CustomModelSpec) => {
+    if (editingAdId === m.id) {
+      setEditingAdId(null);
+      return;
+    }
+    setEditingAdId(m.id);
+    setAdTitle(m.ad?.title ?? '');
+    setAdSubtitle(m.ad?.subtitle ?? '');
+    setAdBg(m.ad?.bgColor ?? '#facc15');
+    setAdFg(m.ad?.textColor ?? '#111827');
+    setAdImageUrl(m.ad?.imageUrl ?? '');
+    setAdShowSides(m.ad?.showSides !== false);
+    setAdShowRear(m.ad?.showRear !== false);
+    setNotice(null);
+  };
+
+  const handlePickAdImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setNotice({ ok: false, text: 'Pilih file gambar (JPG, PNG, atau WebP).' });
+      return;
+    }
+    setAdUploadingImg(true);
+    setNotice(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const maxW = 768;
+          const scale = Math.min(1, maxW / Math.max(1, img.width));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas tidak tersedia');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/webp', 0.85);
+          const up = await uploadBillboardImage(dataUrl);
+          if (!up.ok) {
+            setNotice({ ok: false, text: up.error });
+          } else {
+            setAdImageUrl(up.imageUrl);
+          }
+        } catch {
+          setNotice({ ok: false, text: 'Gagal memproses gambar iklan.' });
+        } finally {
+          setAdUploadingImg(false);
+        }
+      };
+      img.onerror = () => {
+        setAdUploadingImg(false);
+        setNotice({ ok: false, text: 'Gambar tidak bisa dibaca.' });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => {
+      setAdUploadingImg(false);
+      setNotice({ ok: false, text: 'Gagal membaca file gambar.' });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveAd = async (model: CustomModelSpec) => {
+    const cleanTitle = adTitle.trim();
+    const cleanImg = adImageUrl.trim();
+    if (!cleanTitle && !cleanImg) {
+      setNotice({ ok: false, text: 'Isi judul iklan atau unggah gambar iklan terlebih dahulu.' });
+      return;
+    }
+    if (!adShowSides && !adShowRear) {
+      setNotice({ ok: false, text: 'Pilih minimal satu sisi (samping atau belakang).' });
+      return;
+    }
+    const payload: VehicleBodyAd = {
+      enabled: true,
+      title: cleanTitle,
+      ...(adSubtitle.trim() ? { subtitle: adSubtitle.trim() } : {}),
+      bgColor: adBg,
+      textColor: adFg,
+      ...(cleanImg ? { imageUrl: cleanImg } : {}),
+      showSides: adShowSides,
+      showRear: adShowRear,
+    };
+    setAdSaving(true);
+    setNotice(null);
+    try {
+      const res = await updateCustomModelAd(model.id, payload, adminToken);
+      if (!res.ok) {
+        setNotice({ ok: false, text: res.error });
+        return;
+      }
+      onModelsChanged(res.models);
+      setEditingAdId(null);
+      setNotice({
+        ok: true,
+        text: `Iklan bodi pada "${model.label}" disimpan & langsung tayang di jalan raya.`,
+      });
+    } finally {
+      setAdSaving(false);
+    }
+  };
+
+  const handleClearAd = async (model: CustomModelSpec) => {
+    setAdSaving(true);
+    setNotice(null);
+    try {
+      const res = await updateCustomModelAd(model.id, null, adminToken);
+      if (!res.ok) {
+        setNotice({ ok: false, text: res.error });
+        return;
+      }
+      onModelsChanged(res.models);
+      setEditingAdId(null);
+      setNotice({ ok: true, text: `Iklan bodi pada "${model.label}" dihapus.` });
+    } finally {
+      setAdSaving(false);
     }
   };
 
@@ -434,30 +580,168 @@ export function AdminCustomModelsPanel({
           <p className="text-[10px] font-bold text-white/75">
             Aset 3D Custom Terdaftar ({customModels.length})
           </p>
-          <div className="thin-scroll max-h-[140px] space-y-1 overflow-y-auto pr-0.5">
-            {customModels.map((m) => (
-              <div
-                key={m.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#151b23] px-2.5 py-1.5 text-[10.5px]"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-bold text-white">{m.label}</p>
-                  <p className="truncate text-[9.5px] text-white/55">
-                    {m.width}×{m.depth}×{m.height}m · {m.category}
-                    {m.sizeBytes ? ` · ${fmtBytes(m.sizeBytes)}` : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={deletingId === m.id}
-                  onClick={() => void handleDelete(m.id)}
-                  aria-label={`Hapus ${m.label}`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-red-400/40 bg-red-950/50 text-red-200 hover:bg-red-900/60 disabled:opacity-50"
+          <div className="thin-scroll max-h-[260px] space-y-1.5 overflow-y-auto pr-0.5">
+            {customModels.map((m) => {
+              const adEligible =
+                m.category === 'kendaraan' &&
+                Boolean(inferStandardVehicleDimensions(m.label).adEligible);
+              const isEditingAd = editingAdId === m.id;
+              return (
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-white/10 bg-[#151b23] px-2.5 py-1.5 text-[10.5px]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-white">{m.label}</p>
+                      <p className="truncate text-[9.5px] text-white/55">
+                        {m.width}×{m.depth}×{m.height}m · {m.category}
+                        {m.sizeBytes ? ` · ${fmtBytes(m.sizeBytes)}` : ''}
+                        {m.ad?.enabled ? ' · Iklan aktif' : ''}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {adEligible && (
+                        <button
+                          type="button"
+                          onClick={() => openAdEditor(m)}
+                          title="Pasang atau ubah iklan di bodi samping & belakang"
+                          className={`flex h-7 items-center gap-1 rounded-lg border px-2 text-[9.5px] font-bold ${
+                            m.ad?.enabled || isEditingAd
+                              ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                              : 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10'
+                          }`}
+                        >
+                          <Megaphone className="h-3 w-3" />
+                          <span>{m.ad?.enabled ? 'Edit Iklan' : 'Iklan'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={deletingId === m.id}
+                        onClick={() => void handleDelete(m.id)}
+                        aria-label={`Hapus ${m.label}`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-red-400/40 bg-red-950/50 text-red-200 hover:bg-red-900/60 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isEditingAd && (
+                    <div className="mt-2 space-y-1.5 border-t border-white/10 pt-2">
+                      <input
+                        type="text"
+                        maxLength={36}
+                        value={adTitle}
+                        onChange={(e) => setAdTitle(e.target.value)}
+                        placeholder="Judul iklan (mis. KOPI NGALAM)"
+                        className="h-8 w-full rounded-lg border border-white/15 bg-[#0f141a] px-2 text-[10.5px] text-white placeholder-white/40 focus:border-amber-400 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={48}
+                        value={adSubtitle}
+                        onChange={(e) => setAdSubtitle(e.target.value)}
+                        placeholder="Subjudul / harga (opsional)"
+                        className="h-8 w-full rounded-lg border border-white/15 bg-[#0f141a] px-2 text-[10.5px] text-white placeholder-white/40 focus:border-amber-400 focus:outline-none"
+                      />
+                      <div className="flex flex-wrap items-center gap-1">
+                        {AD_COLOR_PRESETS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => {
+                              setAdBg(p.bg);
+                              setAdFg(p.fg);
+                            }}
+                            className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              adBg === p.bg ? 'border-white ring-1 ring-amber-300' : 'border-white/20'
+                            }`}
+                            style={{ backgroundColor: p.bg, color: p.fg }}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={adImgInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePickAdImage}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={adUploadingImg}
+                          onClick={() => adImgInputRef.current?.click()}
+                          className="flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-dashed border-white/25 bg-white/5 px-2 text-[10px] font-semibold text-white/85 hover:bg-white/10 disabled:opacity-60"
+                        >
+                          <ImageIcon className="h-3 w-3" />
+                          <span>
+                            {adUploadingImg
+                              ? 'Mengunggah...'
+                              : adImageUrl
+                                ? 'Ganti Gambar Iklan'
+                                : 'Unggah Gambar (Opsional)'}
+                          </span>
+                        </button>
+                        {adImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setAdImageUrl('')}
+                            className="h-7 rounded-lg border border-white/15 px-2 text-[10px] text-white/70 hover:bg-white/10"
+                          >
+                            Lepas
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px] text-white/80">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={adShowSides}
+                            onChange={(e) => setAdShowSides(e.target.checked)}
+                            className="h-3 w-3 accent-amber-400"
+                          />
+                          <span>Samping (Kiri &amp; Kanan)</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={adShowRear}
+                            onChange={(e) => setAdShowRear(e.target.checked)}
+                            className="h-3 w-3 accent-amber-400"
+                          />
+                          <span>Belakang</span>
+                        </label>
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={adSaving}
+                          onClick={() => void handleSaveAd(m)}
+                          className="h-7 flex-1 rounded-lg bg-amber-400 text-[10.5px] font-extrabold text-[#111827] hover:bg-amber-300 disabled:opacity-60"
+                        >
+                          {adSaving ? 'Menyimpan...' : 'Simpan Iklan'}
+                        </button>
+                        {m.ad?.enabled && (
+                          <button
+                            type="button"
+                            disabled={adSaving}
+                            onClick={() => void handleClearAd(m)}
+                            className="h-7 rounded-lg border border-red-400/40 bg-red-950/50 px-2.5 text-[10px] font-bold text-red-200 hover:bg-red-900/60 disabled:opacity-60"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

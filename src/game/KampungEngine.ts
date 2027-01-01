@@ -124,7 +124,6 @@ import {
   buildLandmarkZone,
   buildMallLandmark,
   buildMinimarket,
-  buildMotorMatic,
   buildMusala,
   buildNpcGroup,
   buildPju,
@@ -6298,23 +6297,6 @@ export class KampungEngine {
       }
 
       if (overriddenKinds.has('poskamling')) {
-        if (!this.overrides.prop_motor_1?.demolished) {
-          const pv = createAsiaVehicleSlot('maxi_scooter_sport', {
-            fallback: buildMotorMatic(0xd94e4e),
-          });
-          const motor1 = pv.group;
-          motor1.position.set(A.poskamling.x - 3.6, 0, A.poskamling.z + 2.4);
-          motor1.rotation.y = 0.6;
-          motor1.userData = {
-            buildingId: 'prop_motor_1',
-            targetLabel: 'Motor Matic (Skuter)',
-            targetKind: 'house' as BuildingKind,
-          };
-          this.worldGroup.add(motor1);
-          this.buildingObjects.push(motor1);
-          this.motor1Mesh = motor1;
-          this.parkedVehicleAssets.push({ handle: pv, x: motor1.position.x, z: motor1.position.z });
-        }
         const pakJai = NPC_PROFILES.find((n) => n.id === 'pak_jai');
         if (pakJai) {
           const built = buildNpcGroup(pakJai, this.textures);
@@ -6335,23 +6317,6 @@ export class KampungEngine {
       }
 
       if (overriddenKinds.has('warung')) {
-        if (!this.overrides.prop_motor_2?.demolished) {
-          const pv = createAsiaVehicleSlot('underbone_motorcycle', {
-            fallback: buildMotorMatic(0x2b50aa),
-          });
-          const motor2 = pv.group;
-          motor2.position.set(A.warung_sri.x + 3.6, 0, A.warung_sri.z + 2.0);
-          motor2.rotation.y = -1.1;
-          motor2.userData = {
-            buildingId: 'prop_motor_2',
-            targetLabel: 'Motor Bebek',
-            targetKind: 'house' as BuildingKind,
-          };
-          this.worldGroup.add(motor2);
-          this.buildingObjects.push(motor2);
-          this.motor2Mesh = motor2;
-          this.parkedVehicleAssets.push({ handle: pv, x: motor2.position.x, z: motor2.position.z });
-        }
         if (!this.overrides.prop_bakso_cart?.demolished) {
           const pv = createAsiaVehicleSlot('bakso_cart', {
             onAllFailed: (slot) => {
@@ -6844,42 +6809,7 @@ export class KampungEngine {
       this.buildingObjects.push(this.paketMesh);
     }
 
-    // Parked authentic Indonesian vehicles & props (Asia 3D Assets GLB URL with LOD & fallback)
-    if (!this.overrides.prop_motor_1?.demolished) {
-      const pv = createAsiaVehicleSlot('maxi_scooter_sport', {
-        fallback: buildMotorMatic(0xd94e4e),
-      });
-      const motor1 = pv.group;
-      motor1.position.set(A.poskamling.x - 3.2, 0, A.poskamling.z + 2.2);
-      motor1.rotation.y = 0.6;
-      motor1.userData = {
-        buildingId: 'prop_motor_1',
-        targetLabel: 'Motor Matic (Skuter)',
-        targetKind: 'house' as BuildingKind,
-      };
-      this.worldGroup.add(motor1);
-      this.buildingObjects.push(motor1);
-      this.motor1Mesh = motor1;
-      this.parkedVehicleAssets.push({ handle: pv, x: motor1.position.x, z: motor1.position.z });
-    }
-
-    if (!this.overrides.prop_motor_2?.demolished) {
-      const pv = createAsiaVehicleSlot('underbone_motorcycle', {
-        fallback: buildMotorMatic(0x2b50aa),
-      });
-      const motor2 = pv.group;
-      motor2.position.set(A.warung_sri.x + 3.2, 0, A.warung_sri.z + 1.8);
-      motor2.rotation.y = -1.1;
-      motor2.userData = {
-        buildingId: 'prop_motor_2',
-        targetLabel: 'Motor Bebek',
-        targetKind: 'house' as BuildingKind,
-      };
-      this.worldGroup.add(motor2);
-      this.buildingObjects.push(motor2);
-      this.motor2Mesh = motor2;
-      this.parkedVehicleAssets.push({ handle: pv, x: motor2.position.x, z: motor2.position.z });
-    }
+    // Parked authentic Indonesian vehicles & props (Asia 3D Assets GLB URL with LOD & fallback; riderless motorcycles removed)
 
     if (!this.overrides.prop_angkot?.demolished) {
       const pv = createAsiaVehicleSlot('angkot', {
@@ -7505,7 +7435,12 @@ export class KampungEngine {
 
   public setCustomTrafficVehicles(list: CustomTrafficVehicleSpec[]) {
     const sig = list
-      .map((m) => `${m.id}|${m.url}|${m.width ?? ''}|${m.depth ?? ''}|${m.height ?? ''}`)
+      .map(
+        (m) =>
+          `${m.id}|${m.label}|${m.url}|${m.width ?? ''}|${m.depth ?? ''}|${m.height ?? ''}|${
+            m.ad ? JSON.stringify(m.ad) : ''
+          }`
+      )
       .join(';;');
     if (sig === this.lastCustomTrafficSig) return;
     this.lastCustomTrafficSig = sig;

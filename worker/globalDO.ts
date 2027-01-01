@@ -1604,6 +1604,73 @@ export class GlobalStateDO extends DurableObject {
       return jsonResponse({ ok: true, model, models: next }, 201);
     }
 
+    const putAdMatch = /^\/custom-models\/([a-z0-9_]{2,40})\/ad$/.exec(path);
+    if (putAdMatch && request.method === 'PUT') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengatur iklan kendaraan.', 401);
+      }
+      const id = putAdMatch[1];
+      const parsed = await readJsonBody(request, 16 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const raw = this.getKv('custom_models');
+      let current: Array<Record<string, unknown> & { id: string }> = [];
+      if (raw) {
+        try {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) current = arr;
+        } catch {
+          current = [];
+        }
+      }
+      const idx = current.findIndex((m) => m.id === id);
+      if (idx < 0) {
+        return jsonError('Model 3D custom tidak ditemukan.', 404);
+      }
+      const bodyAd = parsed.data.ad;
+      let nextAd: Record<string, unknown> | undefined;
+      if (bodyAd && typeof bodyAd === 'object') {
+        const o = bodyAd as Record<string, unknown>;
+        const title = String(o.title ?? '').trim().slice(0, 36);
+        const subtitle = String(o.subtitle ?? '').trim().slice(0, 48);
+        const rawImg = typeof o.imageUrl === 'string' ? o.imageUrl.trim() : '';
+        let imageUrl: string | undefined;
+        if (/^\/api\/uploads\/billboard\/[a-f0-9-]{36}\.(png|jpe?g|webp)$/i.test(rawImg)) {
+          imageUrl = rawImg;
+        } else if (rawImg) {
+          try {
+            const u = new URL(rawImg);
+            if (u.protocol === 'https:' && !u.username && !u.password) imageUrl = u.toString();
+          } catch {
+            imageUrl = undefined;
+          }
+        }
+        const rawBg = typeof o.bgColor === 'string' ? o.bgColor.trim() : '';
+        const rawText = typeof o.textColor === 'string' ? o.textColor.trim() : '';
+        const bgColor = /^#[0-9a-fA-F]{6}$/.test(rawBg) ? rawBg : '#facc15';
+        const textColor = /^#[0-9a-fA-F]{6}$/.test(rawText) ? rawText : '#111827';
+        nextAd = {
+          enabled: Boolean(o.enabled && (title || imageUrl)),
+          title,
+          ...(subtitle ? { subtitle } : {}),
+          bgColor,
+          textColor,
+          ...(imageUrl ? { imageUrl } : {}),
+          showSides: o.showSides !== false,
+          showRear: o.showRear !== false,
+        };
+      }
+      const updated: Record<string, unknown> & { id: string } = { ...current[idx] };
+      if (nextAd) {
+        updated.ad = nextAd;
+      } else {
+        delete updated.ad;
+      }
+      const next = [...current];
+      next[idx] = updated;
+      this.setKv('custom_models', JSON.stringify(next));
+      return jsonResponse({ ok: true, model: updated, models: next });
+    }
+
     const delModelMatch = /^\/custom-models\/([a-z0-9_]{2,40})$/.exec(path);
     if (delModelMatch && request.method === 'DELETE') {
       if (!this.isTokenValid(extractBearerToken(request))) {
