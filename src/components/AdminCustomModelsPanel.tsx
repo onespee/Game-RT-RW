@@ -8,6 +8,7 @@ import {
 } from '../game/dinoyoMap';
 import type { CatalogCategoryId } from '../game/modelCatalog';
 import type { GlbTexturePreset } from '../game/glbCompress';
+import { inferStandardVehicleDimensions } from '../game/vehicleAssets';
 
 interface AdminCustomModelsPanelProps {
   adminToken: string;
@@ -136,15 +137,17 @@ export function AdminCustomModelsPanel({
         }
       }
 
+      const autoVehSize =
+        category === 'kendaraan' ? inferStandardVehicleDimensions(cleanName) : null;
       setProgressText('Sek loading, woles... Mendaftarkan ke katalog Aset 3D');
       const created = await createCustomModel(
         {
           label: cleanName,
           category,
           url: finalUrl,
-          width: Math.max(1, Math.min(300, Number(width) || 20)),
-          depth: Math.max(1, Math.min(300, Number(depth) || 16)),
-          height: Math.max(0.5, Math.min(100, Number(height) || 12)),
+          width: autoVehSize ? autoVehSize.width : Math.max(1, Math.min(300, Number(width) || 20)),
+          depth: autoVehSize ? autoVehSize.length : Math.max(1, Math.min(300, Number(depth) || 16)),
+          height: autoVehSize ? autoVehSize.height : Math.max(0.5, Math.min(100, Number(height) || 12)),
           color: '#22c55e',
           note:
             mode === 'upload'
@@ -345,50 +348,60 @@ export function AdminCustomModelsPanel({
           </select>
         </div>
 
-        {category === 'kendaraan' && (
-          <p className="rounded-lg border border-[#25a366]/35 bg-[#13291f]/80 px-2.5 py-1.5 text-[10px] leading-snug text-[#bbf7d0]">
-            Model kategori Kendaraan otomatis ikut melaju di jalan raya (maks. 10 kendaraan aktif, arah &amp; skala disesuaikan otomatis).
-          </p>
+        {category === 'kendaraan' ? (
+          (() => {
+            const autoVeh = inferStandardVehicleDimensions(label);
+            return (
+              <div className="rounded-xl border border-[#25a366]/35 bg-[#13291f]/80 px-2.5 py-2 text-[10px] leading-snug text-[#bbf7d0]">
+                <p className="font-bold text-[#86efac]">
+                  Ukuran otomatis: {autoVeh.presetLabel} ({autoVeh.width} × {autoVeh.length} × {autoVeh.height} m)
+                </p>
+                <p className="mt-0.5 text-white/75">
+                  Skala disesuaikan otomatis dari nama &amp; bentuk file `.glb` (contoh: angkot, bus, truk, pickup, motor, becak, gerobak, delman) lalu langsung melaju di jalan raya.
+                </p>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="grid grid-cols-3 gap-1.5 text-[10px] text-white/75">
+            <label className="block">
+              <span className="mb-0.5 block">Lebar (m)</span>
+              <input
+                type="number"
+                min={1}
+                max={300}
+                step={0.5}
+                value={width}
+                onChange={(e) => setWidth(Number(e.target.value))}
+                className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block">Panjang (m)</span>
+              <input
+                type="number"
+                min={1}
+                max={300}
+                step={0.5}
+                value={depth}
+                onChange={(e) => setDepth(Number(e.target.value))}
+                className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block">Tinggi (m)</span>
+              <input
+                type="number"
+                min={0.5}
+                max={100}
+                step={0.5}
+                value={height}
+                onChange={(e) => setHeight(Number(e.target.value))}
+                className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
+              />
+            </label>
+          </div>
         )}
-
-        <div className="grid grid-cols-3 gap-1.5 text-[10px] text-white/75">
-          <label className="block">
-            <span className="mb-0.5 block">Lebar (m)</span>
-            <input
-              type="number"
-              min={1}
-              max={300}
-              step={0.5}
-              value={width}
-              onChange={(e) => setWidth(Number(e.target.value))}
-              className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-0.5 block">Panjang (m)</span>
-            <input
-              type="number"
-              min={1}
-              max={300}
-              step={0.5}
-              value={depth}
-              onChange={(e) => setDepth(Number(e.target.value))}
-              className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-0.5 block">Tinggi (m)</span>
-            <input
-              type="number"
-              min={0.5}
-              max={100}
-              step={0.5}
-              value={height}
-              onChange={(e) => setHeight(Number(e.target.value))}
-              className="h-8 w-full rounded-lg border border-white/15 bg-[#151b23] px-2 font-mono text-[11px] text-white"
-            />
-          </label>
-        </div>
 
         <button
           type="submit"

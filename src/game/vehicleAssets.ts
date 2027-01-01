@@ -541,6 +541,81 @@ function ensureCustomVehicleTemplate(url: string): Promise<CachedVehicleTemplate
   return promise;
 }
 
+export interface InferredVehicleSize {
+  kind: 'mobil' | 'motor';
+  presetLabel: string;
+  width: number;
+  length: number;
+  height: number;
+}
+
+/**
+ * Infers realistic Indonesian road-vehicle dimensions from the asset name,
+ * falling back to GLB bounding-box proportions when the name is generic.
+ */
+export function inferStandardVehicleDimensions(
+  label: string,
+  rawAspect?: { alignedLen: number; rawY: number; alignedWidth: number }
+): InferredVehicleSize {
+  const s = (label || '').toLowerCase();
+
+  if (/\b(sepeda|gowes|onthel|bicycle|bike)\b/.test(s) && !/\b(motor|motorcycle)\b/.test(s)) {
+    return { kind: 'motor', presetLabel: 'Sepeda', width: 0.6, length: 1.75, height: 1.15 };
+  }
+  if (/\b(becak|bajaj|bentor|bemo|tuk\s?tuk)\b/.test(s)) {
+    return { kind: 'motor', presetLabel: 'Becak / Bajaj', width: 1.25, length: 2.4, height: 1.75 };
+  }
+  if (/\b(gerobak|bakso|cart|kaki\s?lima|pedagang|pentol|siomay|cilok)\b/.test(s)) {
+    return { kind: 'motor', presetLabel: 'Gerobak', width: 1.0, length: 2.1, height: 1.75 };
+  }
+  if (/\b(delman|andong|dokar|kuda|carriage)\b/.test(s)) {
+    return { kind: 'motor', presetLabel: 'Delman', width: 1.5, length: 3.8, height: 2.2 };
+  }
+  if (
+    /\b(motor|motorcycle|ojol|vespa|matic|scooter|skuter|bebek|underbone|nmax|pcx|aerox|vario|beat|scoopy|cbr|ninja|r15|r25|rx|trail|klx|harley|chopper|moge)\b/.test(
+      s
+    )
+  ) {
+    return { kind: 'motor', presetLabel: 'Motor', width: 0.82, length: 2.0, height: 1.25 };
+  }
+  if (/\b(bus|bis|trans|tayo|damri|akap|pariwisata|intercity|city\s?bus|coach)\b/.test(s)) {
+    return { kind: 'mobil', presetLabel: 'Bus', width: 2.45, length: 9.2, height: 3.1 };
+  }
+  if (/\b(damkar|pemadam|fire\s?truck|ambulans|ambulan|ambulance)\b/.test(s)) {
+    return { kind: 'mobil', presetLabel: 'Ambulans / Damkar', width: 2.2, length: 5.5, height: 2.55 };
+  }
+  if (/\b(pickup|pick\s?up|l300|colt|gran\s?max|carry|bak)\b/.test(s)) {
+    return { kind: 'mobil', presetLabel: 'Pickup', width: 1.85, length: 4.6, height: 1.95 };
+  }
+  if (/\b(truk|truck|canter|fuso|box|kontainer|container|dump|molen|tangki|engkel|tronton)\b/.test(s)) {
+    return { kind: 'mobil', presetLabel: 'Truk', width: 2.25, length: 6.2, height: 2.75 };
+  }
+  if (/\b(angkot|mikrolet|lyn|minibus|elf|hiace|van|travel|shuttle|bemo)\b/.test(s)) {
+    return { kind: 'mobil', presetLabel: 'Angkot / Minibus', width: 1.85, length: 4.4, height: 2.05 };
+  }
+  if (
+    /\b(mobil|sedan|suv|mpv|avanza|xenia|innova|pajero|fortuner|alphard|brio|jazz|xpander|terios|rush|taksi|taxi|jeep|hatchback|car)\b/.test(
+      s
+    )
+  ) {
+    return { kind: 'mobil', presetLabel: 'Mobil', width: 1.88, length: 4.4, height: 1.75 };
+  }
+
+  // Fallback: inspect GLB aspect ratios when name has no known vehicle keyword
+  if (rawAspect && rawAspect.rawY > 0.001) {
+    const wOverH = rawAspect.alignedWidth / rawAspect.rawY;
+    const lOverH = rawAspect.alignedLen / rawAspect.rawY;
+    if (wOverH < 0.78 && lOverH < 2.2) {
+      return { kind: 'motor', presetLabel: 'Motor (deteksi bentuk)', width: 0.85, length: 2.05, height: 1.25 };
+    }
+    if (lOverH >= 3.05) {
+      return { kind: 'mobil', presetLabel: 'Bus / Truk Panjang (deteksi bentuk)', width: 2.45, length: 8.8, height: 3.0 };
+    }
+  }
+
+  return { kind: 'mobil', presetLabel: 'Mobil / Angkot (standar)', width: 1.88, length: 4.4, height: 1.85 };
+}
+
 function buildCustomVehicleInstance(
   spec: CustomTrafficVehicleSpec,
   tpl: CachedVehicleTemplate
@@ -565,22 +640,16 @@ function buildCustomVehicleInstance(
   const alignedLen = needsRotate90 ? rawX : rawZ;
   const alignedWidth = needsRotate90 ? rawZ : rawX;
 
-  // Clamp user dimensions to safe street-vehicle ranges so default building sizes never spawn giant cars
-  const rawH = Number(spec.height);
-  const rawFootprintMax = Math.max(Number(spec.width) || 0, Number(spec.depth) || 0);
-  const targetHeight =
-    Number.isFinite(rawH) && rawH >= 0.9 && rawH <= 3.6 ? rawH : 1.85;
-  const targetLength =
-    Number.isFinite(rawFootprintMax) && rawFootprintMax >= 1.6 && rawFootprintMax <= 10.0
-      ? rawFootprintMax
-      : Math.min(9.2, Math.max(3.6, targetHeight * 2.2));
+  // Automatically pick real-world standard dimensions for the vehicle type
+  const std = inferStandardVehicleDimensions(spec.label, { alignedLen, rawY, alignedWidth });
 
-  let effectiveScale = Math.min(targetHeight / rawY, targetLength / alignedLen);
+  let effectiveScale = Math.min(std.height / rawY, std.length / alignedLen);
   if (!Number.isFinite(effectiveScale) || effectiveScale <= 0) effectiveScale = 1;
 
   // Extra hard guardrails for final world footprint on Indonesian streets
-  if (alignedWidth * effectiveScale > 2.8) {
-    effectiveScale = 2.8 / alignedWidth;
+  const maxWidth = Math.max(std.width * 1.15, 2.65);
+  if (alignedWidth * effectiveScale > maxWidth) {
+    effectiveScale = maxWidth / alignedWidth;
   }
   if (alignedLen * effectiveScale > 9.5) {
     effectiveScale = 9.5 / alignedLen;

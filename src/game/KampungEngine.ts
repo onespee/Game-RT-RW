@@ -56,6 +56,7 @@ import {
   createAsiaVehicleSlot,
   createCustomVehicleSlot,
   type CustomTrafficVehicleSpec,
+  inferStandardVehicleDimensions,
   MAIN_ROAD_NON_CAR_MODELS,
   MAX_ACTIVE_VEHICLES,
   type VehicleAssetHandle,
@@ -7671,17 +7672,20 @@ export class KampungEngine {
           ? mainSegIndices[i % mainSegIndices.length]
           : i % this.trafficSegments.length;
       const seg = this.trafficSegments[segIdx];
+      const customSlotSpec = needCustom
+        ? this.customTrafficVehicles[customCarIdx % this.customTrafficVehicles.length]
+        : null;
+      const customInferred = customSlotSpec
+        ? inferStandardVehicleDimensions(customSlotSpec.label)
+        : null;
       // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only (unless no main road exists for custom vehicle)!
-      const isCar = needCustom || (seg.allowCars && i % 2 === 0);
+      const isCar = customInferred ? customInferred.kind === 'mobil' : seg.allowCars && i % 2 === 0;
       const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
       const built = buildVehicleMesh(kind, color);
       const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
       built.group.scale.setScalar(vScale);
-      const customSlotSpec = needCustom
-        ? this.customTrafficVehicles[customCarIdx % this.customTrafficVehicles.length]
-        : null;
       const asset: VehicleAssetHandle = customSlotSpec
         ? createCustomVehicleSlot(customSlotSpec, {
             fallback: built.group,
