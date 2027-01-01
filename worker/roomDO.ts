@@ -1210,6 +1210,26 @@ export class RoomDO extends DurableObject {
       return;
     }
 
+    if (type === 'dm:send') {
+      const toClientId = String(msg.toClientId ?? '').trim();
+      const text = String(msg.text ?? '').trim().slice(0, 220);
+      if (!toClientId || toClientId === self.id || !text) return;
+      if (!this.hasActiveSocketForClient(toClientId)) return;
+      const dm = {
+        id: `dm_${Date.now()}_${randomHex(3)}`,
+        room: roomCode,
+        fromClientId: self.id,
+        fromName: self.name,
+        toClientId,
+        text,
+        createdAt: Date.now(),
+      };
+      // Strictly deliver only to sender and recipient — never broadcast or persist to public room chat
+      this.sendToClient(toClientId, { type: 'dm:new', room: roomCode, message: dm });
+      this.sendToClient(self.id, { type: 'dm:new', room: roomCode, message: dm });
+      return;
+    }
+
     if (type === 'game:invite') {
       this.pruneExpiredGameState();
       const game = msg.game === 'karambol' || msg.game === 'catur' ? msg.game : null;

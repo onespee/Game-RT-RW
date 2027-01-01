@@ -78,6 +78,16 @@ export interface JoinPayload {
   yaw: number;
 }
 
+export interface DirectMessage {
+  id: string;
+  room: string;
+  fromClientId: string;
+  fromName: string;
+  toClientId: string;
+  text: string;
+  createdAt: number;
+}
+
 export type MultiplayerServerEvent =
   | {
       type: 'init';
@@ -133,6 +143,7 @@ export type MultiplayerServerEvent =
   | { type: 'announcement:deleted'; id: string }
   | { type: 'ads:changed' }
   | { type: 'chat:new'; room: string; message: ChatMessage }
+  | { type: 'dm:new'; room: string; message: DirectMessage }
   | { type: 'game:invited'; room: string; invite: BalaiGameInvite }
   | { type: 'game:declined'; room: string; inviteId: string; byName: string }
   | { type: 'game:started'; room: string; match: BalaiGameMatch }
@@ -335,6 +346,13 @@ export class MultiplayerClient {
     const clean = text.trim().slice(0, 180);
     if (!clean) return false;
     return this.sendRaw({ type: 'chat', text: clean });
+  }
+
+  public sendDirectMessage(toClientId: string, text: string): boolean {
+    const target = toClientId.trim();
+    const clean = text.trim().slice(0, 220);
+    if (!target || !clean) return false;
+    return this.sendRaw({ type: 'dm:send', toClientId: target, text: clean });
   }
 
   public sendGameInvite(game: BalaiGameKind, toId: string): boolean {

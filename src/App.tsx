@@ -64,6 +64,11 @@ import {
   saveTriedFeatures,
   type TriedFeaturesMap,
 } from './components/FirstTimeHintBar';
+import {
+  SpeechBubbleOverlay,
+  type ActiveSpeechBubble,
+} from './components/SpeechBubbleOverlay';
+import { PrivateChatBar } from './components/PrivateChatBar';
 import { HardRefreshGuide, LOADING_TEXT, LoadingOverlay } from './components/LoadingOverlay';
 import type { PerfDebugStats } from './game/KampungEngine';
 import {
@@ -718,6 +723,13 @@ export default function App() {
   const [filmingOpen, setFilmingOpen] = useState(false);
   const [filmingHudHidden, setFilmingHudHidden] = useState(false);
   const [filmingCleanLabels, setFilmingCleanLabels] = useState(false);
+  const [whisperBubbles, setWhisperBubbles] = useState<ActiveSpeechBubble[]>([]);
+  const [privateChatPeer, setPrivateChatPeer] = useState<{ id: string; name: string } | null>(null);
+  const [lastPrivateLine, setLastPrivateLine] = useState<{
+    senderName: string;
+    text: string;
+    isSelf: boolean;
+  } | null>(null);
   const [exportingDocx, setExportingDocx] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState<number | null>(null);
   const [adSlots, setAdSlots] = useState<AdSlot[]>([]);
@@ -1606,6 +1618,36 @@ export default function App() {
             });
             break;
           }
+          case 'dm:new': {
+            const dm = ev.message;
+            const isSelf = dm.fromClientId === clientIdRef.current;
+            const expiresAt = Date.now() + 6500;
+            const anchorKey = isSelf ? 'self' : `peer:${dm.fromClientId}`;
+            const bubble: ActiveSpeechBubble = {
+              id: `dm_b_${anchorKey}_${dm.id}`,
+              anchor: isSelf
+                ? { kind: 'player' }
+                : { kind: 'peer', id: dm.fromClientId },
+              speakerName: isSelf ? 'Kamu' : dm.fromName,
+              text: dm.text,
+              variant: isSelf ? 'player' : 'peer',
+              expiresAt,
+            };
+            setWhisperBubbles((prev) => [
+              ...prev.filter((b) => !b.id.startsWith(`dm_b_${anchorKey}_`)),
+              bubble,
+            ]);
+            setLastPrivateLine({
+              senderName: dm.fromName,
+              text: dm.text,
+              isSelf,
+            });
+            if (!isSelf) {
+              setPrivateChatPeer((cur) => cur ?? { id: dm.fromClientId, name: dm.fromName });
+              audio.playWaNotification();
+            }
+            break;
+          }
           case 'game:invited': {
             setIncomingGameInvite(ev.invite);
             audio.playWaNotification();
@@ -1886,6 +1928,64 @@ export default function App() {
   useEffect(() => {
     if (hideBuildingLabels || hideCharacterLabels) markFeatureTried('labels');
   }, [hideBuildingLabels, hideCharacterLabels, markFeatureTried]);
+
+  // Auto-close private 1-on-1 chat if partner walks > 14m away or leaves room
+  useEffect(() => {
+    if (!privateChatPeer) return;
+    const timer = window.setInterval(() => {
+      const dist = engineRef.current?.getPeerDistance(privateChatPeer.id);
+      if (dist === null || dist === undefined || dist > 14) {
+        setPrivateChatPeer(null);
+        setLastPrivateLine(null);
+        showToast({
+          title: 'Obrolan privat berakhir',
+          body: `${privateChatPeer.name} sudah menjauh atau keluar dari room.`,
+          tone: 'info',
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [privateChatPeer, showToast]);
+
+  const allSpeechBubbles = useMemo<ActiveSpeechBubble[]>(() => {
+    const out: ActiveSpeechBubble[] = [...whisperBubbles];
+    if (dialogue) {
+      const lastNpc = [...dialogue.history].reverse().find((t) => t.speaker === 'npc');
+      if (lastNpc) {
+        out.push({
+          id: `npc_dlg_${dialogue.npcId}`,
+          anchor: { kind: 'npc', id: dialogue.npcId },
+          speakerName: dialogue.npcName,
+          text: lastNpc.text,
+          variant: 'npc',
+          accentColor: dialogue.accentColor,
+        });
+      }
+    }
+    return out;
+  }, [whisperBubbles, dialogue]);
+
+  const handleExpireSpeechBubble = useCallback((id: string) => {
+    setWhisperBubbles((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const handleSendDirectMessage = useCallback(
+    (text: string): boolean => {
+      if (!privateChatPeer) return false;
+      const sent = mpRef.current?.sendDirectMessage(privateChatPeer.id, text) ?? false;
+      if (!sent) {
+        showToast({
+          title: 'Belum terhubung',
+          body: 'Pesan privat gagal dikirim. Cek koneksi multiplayer.',
+          tone: 'warn',
+        });
+      } else {
+        audio.playTap();
+      }
+      return sent;
+    },
+    [privateChatPeer, showToast]
+  );
 
   const forceHardReload = useCallback(() => {
     try {
@@ -4675,6 +4775,12 @@ export default function App() {
       return;
     }
 
+    if (activePrompt.kind === 'peer') {
+      audio.playTap();
+      setPrivateChatPeer({ id: activePrompt.targetId, name: activePrompt.label });
+      return;
+    }
+
     if (activePrompt.kind === 'ad_info') {
       const slot = adSlots.find((s) => s.id === activePrompt.targetId);
       if (slot) {
@@ -4954,11 +5060,23 @@ export default function App() {
         stamina: (dialogue.totalDelta.stamina ?? 0) + (effectiveDelta.stamina ?? 0),
       };
 
+      const chosenText = choice.playerLine ?? choice.label;
       const nextHistory = [
         ...dialogue.history,
-        { speaker: 'player' as const, text: choice.playerLine ?? choice.label },
+        { speaker: 'player' as const, text: chosenText },
         { speaker: 'npc' as const, text: choice.responseLine },
       ];
+      setWhisperBubbles((prev) => [
+        ...prev.filter((b) => !b.id.startsWith('npc_reply_self_')),
+        {
+          id: `npc_reply_self_${Date.now()}`,
+          anchor: { kind: 'player' },
+          speakerName: 'Kamu',
+          text: chosenText,
+          variant: 'player',
+          expiresAt: Date.now() + 3600,
+        },
+      ]);
 
       const nextNode = choice.nextNodeId ? dialogue.nodes[choice.nextNodeId] : undefined;
       if (nextNode) {
@@ -6862,7 +6980,7 @@ export default function App() {
             )}
 
             {/* One-Handed Portrait Controls */}
-            {!(filmingOpen && filmingHudHidden) && !transformingBuilding && !dialogue && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
+            {!(filmingOpen && filmingHudHidden) && !transformingBuilding && !dialogue && !privateChatPeer && !phoneOpen && !miniGame && !fullMapOpen && !reviewOpen && !editingBuilding && !demolishTarget && !showSecurityInfo && !balaiOpen && !activeBoardGame && (
               <TouchControls
                 onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
                 onSprint={(active) => engineRef.current?.setSprint(active)}
@@ -7836,6 +7954,13 @@ export default function App() {
               </Suspense>
             )}
 
+            <SpeechBubbleOverlay
+              engineRef={engineRef}
+              bubbles={allSpeechBubbles}
+              hidden={Boolean(filmingOpen && filmingHudHidden) || fullMapOpen || phoneOpen || balaiOpen || Boolean(activeBoardGame)}
+              onExpire={handleExpireSpeechBubble}
+            />
+
             {dialogue && (
               <Suspense fallback={<LoadingOverlay compact />}>
                 <DialoguePanel
@@ -7845,6 +7970,18 @@ export default function App() {
                   onClose={() => setDialogue(null)}
                 />
               </Suspense>
+            )}
+
+            {privateChatPeer && !dialogue && !phoneOpen && !fullMapOpen && !balaiOpen && !activeBoardGame && !miniGame && (
+              <PrivateChatBar
+                partnerName={privateChatPeer.name}
+                lastLine={lastPrivateLine}
+                onSend={handleSendDirectMessage}
+                onClose={() => {
+                  setPrivateChatPeer(null);
+                  setLastPrivateLine(null);
+                }}
+              />
             )}
 
             {phoneOpen && (

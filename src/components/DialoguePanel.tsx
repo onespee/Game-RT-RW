@@ -53,12 +53,13 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
   }, [session.history.length, session.finished]);
 
   const playerTurns = session.history.filter((t) => t.speaker === 'player').length;
+  const lastNpcTurn = [...session.history].reverse().find((t) => t.speaker === 'npc') ?? null;
 
   return (
     <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 p-3 pb-safe pl-safe pr-safe">
-      <div className="mx-auto flex max-h-[76dvh] landscape-short:max-h-[88dvh] w-full max-w-[400px] sm:max-w-[520px] lg:max-w-[600px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/97 p-3.5 text-[#f4f6f8] shadow-2xl">
+      <div className="mx-auto flex max-h-[48dvh] landscape-short:max-h-[72dvh] w-full max-w-[400px] sm:max-w-[520px] lg:max-w-[600px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/96 p-3 text-[#f4f6f8] shadow-2xl">
         {/* Header */}
-        <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+        <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -67,12 +68,12 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h3 className="font-display text-base font-bold leading-tight truncate">
+                <h3 className="font-display text-sm sm:text-base font-bold leading-tight truncate">
                   {session.npcName}
                 </h3>
                 {playerTurns > 0 && (
-                  <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-[#fcd34d]">
-                    {playerTurns}x balas
+                  <span className="shrink-0 font-mono text-[10px] text-[#fcd34d] tabular-nums">
+                    · {playerTurns}x balas
                   </span>
                 )}
               </div>
@@ -98,44 +99,29 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/70 hover:bg-white/10"
+              className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/70 hover:bg-white/10 active:scale-95"
             >
               Pamit
             </button>
           )}
         </div>
 
-        {/* Multi-turn conversation bubbles */}
+        {/* Compact caption fallback (primary speech renders as 3D bubble above NPC head) */}
         <div
           ref={scrollRef}
-          className="thin-scroll flex-1 min-h-[100px] max-h-[250px] overflow-y-auto space-y-2 pr-1"
+          className="thin-scroll max-h-[68px] overflow-y-auto px-0.5 text-[12px] leading-snug text-white/85"
         >
-          {session.history.map((turn, idx) =>
-            turn.speaker === 'npc' ? (
-              <div
-                key={`t_${idx}`}
-                className="mr-5 rounded-2xl rounded-tl-sm border border-white/10 bg-[#1f2937] px-3 py-2 text-[13px] leading-relaxed text-[#f4f6f8]"
+          {lastNpcTurn ? (
+            <p className="line-clamp-3">
+              <span
+                className="mr-1 font-semibold"
+                style={{ color: session.accentColor }}
               >
-                <span
-                  className="mb-0.5 block text-[9px] font-bold uppercase tracking-wider opacity-75"
-                  style={{ color: session.accentColor }}
-                >
-                  {session.npcName}
-                </span>
-                {turn.text}
-              </div>
-            ) : (
-              <div
-                key={`t_${idx}`}
-                className="ml-8 rounded-2xl rounded-tr-sm bg-[#256348] px-3 py-1.5 text-[12px] leading-snug text-white"
-              >
-                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wider text-[#bbf7d0]/80">
-                  Kamu
-                </span>
-                {turn.text}
-              </div>
-            )
-          )}
+                {session.npcName}:
+              </span>
+              {lastNpcTurn.text}
+            </p>
+          ) : null}
         </div>
 
         {/* Branch choices or summary */}

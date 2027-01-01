@@ -781,7 +781,7 @@ export interface InteractionPrompt {
   id: string;
   label: string;
   actionText: string;
-  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan' | 'balai_rt' | 'repair' | 'ad_info';
+  kind: 'npc' | 'got' | 'ronda' | 'warung' | 'role_pickup' | 'role_deliver' | 'kentongan' | 'balai_rt' | 'repair' | 'ad_info' | 'peer';
   targetId: string;
   x: number;
   z: number;

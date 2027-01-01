@@ -166,6 +166,17 @@ export interface TrafficEventPayload {
   vehicle: 'mobil' | 'motor';
 }
 
+export type SpeechBubbleAnchor =
+  | { kind: 'player' }
+  | { kind: 'npc'; id: string }
+  | { kind: 'peer'; id: string };
+
+export interface SpeechBubbleProjection {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
 export interface EngineCallbacks {
   onPromptChange: (prompt: InteractionPrompt | null) => void;
   onTelemetry: (data: {
@@ -895,6 +906,8 @@ export class KampungEngine {
   private lastHideCharacterLabels: boolean | null = null;
   private frameCaptureCb: ((canvas: HTMLCanvasElement) => void) | null = null;
   private pendingSnapshotCbs: Array<(canvas: HTMLCanvasElement) => void> = [];
+  private speechUpdateCb: (() => void) | null = null;
+  private readonly _bubbleVec3 = new THREE.Vector3();
 
   // Multi-slot Ads & Videotron LED screens
   private adGroup = new THREE.Group();
@@ -1623,6 +1636,74 @@ export class KampungEngine {
 
   public setFrameCaptureCallback(cb: ((canvas: HTMLCanvasElement) => void) | null) {
     this.frameCaptureCb = cb;
+  }
+
+  public setSpeechUpdateCallback(cb: (() => void) | null) {
+    this.speechUpdateCb = cb;
+  }
+
+  public getPeerDistance(peerId: string): number | null {
+    const entry = this.peerMeshes.get(peerId);
+    if (!entry) return null;
+    return Math.hypot(entry.curX - this.playerX, entry.curZ - this.playerZ);
+  }
+
+  public projectHeadToScreen(
+    anchor: SpeechBubbleAnchor,
+    out: SpeechBubbleProjection
+  ): SpeechBubbleProjection {
+    let wx = 0;
+    let wy = 0;
+    let wz = 0;
+    let found = false;
+
+    if (anchor.kind === 'player') {
+      wx = this.playerX;
+      wy = this.playerY + 2.25;
+      wz = this.playerZ;
+      found = true;
+    } else if (anchor.kind === 'npc') {
+      const npc = this.npcRigs.find((n) => n.id === anchor.id);
+      if (npc) {
+        wx = npc.x;
+        wy = npc.y + 2.25;
+        wz = npc.z;
+        found = true;
+      }
+    } else if (anchor.kind === 'peer') {
+      const peer = this.peerMeshes.get(anchor.id);
+      if (peer) {
+        wx = peer.curX;
+        wy = peer.curY + 2.25;
+        wz = peer.curZ;
+        found = true;
+      }
+    }
+
+    if (!found) {
+      out.visible = false;
+      return out;
+    }
+
+    const v = this._bubbleVec3;
+    v.set(wx, wy, wz);
+    v.project(this.camera);
+    if (v.z < -1 || v.z > 1) {
+      out.visible = false;
+      return out;
+    }
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const sx = (v.x * 0.5 + 0.5) * w;
+    const sy = (-v.y * 0.5 + 0.5) * h;
+    if (sx < -60 || sx > w + 60 || sy < -60 || sy > h + 60) {
+      out.visible = false;
+      return out;
+    }
+    out.x = sx;
+    out.y = sy;
+    out.visible = true;
+    return out;
   }
 
   public captureNextFrame(cb: (canvas: HTMLCanvasElement) => void) {
@@ -8567,6 +8648,19 @@ export class KampungEngine {
       });
     }
 
+    // Nearby remote player prompt (private 1-on-1 speech bubble chat)
+    for (const [id, entry] of this.peerMeshes.entries()) {
+      consider(Math.hypot(px - entry.curX, pz - entry.curZ), 5.6, {
+        id: `peer_chat_${id}`,
+        label: entry.name || 'Warga',
+        actionText: 'Ngobrol',
+        kind: 'peer',
+        targetId: id,
+        x: entry.curX,
+        z: entry.curZ,
+      });
+    }
+
     return best ? (best as { dist: number; prompt: InteractionPrompt }).prompt : null;
   }
 
@@ -9918,6 +10012,14 @@ export class KampungEngine {
           } catch {
             // ignore snapshot callback errors
           }
+        }
+      }
+
+      if (this.speechUpdateCb) {
+        try {
+          this.speechUpdateCb();
+        } catch {
+          // ignore speech bubble projection errors so render loop stays alive
         }
       }
 
