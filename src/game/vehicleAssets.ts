@@ -530,7 +530,11 @@ export function inferStandardVehicleDimensions(
   label: string,
   rawAspect?: { alignedLen: number; rawY: number; alignedWidth: number }
 ): InferredVehicleSize {
-  const s = (label || '').toLowerCase();
+  const s = (label || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
   if (/\b(sepeda|gowes|onthel|bicycle|bike)\b/.test(s) && !/\b(motor|motorcycle)\b/.test(s)) {
     return { kind: 'motor', presetLabel: 'Sepeda', width: 0.6, length: 1.75, height: 1.15 };
@@ -589,16 +593,18 @@ export function inferStandardVehicleDimensions(
   }
   // Pickup Box / Blind Van MUST be checked BEFORE open pickup or generic truck/box
   if (
-    /\b(pickup\s?box|pick\s?up\s?box|pickupbox|blind\s?van|gran\s?max\s?box|l300\s?box|carry\s?box|mobil\s?box|van\s?box)\b/.test(
+    /\b(pickup\s?box|pick\s?up\s?box|pickupbox|box\s?pickup|blind\s?van|grand?\s?max\s?box|l\s?300\s?box|traga\s?box|colt\s?box|carry\s?box|futura\s?box|mobil\s?box|van\s?box)\b/.test(
       s
-    )
+    ) ||
+    (s.includes('pickup') && s.includes('box')) ||
+    (s.includes('pick up') && s.includes('box'))
   ) {
     return {
       kind: 'mobil',
       presetLabel: 'Pickup Box',
-      width: 1.88,
-      length: 4.65,
-      height: 2.3,
+      width: 2.15,
+      length: 5.5,
+      height: 2.75,
       adEligible: true,
       bodyProfile: 'pickup_box',
     };
@@ -941,8 +947,20 @@ function buildCustomVehicleInstance(
   if (alignedLen * effectiveScale > maxLen) {
     effectiveScale = maxLen / alignedLen;
   }
-  if (rawY * effectiveScale < 1.0 && alignedLen * (1.0 / rawY) <= maxLen) {
-    effectiveScale = 1.0 / rawY;
+  const minHeight =
+    std.bodyProfile === 'bus'
+      ? 2.8
+      : std.bodyProfile === 'truck'
+        ? 2.5
+        : std.bodyProfile === 'pickup_box'
+          ? 2.35
+          : 1.0;
+  if (
+    rawY * effectiveScale < minHeight &&
+    alignedLen * (minHeight / rawY) <= maxLen &&
+    alignedWidth * (minHeight / rawY) <= maxWidth
+  ) {
+    effectiveScale = minHeight / rawY;
   }
 
   // Detect separated wheels in unscaled local space
