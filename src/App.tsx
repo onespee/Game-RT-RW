@@ -991,7 +991,7 @@ export default function App() {
       const label = q === 'sedang' ? 'Sedang' : 'Rendah';
       showToast({
         title: `Grafis otomatis: ${label}`,
-        body: 'Kualitas diturunkan karena FPS di bawah 25 agar permainan tetap lancar.',
+        body: 'Kualitas diturunkan karena FPS rendah agar permainan tetap lancar.',
         tone: 'warn',
       });
     };
