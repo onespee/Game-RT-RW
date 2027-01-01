@@ -54,6 +54,8 @@ import {
   ALLEY_NON_CAR_MODELS,
   CAR_VEHICLE_MODELS,
   createAsiaVehicleSlot,
+  createCustomVehicleSlot,
+  type CustomTrafficVehicleSpec,
   MAIN_ROAD_NON_CAR_MODELS,
   MAX_ACTIVE_VEHICLES,
   type VehicleAssetHandle,
@@ -886,6 +888,8 @@ export class KampungEngine {
     passSoundCooldown: number;
   }> = [];
   private parkedVehicleAssets: Array<{ handle: VehicleAssetHandle; x: number; z: number }> = [];
+  private customTrafficVehicles: CustomTrafficVehicleSpec[] = [];
+  private lastCustomTrafficSig = '';
   private playerHitCooldown = 0;
   private playerStaggerTimer = 0;
   private knockVx = 0;
@@ -7498,6 +7502,18 @@ export class KampungEngine {
     (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  public setCustomTrafficVehicles(list: CustomTrafficVehicleSpec[]) {
+    const sig = list
+      .map((m) => `${m.id}|${m.url}|${m.width ?? ''}|${m.depth ?? ''}|${m.height ?? ''}`)
+      .join(';;');
+    if (sig === this.lastCustomTrafficSig) return;
+    this.lastCustomTrafficSig = sig;
+    this.customTrafficVehicles = list;
+    if (this.trafficSegments.length > 0 || this.map.roads.length > 0) {
+      this.rebuildTraffic();
+    }
+  }
+
   private rebuildTraffic() {
     for (const v of this.vehicles) v.asset?.dispose();
     this.clearGroup(this.trafficGroup);
@@ -7603,6 +7619,7 @@ export class KampungEngine {
     const basePool = Math.max(this.trafficSegments.length * 2, mainSegIndices.length > 0 ? 18 : 10);
     const vehicleCount = Math.min(MAX_ACTIVE_VEHICLES, basePool);
     let carModelIdx = 0;
+    let customCarIdx = 0;
     let mainNonCarIdx = 0;
     let alleyNonCarIdx = 0;
 
@@ -7614,21 +7631,28 @@ export class KampungEngine {
         : i % this.trafficSegments.length;
       const seg = this.trafficSegments[segIdx];
       // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only!
-      const isCar = seg.allowCars && i % 2 === 0;
+      const needCustom = seg.allowCars && customCarIdx < this.customTrafficVehicles.length;
+      const isCar = seg.allowCars && (needCustom || i % 2 === 0);
       const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
-      const modelName: VehicleModelName = isCar
-        ? CAR_VEHICLE_MODELS[carModelIdx++ % CAR_VEHICLE_MODELS.length]
-        : seg.allowCars
-          ? MAIN_ROAD_NON_CAR_MODELS[mainNonCarIdx++ % MAIN_ROAD_NON_CAR_MODELS.length]
-          : ALLEY_NON_CAR_MODELS[alleyNonCarIdx++ % ALLEY_NON_CAR_MODELS.length];
       const built = buildVehicleMesh(kind, color);
       const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
       built.group.scale.setScalar(vScale);
-      const asset = createAsiaVehicleSlot(modelName, {
-        fallback: built.group,
-      });
+      const asset: VehicleAssetHandle = needCustom
+        ? createCustomVehicleSlot(this.customTrafficVehicles[customCarIdx++], {
+            fallback: built.group,
+          })
+        : createAsiaVehicleSlot(
+            isCar
+              ? CAR_VEHICLE_MODELS[carModelIdx++ % CAR_VEHICLE_MODELS.length]
+              : seg.allowCars
+                ? MAIN_ROAD_NON_CAR_MODELS[mainNonCarIdx++ % MAIN_ROAD_NON_CAR_MODELS.length]
+                : ALLEY_NON_CAR_MODELS[alleyNonCarIdx++ % ALLEY_NON_CAR_MODELS.length],
+            {
+              fallback: built.group,
+            }
+          );
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       const t = (i * 0.381966) % 1;
       const rw = seg.roadWidth;

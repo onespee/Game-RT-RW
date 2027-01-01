@@ -165,7 +165,10 @@ export function AdminCustomModelsPanel({
       setLabel('');
       setNotice({
         ok: true,
-        text: `Berhasil menambahkan "${created.model.label}" ke katalog Peta → Bangun → Aset 3D. ${summaryNote}`,
+        text:
+          category === 'kendaraan'
+            ? `Berhasil menambahkan "${created.model.label}". Model otomatis ikut melaju di jalan raya & masuk katalog Aset 3D. ${summaryNote}`
+            : `Berhasil menambahkan "${created.model.label}" ke katalog Peta → Bangun → Aset 3D. ${summaryNote}`,
       });
     } catch (err) {
       setNotice({
@@ -318,7 +321,19 @@ export function AdminCustomModelsPanel({
           />
           <select
             value={category}
-            onChange={(e) => setCategory(e.target.value as CatalogCategoryId)}
+            onChange={(e) => {
+              const next = e.target.value as CatalogCategoryId;
+              setCategory(next);
+              if (next === 'kendaraan' && width === 28 && depth === 20 && height === 14) {
+                setWidth(1.9);
+                setDepth(4.2);
+                setHeight(1.8);
+              } else if (next !== 'kendaraan' && width === 1.9 && depth === 4.2 && height === 1.8) {
+                setWidth(28);
+                setDepth(20);
+                setHeight(14);
+              }
+            }}
             aria-label="Kategori aset 3D"
             className="h-9 rounded-xl border border-white/15 bg-[#151b23] px-2 text-[11px] text-white focus:border-[#25a366] focus:outline-none"
           >
@@ -329,6 +344,12 @@ export function AdminCustomModelsPanel({
             ))}
           </select>
         </div>
+
+        {category === 'kendaraan' && (
+          <p className="rounded-lg border border-[#25a366]/35 bg-[#13291f]/80 px-2.5 py-1.5 text-[10px] leading-snug text-[#bbf7d0]">
+            Model kategori Kendaraan otomatis ikut melaju di jalan raya (maks. 10 kendaraan aktif, arah &amp; skala disesuaikan otomatis).
+          </p>
+        )}
 
         <div className="grid grid-cols-3 gap-1.5 text-[10px] text-white/75">
           <label className="block">

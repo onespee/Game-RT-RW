@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 export const ASIA_VEHICLE_BASE_URL =
   'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/vehicles/';
@@ -188,8 +189,17 @@ interface BuiltLodInstance {
   spinSign: 1 | -1;
 }
 
+export interface CustomTrafficVehicleSpec {
+  id: string;
+  label: string;
+  url: string;
+  width?: number;
+  depth?: number;
+  height?: number;
+}
+
 export interface VehicleAssetHandle {
-  name: VehicleModelName;
+  name: VehicleModelName | string;
   group: THREE.Group;
   /**
    * Updates LOD selection based on distance to camera (always loading lod2 first)
@@ -199,7 +209,13 @@ export interface VehicleAssetHandle {
   dispose: () => void;
 }
 
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('/draco/');
+dracoLoader.setDecoderConfig({ type: 'wasm' });
+dracoLoader.preload();
+
 const loader = new GLTFLoader();
+loader.setDRACOLoader(dracoLoader);
 const templateCache = new Map<string, Promise<CachedVehicleTemplate | null>>();
 const resolvedTemplates = new Map<string, CachedVehicleTemplate>();
 const failedKeys = new Set<string>();
@@ -494,4 +510,206 @@ export function createAsiaVehicleSlot(
   };
 
   return { name, group, update, dispose };
+}
+
+function ensureCustomVehicleTemplate(url: string): Promise<CachedVehicleTemplate | null> {
+  const key = `custom:${url}`;
+  const existing = templateCache.get(key);
+  if (existing) return existing;
+
+  const promise = new Promise<CachedVehicleTemplate | null>((resolve) => {
+    loader.load(
+      url,
+      (gltf) => {
+        configureTemplateMaterials(gltf.scene);
+        const tpl: CachedVehicleTemplate = { scene: gltf.scene };
+        resolvedTemplates.set(key, tpl);
+        resolve(tpl);
+      },
+      undefined,
+      (err) => {
+        failedKeys.add(key);
+        console.warn(`[VehicleAssets] Gagal memuat kendaraan custom ${url}:`, err);
+        resolve(null);
+      }
+    );
+  });
+
+  templateCache.set(key, promise);
+  return promise;
+}
+
+function buildCustomVehicleInstance(
+  spec: CustomTrafficVehicleSpec,
+  tpl: CachedVehicleTemplate
+): BuiltLodInstance {
+  const wrapper = new THREE.Group();
+  const model = tpl.scene.clone(true);
+
+  model.updateMatrixWorld(true);
+  _box.setFromObject(model);
+  _box.getSize(_size);
+
+  const rawX = Math.max(0.001, _size.x);
+  const rawY = Math.max(0.001, _size.y);
+  const rawZ = Math.max(0.001, _size.z);
+
+  // Align longer horizontal axis along local +Z (forward travel direction)
+  const needsRotate90 = rawX > rawZ * 1.15;
+  const innerRotY = needsRotate90 ? Math.PI * 0.5 : 0;
+  const spinAxis: 'x' | 'z' = needsRotate90 ? 'z' : 'x';
+  const alignedLen = needsRotate90 ? rawX : rawZ;
+  const alignedWidth = needsRotate90 ? rawZ : rawX;
+
+  // Clamp user dimensions to safe street-vehicle ranges so default building sizes never spawn giant cars
+  const rawH = Number(spec.height);
+  const rawFootprintMax = Math.max(Number(spec.width) || 0, Number(spec.depth) || 0);
+  const targetHeight =
+    Number.isFinite(rawH) && rawH >= 0.9 && rawH <= 3.6 ? rawH : 1.85;
+  const targetLength =
+    Number.isFinite(rawFootprintMax) && rawFootprintMax >= 1.6 && rawFootprintMax <= 10.0
+      ? rawFootprintMax
+      : Math.min(9.2, Math.max(3.6, targetHeight * 2.2));
+
+  let effectiveScale = Math.min(targetHeight / rawY, targetLength / alignedLen);
+  if (!Number.isFinite(effectiveScale) || effectiveScale <= 0) effectiveScale = 1;
+
+  // Extra hard guardrails for final world footprint on Indonesian streets
+  if (alignedWidth * effectiveScale > 2.8) {
+    effectiveScale = 2.8 / alignedWidth;
+  }
+  if (alignedLen * effectiveScale > 9.5) {
+    effectiveScale = 9.5 / alignedLen;
+  }
+  if (rawY * effectiveScale < 1.0 && alignedLen * (1.0 / rawY) <= 9.5) {
+    effectiveScale = 1.0 / rawY;
+  }
+
+  // Detect separated wheels in unscaled local space
+  const wheels: WheelRef[] = [];
+  collectWheels(model, effectiveScale, wheels);
+
+  // Scale, align front to +Z, and ground bottom-center flush to y = 0
+  model.scale.multiplyScalar(effectiveScale);
+  if (innerRotY !== 0) {
+    model.rotation.y = innerRotY;
+  }
+  model.updateMatrixWorld(true);
+  _box.setFromObject(model);
+  _box.getCenter(_center);
+
+  model.position.x -= _center.x;
+  model.position.z -= _center.z;
+  model.position.y -= _box.min.y;
+
+  wrapper.add(model);
+
+  return {
+    root: wrapper,
+    wheels,
+    spinAxis,
+    spinSign: 1,
+  };
+}
+
+/**
+ * Creates a traffic vehicle slot for a user-uploaded GLB (`category === 'kendaraan'`).
+ * Shows `fallback` until the cached GLB resolves, auto-aligns front to +Z, scales safely
+ * to street dimensions, grounds wheels to y = 0, and spins separated wheel meshes.
+ */
+export function createCustomVehicleSlot(
+  spec: CustomTrafficVehicleSpec,
+  options?: {
+    fallback?: THREE.Object3D;
+    loadImmediately?: boolean;
+    onAllFailed?: (slot: THREE.Group) => void;
+  }
+): VehicleAssetHandle {
+  const group = new THREE.Group();
+  const fallback = options?.fallback ?? null;
+  if (fallback) {
+    group.add(fallback);
+  }
+
+  const key = `custom:${spec.url}`;
+  let instance: BuiltLodInstance | null = null;
+  let requested = false;
+  let disposed = false;
+  let failedNotified = false;
+  let wheelAngleAcc = 0;
+
+  const attachResolved = (tpl: CachedVehicleTemplate) => {
+    if (disposed || instance) return;
+    instance = buildCustomVehicleInstance(spec, tpl);
+    group.add(instance.root);
+    if (fallback) {
+      fallback.visible = false;
+    }
+    if (wheelAngleAcc !== 0 && instance.wheels.length > 0) {
+      for (const w of instance.wheels) {
+        const ang = wheelAngleAcc / w.worldRadius;
+        if (instance.spinAxis === 'z') {
+          w.node.rotation.z = ang * instance.spinSign;
+        } else {
+          w.node.rotation.x = ang * instance.spinSign;
+        }
+      }
+    }
+  };
+
+  const requestLoad = () => {
+    if (disposed || instance || requested || failedKeys.has(key)) return;
+    requested = true;
+
+    const immediate = resolvedTemplates.get(key);
+    if (immediate) {
+      attachResolved(immediate);
+      return;
+    }
+
+    void ensureCustomVehicleTemplate(spec.url).then((tpl) => {
+      if (disposed) return;
+      if (tpl) {
+        attachResolved(tpl);
+      } else if (!failedNotified) {
+        failedNotified = true;
+        if (fallback) fallback.visible = true;
+        options?.onAllFailed?.(group);
+      }
+    });
+  };
+
+  if (options?.loadImmediately) {
+    requestLoad();
+  }
+
+  const update = (_distToCamera: number, travelDist = 0) => {
+    if (disposed) return;
+    if (!instance && !requested && !failedKeys.has(key)) {
+      requestLoad();
+    }
+    if (travelDist !== 0) {
+      wheelAngleAcc += travelDist;
+      if (instance && instance.wheels.length > 0) {
+        for (const w of instance.wheels) {
+          const ang = wheelAngleAcc / w.worldRadius;
+          if (instance.spinAxis === 'z') {
+            w.node.rotation.z = ang * instance.spinSign;
+          } else {
+            w.node.rotation.x = ang * instance.spinSign;
+          }
+        }
+      }
+    }
+  };
+
+  const dispose = () => {
+    disposed = true;
+    if (instance) {
+      group.remove(instance.root);
+      instance = null;
+    }
+  };
+
+  return { name: `custom:${spec.id}`, group, update, dispose };
 }

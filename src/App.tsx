@@ -2002,6 +2002,22 @@ export default function App() {
     engineRef.current?.syncRemotePlayers(peers);
   }, [peers, engineReady]);
 
+  // Sync custom uploaded 'kendaraan' GLB models into the moving road traffic pool
+  useEffect(() => {
+    if (!engineReady || !engineRef.current) return;
+    const vehicles = customModels
+      .filter((m) => m.category === 'kendaraan' && Boolean(m.url))
+      .map((m) => ({
+        id: m.id,
+        label: m.label,
+        url: m.url,
+        width: m.width,
+        depth: m.depth,
+        height: m.height,
+      }));
+    engineRef.current.setCustomTrafficVehicles(vehicles);
+  }, [customModels, engineReady]);
+
   // Broadcast local player movement (throttled inside MultiplayerClient)
   useEffect(() => {
     if (screen !== 'playing') return;
