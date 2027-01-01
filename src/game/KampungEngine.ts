@@ -7593,7 +7593,26 @@ export class KampungEngine {
     }
 
     candidates.sort((u, v) => v.score - u.score);
+    const hasCustomVehicles = this.customTrafficVehicles.length > 0;
     const picked = candidates.slice(0, 14);
+    if (hasCustomVehicles) {
+      // Ensure the closest main-road (or fallback vehicle) segments to the player are included
+      const nearestCandidates = [...candidates].sort((u, v) => {
+        const uCar = u.allowCars ? 0 : 1;
+        const vCar = v.allowCars ? 0 : 1;
+        if (uCar !== vCar) return uCar - vCar;
+        const du = this.distPointToSegment(this.playerX, this.playerZ, u.ax, u.az, u.bx, u.bz);
+        const dv = this.distPointToSegment(this.playerX, this.playerZ, v.ax, v.az, v.bx, v.bz);
+        return du - dv;
+      });
+      for (let k = 0; k < Math.min(3, nearestCandidates.length); k++) {
+        const cand = nearestCandidates[k];
+        if (!picked.includes(cand)) {
+          if (picked.length >= 14) picked.pop();
+          picked.unshift(cand);
+        }
+      }
+    }
     for (const s of picked) {
       this.trafficSegments.push({
         ax: s.ax,
@@ -7615,6 +7634,25 @@ export class KampungEngine {
     const mainSegIndices = this.trafficSegments
       .map((s, idx) => (s.allowCars ? idx : -1))
       .filter((idx) => idx >= 0);
+    // Order custom vehicle spawn segments closest-first so uploaded vehicles pass near the player right away
+    const customSegOrder = (
+      mainSegIndices.length > 0
+        ? [...mainSegIndices]
+        : this.trafficSegments.map((_, idx) => idx)
+    ).sort((ia, ib) => {
+      const sa = this.trafficSegments[ia];
+      const sb = this.trafficSegments[ib];
+      const da = this.distPointToSegment(this.playerX, this.playerZ, sa.ax, sa.az, sa.bx, sa.bz);
+      const db = this.distPointToSegment(this.playerX, this.playerZ, sb.ax, sb.az, sb.bx, sb.bz);
+      return da - db;
+    });
+    // Guarantee at least 2 appearances of uploaded custom vehicles (when <= 2 models) while staying capped at 10
+    const customQuota = hasCustomVehicles
+      ? Math.min(
+          Math.max(2, this.customTrafficVehicles.length),
+          Math.max(2, MAX_ACTIVE_VEHICLES - 2)
+        )
+      : 0;
     // Larger pool capped at MAX_ACTIVE_VEHICLES (10)
     const basePool = Math.max(this.trafficSegments.length * 2, mainSegIndices.length > 0 ? 18 : 10);
     const vehicleCount = Math.min(MAX_ACTIVE_VEHICLES, basePool);
@@ -7624,24 +7662,30 @@ export class KampungEngine {
     let alleyNonCarIdx = 0;
 
     for (let i = 0; i < vehicleCount; i++) {
+      const needCustom = customCarIdx < customQuota && customSegOrder.length > 0;
       // Heavily favor Jalan Raya / main road segments for extra rush-hour vehicles
       const useMainBias = mainSegIndices.length > 0 && (i % 3 !== 2 || mainSegIndices.length === this.trafficSegments.length);
-      const segIdx = useMainBias
-        ? mainSegIndices[i % mainSegIndices.length]
-        : i % this.trafficSegments.length;
+      const segIdx = needCustom
+        ? customSegOrder[customCarIdx % customSegOrder.length]
+        : useMainBias
+          ? mainSegIndices[i % mainSegIndices.length]
+          : i % this.trafficSegments.length;
       const seg = this.trafficSegments[segIdx];
-      // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only!
-      const needCustom = seg.allowCars && customCarIdx < this.customTrafficVehicles.length;
-      const isCar = seg.allowCars && (needCustom || i % 2 === 0);
+      // Strict rule: cars ONLY on Jalan Raya / main roads! Gang Sedang = motor only (unless no main road exists for custom vehicle)!
+      const isCar = needCustom || (seg.allowCars && i % 2 === 0);
       const kind: 'mobil' | 'motor' = isCar ? 'mobil' : 'motor';
       const palette = isCar ? carColors : bikeColors;
       const color = palette[i % palette.length];
       const built = buildVehicleMesh(kind, color);
       const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
       built.group.scale.setScalar(vScale);
-      const asset: VehicleAssetHandle = needCustom
-        ? createCustomVehicleSlot(this.customTrafficVehicles[customCarIdx++], {
+      const customSlotSpec = needCustom
+        ? this.customTrafficVehicles[customCarIdx % this.customTrafficVehicles.length]
+        : null;
+      const asset: VehicleAssetHandle = customSlotSpec
+        ? createCustomVehicleSlot(customSlotSpec, {
             fallback: built.group,
+            loadImmediately: true,
           })
         : createAsiaVehicleSlot(
             isCar
@@ -7653,8 +7697,18 @@ export class KampungEngine {
               fallback: built.group,
             }
           );
+      if (needCustom) customCarIdx += 1;
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
-      const t = (i * 0.381966) % 1;
+      let t = (i * 0.381966) % 1;
+      if (needCustom) {
+        const lenSq = Math.max(1e-4, seg.len * seg.len);
+        const projT =
+          ((this.playerX - seg.ax) * (seg.bx - seg.ax) +
+            (this.playerZ - seg.az) * (seg.bz - seg.az)) /
+          lenSq;
+        const approachOffset = (16 + (i % 2) * 14) / Math.max(1, seg.len);
+        t = Math.max(0.08, Math.min(0.92, projT - dir * approachOffset));
+      }
       const rw = seg.roadWidth;
       const laneOffset = isCar
         ? rw >= 11.0

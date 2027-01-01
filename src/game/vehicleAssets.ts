@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export const ASIA_VEHICLE_BASE_URL =
   'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/vehicles/';
@@ -216,6 +217,7 @@ dracoLoader.preload();
 
 const loader = new GLTFLoader();
 loader.setDRACOLoader(dracoLoader);
+loader.setMeshoptDecoder(MeshoptDecoder);
 const templateCache = new Map<string, Promise<CachedVehicleTemplate | null>>();
 const resolvedTemplates = new Map<string, CachedVehicleTemplate>();
 const failedKeys = new Set<string>();
@@ -544,10 +546,12 @@ function buildCustomVehicleInstance(
   tpl: CachedVehicleTemplate
 ): BuiltLodInstance {
   const wrapper = new THREE.Group();
+  const pivot = new THREE.Group();
   const model = tpl.scene.clone(true);
+  pivot.add(model);
 
-  model.updateMatrixWorld(true);
-  _box.setFromObject(model);
+  pivot.updateMatrixWorld(true);
+  _box.setFromObject(pivot);
   _box.getSize(_size);
 
   const rawX = Math.max(0.001, _size.x);
@@ -589,20 +593,20 @@ function buildCustomVehicleInstance(
   const wheels: WheelRef[] = [];
   collectWheels(model, effectiveScale, wheels);
 
-  // Scale, align front to +Z, and ground bottom-center flush to y = 0
-  model.scale.multiplyScalar(effectiveScale);
+  // Scale, align front to +Z, and ground bottom-center flush to y = 0 without overwriting root transforms
+  pivot.scale.setScalar(effectiveScale);
   if (innerRotY !== 0) {
-    model.rotation.y = innerRotY;
+    pivot.rotation.y = innerRotY;
   }
-  model.updateMatrixWorld(true);
-  _box.setFromObject(model);
+  pivot.updateMatrixWorld(true);
+  _box.setFromObject(pivot);
   _box.getCenter(_center);
 
-  model.position.x -= _center.x;
-  model.position.z -= _center.z;
-  model.position.y -= _box.min.y;
+  pivot.position.x -= _center.x;
+  pivot.position.z -= _center.z;
+  pivot.position.y -= _box.min.y;
 
-  wrapper.add(model);
+  wrapper.add(pivot);
 
   return {
     root: wrapper,
