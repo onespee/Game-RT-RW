@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { DialogueChoice, DialogueSession, MetricDelta, formatRupiah } from '../game/types';
 
 interface DialoguePanelProps {
@@ -27,124 +26,77 @@ function formatDeltaSummary(delta: MetricDelta): string {
 function toneClass(tone: DialogueChoice['tone']): string {
   switch (tone) {
     case 'Sopan':
-      return 'text-[#6ee7b7]';
+      return 'text-[#15803d]';
     case 'Satir':
-      return 'text-[#fca5a5]';
+      return 'text-[#b91c1c]';
     case 'Canda':
-      return 'text-[#f472b6]';
+      return 'text-[#be185d]';
     case 'Jajan':
-      return 'text-[#fcd34d]';
+      return 'text-[#b45309]';
     case 'Tanya':
-      return 'text-[#7dd3fc]';
+      return 'text-[#0369a1]';
     default:
-      return 'text-white/70';
+      return 'text-[#374151]';
   }
 }
 
 export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePanelProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const currentNode = session.nodes[session.currentNodeId];
   const deltaText = formatDeltaSummary(session.totalDelta);
 
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [session.history.length, session.finished]);
-
-  const playerTurns = session.history.filter((t) => t.speaker === 'player').length;
-  const lastNpcTurn = [...session.history].reverse().find((t) => t.speaker === 'npc') ?? null;
-
   return (
-    <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 p-3 pb-safe pl-safe pr-safe">
-      <div className="mx-auto flex max-h-[48dvh] landscape-short:max-h-[72dvh] w-full max-w-[400px] sm:max-w-[520px] lg:max-w-[600px] flex-col rounded-2xl border border-white/15 bg-[#151b23]/96 p-3 text-[#f4f6f8] shadow-2xl">
-        {/* Header */}
-        <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
-          <div className="flex items-center gap-2 min-w-0">
+    <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 px-2.5 pb-2.5 pb-safe pl-safe pr-safe">
+      <div
+        className="font-comic mx-auto w-full max-w-[344px] sm:max-w-[440px] rounded-2xl bg-[#fffdf4]/96 p-2 text-[#111827]"
+        style={{
+          border: '2.5px solid #111827',
+          boxShadow: '4px 4px 0 #111827',
+        }}
+      >
+        {/* Ultra-compact header row */}
+        <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              className="h-2 w-2 shrink-0 rounded-full border border-[#111827]"
               style={{ backgroundColor: session.accentColor }}
               aria-hidden="true"
             />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="font-display text-sm sm:text-base font-bold leading-tight truncate">
-                  {session.npcName}
-                </h3>
-                {playerTurns > 0 && (
-                  <span className="shrink-0 font-mono text-[10px] text-[#fcd34d] tabular-nums">
-                    · {playerTurns}x balas
-                  </span>
-                )}
-              </div>
-              <p className="truncate text-[10px] text-white/55">
-                {session.topicTitle ? `${session.topicTitle}` : session.npcRole}
-                {session.julidTierLabel && (
-                  <span
-                    className={`ml-1.5 font-semibold ${
-                      session.julidTier === 'julid'
-                        ? 'text-[#fca5a5]'
-                        : session.julidTier === 'nyinyir'
-                          ? 'text-[#fcd34d]'
-                          : 'text-[#6ee7b7]'
-                    }`}
-                  >
-                    · {session.julidTierLabel}
-                  </span>
-                )}
-              </p>
-            </div>
+            <span className="truncate text-[11.5px] font-bold uppercase tracking-wide text-[#111827]">
+              {session.npcName}
+            </span>
+            {deltaText && (
+              <span className="hidden sm:inline truncate font-mono text-[9.5px] font-semibold text-[#15803d] tabular-nums">
+                · {deltaText}
+              </span>
+            )}
           </div>
           {!session.finished && (
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/70 hover:bg-white/10 active:scale-95"
+              className="shrink-0 rounded-lg border-[1.5px] border-[#111827] bg-white px-2 py-0.5 text-[10px] font-bold text-[#111827] hover:bg-[#fef08a] active:scale-95"
             >
               Pamit
             </button>
           )}
         </div>
 
-        {/* Compact caption fallback (primary speech renders as 3D bubble above NPC head) */}
-        <div
-          ref={scrollRef}
-          className="thin-scroll max-h-[68px] overflow-y-auto px-0.5 text-[12px] leading-snug text-white/85"
-        >
-          {lastNpcTurn ? (
-            <p className="line-clamp-3">
-              <span
-                className="mr-1 font-semibold"
-                style={{ color: session.accentColor }}
-              >
-                {session.npcName}:
-              </span>
-              {lastNpcTurn.text}
-            </p>
-          ) : null}
-        </div>
-
-        {/* Branch choices or summary */}
+        {/* Compact choices so focus stays on the floating comic speech bubble */}
         {session.finished || !currentNode ? (
-          <div className="mt-3 flex items-center justify-between gap-3 border-t border-white/10 pt-3">
-            <span className="font-mono text-[11px] text-[#6ee7b7] tabular-nums leading-snug">
-              {deltaText || 'Obrolan santai selesai'}
+          <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+            <span className="truncate text-[11px] font-bold text-[#15803d]">
+              {deltaText || 'Obrolan selesai'}
             </span>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] shrink-0 rounded-xl bg-[#f2b705] px-5 text-sm font-bold text-[#12161c] active:scale-95"
+              className="min-h-[34px] shrink-0 rounded-xl border-2 border-[#111827] bg-[#facc15] px-4 text-xs font-bold text-[#111827] shadow-[2px_2px_0_#111827] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
             >
               Selesai
             </button>
           </div>
         ) : (
-          <div className="mt-2.5 flex flex-col gap-1.5 border-t border-white/10 pt-2.5">
-            {deltaText && (
-              <p className="mb-0.5 font-mono text-[10px] text-[#6ee7b7] tabular-nums">
-                Efek sementara: {deltaText}
-              </p>
-            )}
+          <div className="flex flex-col gap-1">
             {currentNode.choices.map((ch) => {
               const cannotAfford = ch.cost !== undefined && dompet < ch.cost;
               return (
@@ -153,26 +105,20 @@ export function DialoguePanel({ session, dompet, onSelect, onClose }: DialoguePa
                   type="button"
                   disabled={cannotAfford}
                   onClick={() => onSelect(ch)}
-                  className={`flex min-h-[42px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition-colors active:scale-[0.99] ${
+                  className={`flex min-h-[34px] items-center justify-between gap-2 rounded-xl border-[1.5px] px-2.5 py-1 text-left text-[11.5px] font-bold leading-tight transition-colors active:scale-[0.99] ${
                     cannotAfford
-                      ? 'border-white/10 bg-white/5 text-white/35 cursor-not-allowed'
-                      : 'border-white/15 bg-[#1e2733] text-white hover:border-[#f2b705]/60 hover:bg-[#243040]'
+                      ? 'border-[#9ca3af] bg-[#f3f4f6] text-[#9ca3af] cursor-not-allowed'
+                      : 'border-[#111827] bg-white text-[#111827] hover:bg-[#fef08a]'
                   }`}
                 >
-                  <span className="leading-snug">
-                    <span className={`mr-1.5 font-semibold ${toneClass(ch.tone)}`}>
-                      {ch.tone}:
-                    </span>
+                  <span className="line-clamp-2">
+                    <span className={`mr-1 ${toneClass(ch.tone)}`}>{ch.tone}:</span>
                     {ch.label}
                   </span>
-                  {ch.openBuildTarget ? (
-                    <span className="shrink-0 text-[10px] font-semibold text-[#4ade80]">
-                      Buka Peta ›
+                  {ch.openBuildTarget && (
+                    <span className="shrink-0 text-[10px] font-bold text-[#15803d]">
+                      Peta ›
                     </span>
-                  ) : (
-                    ch.nextNodeId && (
-                      <span className="shrink-0 text-[10px] text-white/40">Lanjut ›</span>
-                    )
                   )}
                 </button>
               );

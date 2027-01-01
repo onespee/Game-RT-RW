@@ -72,8 +72,8 @@ export function SpeechBubbleOverlay({
           continue;
         }
 
-        const clampedX = Math.max(108, Math.min(vw - 108, proj.x));
-        const clampedY = Math.max(58, Math.min(vh - 150, proj.y));
+        const clampedX = Math.max(114, Math.min(vw - 114, proj.x));
+        const clampedY = Math.max(58, Math.min(vh - 126, proj.y));
         el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
         el.style.opacity = '1';
       }
@@ -85,7 +85,6 @@ export function SpeechBubbleOverlay({
       updatePositions();
     }
 
-    // Fallback polling in case engine mounts slightly after overlay
     const checkTimer = window.setInterval(() => {
       const currentEng = engineRef.current;
       if (currentEng) {
@@ -100,7 +99,6 @@ export function SpeechBubbleOverlay({
     };
   }, [engineRef]);
 
-  // Also trigger immediate expiry timers so bubbles cleanly unmount when idle
   useEffect(() => {
     const timers: number[] = [];
     const now = Date.now();
@@ -129,12 +127,14 @@ export function SpeechBubbleOverlay({
       {bubbles.map((b) => {
         const isNpc = b.variant === 'npc';
         const isPeer = b.variant === 'peer';
-        const boxClass = isNpc
-          ? 'border-white/20 bg-[#151b23]/95 text-[#f4f6f8]'
+
+        const fill = isNpc ? '#fffdf4' : isPeer ? '#e0f2fe' : '#fef08a';
+        const ink = isPeer ? '#0c4a6e' : '#111827';
+        const speakerColor = isNpc
+          ? '#b45309'
           : isPeer
-            ? 'border-[#38bdf8]/55 bg-[#0f2938]/95 text-[#f0f9ff]'
-            : 'border-[#6ee7b7]/50 bg-[#164e38]/95 text-white';
-        const tailColor = isNpc ? '#151b23' : isPeer ? '#0f2938' : '#164e38';
+            ? '#0369a1'
+            : '#854d0e';
 
         return (
           <div
@@ -144,28 +144,44 @@ export function SpeechBubbleOverlay({
               else elMapRef.current.delete(b.id);
             }}
             style={{ opacity: 0, willChange: 'transform, opacity' }}
-            className="absolute left-0 top-0 max-w-[232px] sm:max-w-[264px] transition-opacity duration-150"
+            className="absolute left-0 top-0 max-w-[238px] sm:max-w-[276px] transition-opacity duration-150"
           >
             <div
-              className={`relative rounded-2xl border px-3 py-2 text-[12px] leading-snug shadow-xl ${boxClass}`}
+              className="font-comic relative rounded-[22px] px-3.5 py-2.5 text-[13px] sm:text-[13.5px] font-bold leading-snug tracking-[0.01em]"
+              style={{
+                backgroundColor: fill,
+                color: ink,
+                border: `2.5px solid ${ink}`,
+                boxShadow: `4px 4px 0 ${ink}`,
+              }}
             >
-              <div className="mb-0.5 flex items-center gap-1.5 text-[9.5px] font-bold tracking-wide">
-                <span
-                  className="truncate"
-                  style={isNpc && b.accentColor ? { color: b.accentColor } : undefined}
-                >
-                  {b.speakerName}
-                </span>
-                {isPeer && (
-                  <span className="shrink-0 font-medium text-[#7dd3fc]/85">· Privat</span>
-                )}
+              <div
+                className="mb-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: speakerColor }}
+              >
+                <span className="truncate">{b.speakerName}</span>
+                {isPeer && <span className="shrink-0 opacity-80">· Privat</span>}
               </div>
               <p className="break-words">{b.text}</p>
-              <span
+
+              {/* Seamless ink-outlined comic speech bubble tail */}
+              <svg
                 aria-hidden="true"
-                className="absolute -bottom-[6px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-white/20"
-                style={{ backgroundColor: tailColor }}
-              />
+                width="22"
+                height="14"
+                viewBox="0 0 22 14"
+                className="pointer-events-none absolute -bottom-[12px] left-1/2 -translate-x-1/2 overflow-visible"
+              >
+                <path
+                  d="M2,0 L11,12 L20,0 Z"
+                  fill={fill}
+                  stroke={ink}
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                />
+                {/* Cover the bubble bottom border where the tail attaches */}
+                <rect x="3" y="-3" width="16" height="5" fill={fill} />
+              </svg>
             </div>
           </div>
         );
