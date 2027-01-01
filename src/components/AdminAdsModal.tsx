@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Plus,
@@ -15,19 +15,40 @@ import {
   Layers,
   Megaphone,
   Move,
+  MessageCircle,
 } from 'lucide-react';
 import type { AdMediaType, AdPlacementKind, AdSlot, AdStyleMode } from '../game/types';
 import {
   AD_KIND_META,
   AD_STYLE_META,
   AdSlotInput,
+  DEFAULT_PROMO_DESCRIPTION,
+  DEFAULT_PROMO_TITLE,
+  PROMO_WHATSAPP_URL,
   createAdSlot,
   deleteAdSlot,
   fetchAdSlots,
   updateAdSlot,
   uploadAdVideo,
 } from '../game/ads';
+import { drawPromoBannerCanvas } from '../game/adPromoCanvas';
 import { uploadBillboardImage } from '../game/dinoyoMap';
+
+function PromoBannerPreview({ className, aspect }: { className?: string; aspect?: number }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ratio = aspect && Number.isFinite(aspect) ? Math.max(0.45, Math.min(3.5, aspect)) : 2.0;
+    const w = ratio >= 1 ? 520 : Math.round(420 * ratio);
+    const h = ratio >= 1 ? Math.round(520 / ratio) : 420;
+    c.width = Math.max(180, w);
+    c.height = Math.max(140, h);
+    const ctx = c.getContext('2d');
+    if (ctx) drawPromoBannerCanvas(ctx, c.width, c.height);
+  }, [aspect]);
+  return <canvas ref={ref} className={className} />;
+}
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -128,15 +149,15 @@ export function AdminAdsModal({
     setMode('form');
   };
 
-  const resetFormToNew = () => {
+  const resetFormToNew = (presetPromo = false) => {
     const pose = onGetPlayerPose();
     setEditingId(null);
-    setTitle('');
-    setDescription('');
+    setTitle(presetPromo ? DEFAULT_PROMO_TITLE : '');
+    setDescription(presetPromo ? DEFAULT_PROMO_DESCRIPTION : '');
     setLinkUrl('');
     setKind('billboard');
     setStyle('billboard');
-    setMediaType('image');
+    setMediaType(presetPromo ? 'promo' : 'image');
     setMediaUrl('');
     setSlideUrls([]);
     setVideoUrlInput('');
@@ -151,7 +172,11 @@ export function AdminAdsModal({
     setExpiresDate('');
     setEnabled(true);
     setError(null);
-    setNotice(null);
+    setNotice(
+      presetPromo
+        ? 'Kampanye promo kosong siap dipasang! Pilih jenis spot (billboard, videotron, tembok, spanduk, dll) lalu atur posisi di 3D.'
+        : null
+    );
     setMode('form');
   };
 
@@ -182,7 +207,7 @@ export function AdminAdsModal({
     setWidth(meta.defaultW);
     setHeight(meta.defaultH);
     setPosY(meta.defaultY);
-    if (nextKind !== 'videotron' && mediaType !== 'image') {
+    if (nextKind !== 'videotron' && mediaType !== 'image' && mediaType !== 'promo') {
       setMediaType('image');
     }
   };
@@ -285,12 +310,17 @@ export function AdminAdsModal({
     setError(null);
     setNotice(null);
 
-    const finalMediaUrl = mediaType === 'video' ? videoUrlInput.trim() || mediaUrl : mediaUrl;
+    const finalMediaUrl =
+      mediaType === 'promo'
+        ? ''
+        : mediaType === 'video'
+          ? videoUrlInput.trim() || mediaUrl
+          : mediaUrl;
     if (mediaType === 'slideshow' && slideUrls.length === 0) {
       setError('Tambahkan minimal 1 gambar slideshow.');
       return;
     }
-    if (mediaType !== 'slideshow' && !finalMediaUrl) {
+    if (mediaType !== 'slideshow' && mediaType !== 'promo' && !finalMediaUrl) {
       setError(mediaType === 'video' ? 'Unggah video atau tempel link HTTPS .mp4/.webm.' : 'Unggah gambar iklan terlebih dahulu.');
       return;
     }
@@ -301,8 +331,9 @@ export function AdminAdsModal({
 
     const payload: AdSlotInput = {
       roomCode: roomOnly ? roomCode : '',
-      title: title.trim(),
-      description: description.trim() || undefined,
+      title: title.trim() || (mediaType === 'promo' ? DEFAULT_PROMO_TITLE : ''),
+      description:
+        description.trim() || (mediaType === 'promo' ? DEFAULT_PROMO_DESCRIPTION : undefined),
       linkUrl: linkUrl.trim() || undefined,
       kind,
       style,
@@ -390,25 +421,35 @@ export function AdminAdsModal({
 
           {mode === 'list' ? (
             <>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] text-white/65">
-                  Setiap slot punya gambar/video sendiri — pasang iklan berbeda di tiap billboard,
-                  tembok, spanduk, umbul-umbul, videotron, pohon, atau mobil.
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="min-w-0 flex-1 text-[11px] text-white/65">
+                  Pasang iklan custom atau <strong>Promo Kosong</strong> di billboard, videotron,
+                  tembok bangunan, spanduk, umbul-umbul, tiang, atau mobil.
                 </p>
-                <button
-                  type="button"
-                  onClick={resetFormToNew}
-                  className="flex shrink-0 items-center gap-1 rounded-xl bg-[#fcd34d] px-3 py-2 text-xs font-bold text-[#151b23] hover:bg-[#fde047]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Tambah
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => resetFormToNew(true)}
+                    className="flex items-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-2 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <Megaphone className="h-3.5 w-3.5" />
+                    Promo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetFormToNew(false)}
+                    className="flex items-center gap-1 rounded-xl bg-[#fcd34d] px-3 py-2 text-xs font-bold text-[#151b23] hover:bg-[#fde047]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah
+                  </button>
+                </div>
               </div>
 
               {ads.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-white/15 bg-black/25 px-4 py-8 text-center text-xs text-white/55">
-                  Belum ada slot iklan. Tekan <strong>Tambah</strong> untuk memasang iklan atau
-                  videotron pertama.
+                  Belum ada slot iklan. Tekan <strong>Promo</strong> untuk memasang spot iklan
+                  kosong (arahkan ke Menu → Pasang Iklan), atau <strong>Tambah</strong> untuk iklan custom.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -422,7 +463,12 @@ export function AdminAdsModal({
                       }`}
                     >
                       <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-black/40 border border-white/10">
-                        {slot.mediaType === 'video' ? (
+                        {slot.mediaType === 'promo' ? (
+                          <PromoBannerPreview
+                            aspect={1.33}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : slot.mediaType === 'video' ? (
                           <div className="flex h-full w-full items-center justify-center text-[#fcd34d]">
                             <Film className="h-5 w-5" />
                           </div>
@@ -438,11 +484,13 @@ export function AdminAdsModal({
                         <p className="truncate text-xs font-bold">{slot.title}</p>
                         <p className="truncate text-[10px] text-[#fcd34d]">
                           {AD_KIND_META[slot.kind].short} · {AD_STYLE_META[slot.style]}
-                          {slot.mediaType === 'video'
-                            ? ' · Video'
-                            : slot.mediaType === 'slideshow'
-                              ? ` · ${slot.slideUrls?.length ?? 0} Slide`
-                              : ''}
+                          {slot.mediaType === 'promo'
+                            ? ' · Promo Kosong'
+                            : slot.mediaType === 'video'
+                              ? ' · Video'
+                              : slot.mediaType === 'slideshow'
+                                ? ` · ${slot.slideUrls?.length ?? 0} Slide`
+                                : ''}
                         </p>
                         <p className="truncate text-[9px] text-white/50">
                           {slot.roomCode ? `Room ${slot.roomCode}` : 'Global'} · ({slot.x}, {slot.z})
@@ -546,34 +594,57 @@ export function AdminAdsModal({
                 </label>
               </div>
 
-              {kind === 'videotron' && (
-                <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/30 p-1">
-                  {(
-                    [
+              <div className={`grid gap-1 rounded-xl border border-white/10 bg-black/30 p-1 ${kind === 'videotron' ? 'grid-cols-4' : 'grid-cols-2'}`}>
+                {(kind === 'videotron'
+                  ? ([
+                      { id: 'promo', label: 'Promo', icon: Megaphone },
                       { id: 'image', label: 'Gambar', icon: ImageIcon },
-                      { id: 'video', label: 'Video MP4', icon: Film },
-                      { id: 'slideshow', label: 'Slideshow', icon: Layers },
-                    ] as const
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMediaType(m.id)}
-                      className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold ${
-                        mediaType === m.id
-                          ? 'bg-[#fcd34d] text-[#151b23]'
-                          : 'text-white/70 hover:bg-white/10'
-                      }`}
-                    >
-                      <m.icon className="h-3 w-3" />
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+                      { id: 'video', label: 'Video', icon: Film },
+                      { id: 'slideshow', label: 'Slide', icon: Layers },
+                    ] as const)
+                  : ([
+                      { id: 'promo', label: 'Promo Kosong', icon: Megaphone },
+                      { id: 'image', label: 'Upload Gambar', icon: ImageIcon },
+                    ] as const)
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMediaType(m.id);
+                      if (m.id === 'promo') {
+                        if (!title.trim()) setTitle(DEFAULT_PROMO_TITLE);
+                        if (!description.trim()) setDescription(DEFAULT_PROMO_DESCRIPTION);
+                      }
+                    }}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10.5px] font-semibold ${
+                      mediaType === m.id
+                        ? m.id === 'promo'
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-[#fcd34d] text-[#151b23]'
+                        : 'text-white/70 hover:bg-white/10'
+                    }`}
+                  >
+                    <m.icon className="h-3 w-3" />
+                    {m.label}
+                  </button>
+                ))}
+              </div>
 
-              {/* Media Upload */}
+              {/* Media Upload / Promo Preview */}
               <div className="rounded-xl border border-white/12 bg-black/25 p-2.5 space-y-2">
+                {mediaType === 'promo' && (
+                  <div className="space-y-1.5">
+                    <PromoBannerPreview
+                      aspect={Math.max(0.45, width || 4) / Math.max(0.45, height || 2)}
+                      className="mx-auto max-h-36 w-full rounded-lg border border-amber-300/35 object-contain bg-[#0b132b]"
+                    />
+                    <p className="text-[10px] leading-snug text-emerald-200/90">
+                      Desain promo otomatis menyesuaikan rasio spot — tanpa nomor WA di gambar, langsung mengarahkan warga ke <strong>Menu → Pasang Iklan</strong>.
+                    </p>
+                  </div>
+                )}
+
                 {mediaType === 'image' && (
                   <>
                     <div className="flex items-center gap-2">
@@ -901,7 +972,12 @@ export function AdInfoPopup({ slot, onClose, isAdmin, onEdit, onMove3d }: AdInfo
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative bg-black">
-          {slot.mediaType === 'video' ? (
+          {slot.mediaType === 'promo' ? (
+            <PromoBannerPreview
+              aspect={Math.max(0.75, slot.width || 4) / Math.max(0.75, slot.height || 2)}
+              className="max-h-56 w-full object-contain bg-[#0b132b]"
+            />
+          ) : slot.mediaType === 'video' ? (
             <video
               src={slot.mediaUrl}
               controls
@@ -937,6 +1013,18 @@ export function AdInfoPopup({ slot, onClose, isAdmin, onEdit, onMove3d }: AdInfo
           </div>
           {slot.description && (
             <p className="text-xs leading-relaxed text-white/80">{slot.description}</p>
+          )}
+          {slot.mediaType === 'promo' && (
+            <a
+              href={PROMO_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClose}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2.5 text-xs font-extrabold text-white shadow hover:bg-emerald-400 active:scale-[0.99]"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Pasang Iklan via WhatsApp</span>
+            </a>
           )}
           {safeLink && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-black/30 px-2.5 py-2">

@@ -725,7 +725,7 @@ export const AD_STYLES = [
 
 export type AdStyleMode = (typeof AD_STYLES)[number];
 
-export const AD_MEDIA_TYPES = ['image', 'video', 'slideshow'] as const;
+export const AD_MEDIA_TYPES = ['image', 'video', 'slideshow', 'promo'] as const;
 export type AdMediaType = (typeof AD_MEDIA_TYPES)[number];
 
 export interface StoredAdSlot {

@@ -597,7 +597,11 @@ export function AdminCustomModelsPanel({
                       <p className="truncate text-[9.5px] text-white/55">
                         {m.width}×{m.depth}×{m.height}m · {m.category}
                         {m.sizeBytes ? ` · ${fmtBytes(m.sizeBytes)}` : ''}
-                        {m.ad?.enabled ? ' · Iklan aktif' : ''}
+                        {m.ad?.enabled
+                          ? ' · Iklan aktif'
+                          : adEligible
+                            ? ' · Promo default'
+                            : ''}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">

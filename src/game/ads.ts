@@ -1,5 +1,13 @@
 import type { AdMediaType, AdPlacementKind, AdSlot, AdStyleMode } from './types';
 
+export const PROMO_WHATSAPP_NUMBER = '6285163612553';
+export const PROMO_WHATSAPP_URL = `https://wa.me/${PROMO_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+  'Halo, saya tertarik pasang iklan di game Warga Teladan / Ngalam Suantai Sayang.'
+)}`;
+export const DEFAULT_PROMO_TITLE = 'Space Iklan Tersedia';
+export const DEFAULT_PROMO_DESCRIPTION =
+  'Promosikan usahamu di billboard, videotron, bangunan, atau kendaraan 3D! Klik tombol Pasang Iklan di Menu untuk terhubung via WhatsApp.';
+
 export const AD_KIND_META: Record<
   AdPlacementKind,
   {

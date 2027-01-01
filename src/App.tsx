@@ -47,6 +47,7 @@ import {
   FileDown,
   Clapperboard,
   Compass,
+  MessageCircle,
 } from 'lucide-react';
 import { HorizonDebugOverlay } from './components/HorizonDebugOverlay';
 import { PerfDebugOverlay } from './components/PerfDebugOverlay';
@@ -268,7 +269,7 @@ import { BalaiRtModal } from './components/BalaiRtModal';
 import { KarambolGame } from './components/KarambolGame';
 import { CaturGame } from './components/CaturGame';
 import { ModalErrorBoundary } from './components/ModalErrorBoundary';
-import { fetchAdSlots, updateAdSlot } from './game/ads';
+import { PROMO_WHATSAPP_URL, fetchAdSlots, updateAdSlot } from './game/ads';
 import { AdTransformBar, TransformingAdState } from './components/AdTransformBar';
 
 const PhoneDrawer = lazy(() =>
@@ -6104,6 +6105,20 @@ export default function App() {
                                   </button>
                                 </>
                               )}
+                              <a
+                                href={PROMO_WHATSAPP_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => {
+                                  audio.unlock();
+                                  audio.playTap();
+                                  setHudMenuOpen(false);
+                                }}
+                                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/55 bg-emerald-500/20 px-3 py-2 text-[11px] font-extrabold text-emerald-200 hover:bg-emerald-500/30 active:scale-[0.99]"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                                <span>Pasang Iklan</span>
+                              </a>
                             </div>
                           </div>
 

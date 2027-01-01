@@ -409,7 +409,7 @@ export type AdStyleMode =
   | 'kertas'
   | 'stiker_mobil';
 
-export type AdMediaType = 'image' | 'video' | 'slideshow';
+export type AdMediaType = 'image' | 'video' | 'slideshow' | 'promo';
 
 export interface AdSlot {
   id: string;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AdSlot, AdStyleMode } from './types';
+import { createPromoBannerTexture } from './adPromoCanvas';
 
 const SAFE_IMAGE_URL_RE = /^\/api\/uploads\/billboard\/([a-f0-9-]{36}\.(?:png|jpg|webp))$/;
 const SAFE_VIDEO_UPLOAD_RE = /^\/api\/uploads\/video\/([a-f0-9-]{36}\.(?:mp4|webm))$/;
@@ -304,7 +305,27 @@ export function buildAdSlotInstance(slot: AdSlot): AdSlotInstance {
   const screenMat = createMaterialForStyle(placeholderTex, slot.style, slot.opacity);
   disposables.push(screenMat);
 
+  const applyPromoTexture = (targetW: number, targetH: number) => {
+    const { canvas } = createPromoBannerTexture(targetW, targetH);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    const prev = screenMat.map;
+    screenMat.map = tex;
+    screenMat.emissive = new THREE.Color(0xffffff);
+    screenMat.emissiveMap = tex;
+    screenMat.emissiveIntensity = slot.style === 'led' ? 0.85 : 0.24;
+    screenMat.needsUpdate = true;
+    if (prev && prev !== placeholderTex) prev.dispose();
+    disposables.push(tex);
+  };
+
   const applyImageUrl = (url: string, targetW: number, targetH: number) => {
+    if (slot.mediaType === 'promo') {
+      applyPromoTexture(targetW, targetH);
+      return;
+    }
     void loadCachedImage(url).then((img) => {
       if (disposed || !img) return;
       const blended = buildBlendedCanvasTexture(img, targetW, targetH, slot.style, slot.opacity);
@@ -582,19 +603,35 @@ export function attachVehicleAdWrap(
     created.push(board);
   }
 
-  void loadCachedImage(adSlot.mediaUrl).then((img) => {
-    if (disposed || !img) return;
-    const blended = buildBlendedCanvasTexture(
-      img,
-      kind === 'mobil' ? 1.85 : 0.46,
-      kind === 'mobil' ? 0.62 : 0.28,
-      'stiker_mobil',
-      adSlot.opacity
-    );
-    texes.push(blended);
-    mat.map = blended;
+  if (adSlot.mediaType === 'promo') {
+    const targetW = kind === 'mobil' ? 1.85 : 0.46;
+    const targetH = kind === 'mobil' ? 0.62 : 0.28;
+    const { canvas } = createPromoBannerTexture(targetW, targetH);
+    const promoTex = new THREE.CanvasTexture(canvas);
+    promoTex.colorSpace = THREE.SRGBColorSpace;
+    promoTex.anisotropy = 4;
+    promoTex.needsUpdate = true;
+    texes.push(promoTex);
+    mat.map = promoTex;
+    mat.emissive = new THREE.Color(0xffffff);
+    mat.emissiveMap = promoTex;
+    mat.emissiveIntensity = 0.22;
     mat.needsUpdate = true;
-  });
+  } else {
+    void loadCachedImage(adSlot.mediaUrl).then((img) => {
+      if (disposed || !img) return;
+      const blended = buildBlendedCanvasTexture(
+        img,
+        kind === 'mobil' ? 1.85 : 0.46,
+        kind === 'mobil' ? 0.62 : 0.28,
+        'stiker_mobil',
+        adSlot.opacity
+      );
+      texes.push(blended);
+      mat.map = blended;
+      mat.needsUpdate = true;
+    });
+  }
 
   return () => {
     disposed = true;

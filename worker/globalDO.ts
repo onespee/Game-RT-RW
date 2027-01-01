@@ -660,7 +660,9 @@ export class GlobalStateDO extends DurableObject {
       let mediaUrl = '';
       let slideUrls: string[] | undefined;
 
-      if (mediaType === 'video') {
+      if (mediaType === 'promo') {
+        mediaUrl = '';
+      } else if (mediaType === 'video') {
         const cleanVideo = sanitizeAdVideoUrl(data.mediaUrl ?? existing?.mediaUrl);
         if (!cleanVideo) {
           return {

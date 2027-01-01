@@ -2257,7 +2257,7 @@ async function startServer() {
     linkUrl?: string;
     kind: string;
     style: string;
-    mediaType: 'image' | 'video' | 'slideshow';
+    mediaType: 'image' | 'video' | 'slideshow' | 'promo';
     mediaUrl: string;
     slideUrls?: string[];
     x: number;
@@ -2374,8 +2374,8 @@ async function startServer() {
       ? String(data.style ?? existing?.style)
       : defaultStyle;
     const rawMt = String(data.mediaType ?? existing?.mediaType ?? 'image');
-    const mediaType: 'image' | 'video' | 'slideshow' =
-      rawMt === 'video' || rawMt === 'slideshow' ? rawMt : 'image';
+    const mediaType: 'image' | 'video' | 'slideshow' | 'promo' =
+      rawMt === 'video' || rawMt === 'slideshow' || rawMt === 'promo' ? rawMt : 'image';
     const title = String(data.title ?? existing?.title ?? '')
       .trim()
       .replace(/\s+/g, ' ')
@@ -2390,7 +2390,9 @@ async function startServer() {
 
     let mediaUrl = '';
     let slideUrls: string[] | undefined;
-    if (mediaType === 'video') {
+    if (mediaType === 'promo') {
+      mediaUrl = '';
+    } else if (mediaType === 'video') {
       const cleanV = sanitizeVideoUrlServer(data.mediaUrl ?? existing?.mediaUrl);
       if (!cleanV) {
         return {

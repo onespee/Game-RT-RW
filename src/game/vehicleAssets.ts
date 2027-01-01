@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { VehicleBodyAd } from './dinoyoMap';
+import { drawPromoBannerCanvas, drawRoundedRectPath } from './adPromoCanvas';
 
 export const ASIA_VEHICLE_BASE_URL =
   'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/vehicles/';
@@ -657,23 +658,6 @@ export function inferStandardVehicleDimensions(
   return { kind: 'mobil', presetLabel: 'Mobil / Angkot (standar)', width: 1.88, length: 4.4, height: 1.85 };
 }
 
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
 function paintAdCanvas(
   ctx: CanvasRenderingContext2D,
   cw: number,
@@ -780,11 +764,15 @@ interface AdPanelResources {
 function createVehicleBodyAdPanels(
   bounds: THREE.Box3,
   profile: VehicleBodyAdProfile,
-  ad: VehicleBodyAd
+  ad: VehicleBodyAd | null
 ): AdPanelResources | null {
-  if (!ad.enabled || (!ad.showSides && !ad.showRear) || (!ad.title && !ad.imageUrl)) {
-    return null;
-  }
+  const isPromo =
+    !ad ||
+    !ad.enabled ||
+    (!ad.showSides && !ad.showRear) ||
+    (!ad.title && !ad.imageUrl);
+  const showSides = isPromo ? true : ad.showSides;
+  const showRear = isPromo ? true : ad.showRear;
 
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -839,14 +827,21 @@ function createVehicleBodyAdPanels(
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    paintAdCanvas(ctx, cw, ch, ad, null);
+    if (isPromo) {
+      drawPromoBannerCanvas(ctx, cw, ch);
+    } else if (ad) {
+      paintAdCanvas(ctx, cw, ch, ad, null);
+    }
     tex.needsUpdate = true;
 
     const geo = new THREE.PlaneGeometry(pw, ph);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: 0.55,
-      metalness: 0.05,
+      emissive: isPromo ? new THREE.Color(0xffffff) : new THREE.Color(0x000000),
+      emissiveMap: isPromo ? tex : null,
+      emissiveIntensity: isPromo ? 0.22 : 0,
+      roughness: isPromo ? 0.45 : 0.55,
+      metalness: isPromo ? 0.08 : 0.05,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -861,29 +856,33 @@ function createVehicleBodyAdPanels(
     return mesh;
   };
 
-  if (ad.showSides) {
+  if (showSides) {
+    const sideCW = isPromo ? 768 : 512;
+    const sideCH = isPromo ? 288 : 192;
     // Left side (+X facing outward right-hand of +Z nose)
-    const leftPanel = makePanel(cfg.sideLen, cfg.sideH, 512, 192);
+    const leftPanel = makePanel(cfg.sideLen, cfg.sideH, sideCW, sideCH);
     leftPanel.position.set(halfW + pad, cfg.sideY, cfg.sideZ);
     leftPanel.rotation.y = Math.PI * 0.5;
     group.add(leftPanel);
 
     // Right side (-X facing outward)
-    const rightPanel = makePanel(cfg.sideLen, cfg.sideH, 512, 192);
+    const rightPanel = makePanel(cfg.sideLen, cfg.sideH, sideCW, sideCH);
     rightPanel.position.set(-halfW - pad, cfg.sideY, cfg.sideZ);
     rightPanel.rotation.y = -Math.PI * 0.5;
     group.add(rightPanel);
   }
 
-  if (ad.showRear) {
+  if (showRear) {
+    const rearCW = isPromo ? 512 : 384;
+    const rearCH = isPromo ? 340 : 256;
     // Rear face (-Z facing backward)
-    const rearPanel = makePanel(cfg.rearW, cfg.rearH, 384, 256);
+    const rearPanel = makePanel(cfg.rearW, cfg.rearH, rearCW, rearCH);
     rearPanel.position.set(center.x, cfg.rearY, -halfL - pad);
     rearPanel.rotation.y = Math.PI;
     group.add(rearPanel);
   }
 
-  if (ad.imageUrl) {
+  if (!isPromo && ad?.imageUrl) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -982,12 +981,12 @@ function buildCustomVehicleInstance(
 
   wrapper.add(pivot);
 
-  // Attach optional side & rear body ad panels for Bus, Pickup Box, and Truck
+  // Attach custom or default promo side & rear body ad panels for Bus, Pickup Box, and Truck
   let disposeAd: (() => void) | undefined;
-  if (std.adEligible && std.bodyProfile && spec.ad?.enabled) {
+  if (std.adEligible && std.bodyProfile) {
     wrapper.updateMatrixWorld(true);
     const finalBox = new THREE.Box3().setFromObject(pivot);
-    const adRes = createVehicleBodyAdPanels(finalBox, std.bodyProfile, spec.ad);
+    const adRes = createVehicleBodyAdPanels(finalBox, std.bodyProfile, spec.ad ?? null);
     if (adRes) {
       wrapper.add(adRes.group);
       disposeAd = adRes.dispose;
