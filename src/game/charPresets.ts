@@ -9,6 +9,7 @@ import {
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_GLB_DEFAULT_HEIGHT,
   CUSTOM_GLB_PRESET_ID,
+  IBU_ATLAS_PETAK,
   MBAH_KUNG_ATLAS_PETAK,
   MBAH_KUNG_ATLAS_SIZE,
   MBAH_KUNG_COLOR_SLOTS,
@@ -19,6 +20,7 @@ import {
   matchPasangWarnaSlot,
   resolveBapakParts,
   resolveCustomPartsForGlb,
+  resolveIbuParts,
   type CustomGlbMeta,
 } from './customCharacterStore';
 
@@ -755,6 +757,24 @@ export function attachPresetAvatarToRig(
           n === `baju_${bp.baju}` ||
           n === `celana_${bp.celana}`;
       });
+    } else if (atlasKind === 'ibu') {
+      const ip = resolveIbuParts(customParts);
+      cloned.traverse((obj) => {
+        if (!(obj instanceof THREE.SkinnedMesh)) return;
+        const n = obj.name;
+        const [jenis, nama] = n.split('_');
+        obj.frustumCulled = false;
+        obj.visible =
+          n === 'badan' ||
+          (jenis === 'hijab' && nama === ip.hijab) ||
+          (jenis === 'rambut' && !ip.tertutup && nama === ip.rambut) ||
+          (jenis === 'baju' && nama === ip.baju) ||
+          (jenis === 'celana' && ip.baju !== 'daster' && nama === ip.celana) ||
+          (jenis === 'sepatu' && nama === ip.sepatu) ||
+          (jenis === 'aks' &&
+            ip.aksesori.includes(nama) &&
+            !(ip.tertutup && (nama === 'rol' || nama === 'kalung')));
+      });
     }
 
     const atlasTileOverrides: Array<{ tile: readonly [number, number]; hex: string }> = [];
@@ -775,6 +795,24 @@ export function attachPresetAvatarToRig(
       }
       if (customParts?.blangkonColor) {
         atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.topi, hex: customParts.blangkonColor });
+      }
+    } else if (atlasKind === 'ibu') {
+      if (customParts?.shirtColor) {
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.lurik, hex: customParts.shirtColor });
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.batik, hex: customParts.shirtColor });
+      }
+      if (customParts?.pantsColor) {
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.celana, hex: customParts.pantsColor });
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.rok, hex: customParts.pantsColor });
+      }
+      if (customParts?.hijabColor) {
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.hijab, hex: customParts.hijabColor });
+      }
+      if (customParts?.hairColor) {
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.rambut, hex: customParts.hairColor });
+      }
+      if (customParts?.shoeColor) {
+        atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.sepatu, hex: customParts.shoeColor });
       }
     } else if (atlasKind === 'kakek' || atlasKind === 'nenek') {
       for (const { slot, field } of MBAH_KUNG_COLOR_SLOTS) {

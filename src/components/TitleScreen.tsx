@@ -63,6 +63,13 @@ import {
   CUSTOM_CHAR_SHIRT_SWATCHES,
   CUSTOM_CHAR_SHOE_SWATCHES,
   CUSTOM_GLB_PRESET_ID,
+  IBU_ACCESSORY_OPTIONS,
+  IBU_BOTTOM_OPTIONS,
+  IBU_COLOR_SLOTS,
+  IBU_HAIR_OPTIONS,
+  IBU_HIJAB_OPTIONS,
+  IBU_SHOES_OPTIONS,
+  IBU_TOP_OPTIONS,
   addCustomGlbAsAdmin,
   deleteCustomGlbAsAdmin,
   findPemudaKampungOrFirst,
@@ -78,6 +85,7 @@ import {
   replaceCustomGlbFileAsAdmin,
   resolveBapakParts,
   resolveCustomPartsForGlb,
+  resolveIbuParts,
   subscribeCustomGlbList,
   updateCustomGlbAsAdmin,
   type CustomGlbMeta,
@@ -303,6 +311,16 @@ export function TitleScreen({
         mustache: true,
       };
     }
+    if (kind === 'ibu') {
+      return {
+        headwear: 'bergo',
+        hair: 'sanggul',
+        top: 'daster',
+        bottom: 'panjang',
+        shoes: 'jepit',
+        accessories: [],
+      };
+    }
     if (kind === 'kakek' || kind === 'nenek') {
       return {};
     }
@@ -485,7 +503,7 @@ export function TitleScreen({
     const merged: NonNullable<CharacterAppearance['customParts']> = {
       ...appearance.customParts,
     };
-    const mergedRecord = merged as Record<string, string | boolean | undefined>;
+    const mergedRecord = merged as Record<string, string | boolean | string[] | undefined>;
     for (const [k, v] of Object.entries(patch)) {
       if (v === null || v === undefined) {
         delete mergedRecord[k];
@@ -1516,6 +1534,212 @@ export function TitleScreen({
                                 (slot) =>
                                   !('onlyWhenHeadwear' in slot) || slot.onlyWhenHeadwear === bp.kepala
                               ).map(({ field, label, swatches }) => {
+                                const activeHex = cp[field];
+                                return (
+                                  <div key={field} className="space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[9.5px] font-semibold text-white/65">
+                                        {label}
+                                      </span>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-mono text-[9px] text-white/45 uppercase">
+                                          {activeHex ?? 'ASLI'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => updateCustomParts({ [field]: null })}
+                                          className={`rounded border px-1.5 py-0.5 text-[8.5px] font-bold transition-colors ${
+                                            !activeHex
+                                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                              : 'border-white/15 bg-[#1e2733] text-white/75 hover:bg-[#263140]'
+                                          }`}
+                                        >
+                                          Asli
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {swatches.map((hex) => {
+                                        const selected = activeHex?.toLowerCase() === hex.toLowerCase();
+                                        return (
+                                          <button
+                                            key={hex}
+                                            type="button"
+                                            onClick={() => updateCustomParts({ [field]: hex })}
+                                            title={hex}
+                                            className={`h-5 w-5 rounded-full border transition-transform ${
+                                              selected
+                                                ? 'scale-110 border-[#f2b705] ring-2 ring-[#f2b705]/45'
+                                                : 'border-white/25 hover:scale-105'
+                                            }`}
+                                            style={{ backgroundColor: hex }}
+                                          />
+                                        );
+                                      })}
+                                      <label
+                                        title={`Pilih ${label.toLowerCase()} bebas`}
+                                        className="flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/30 bg-[#1e2733] text-[9px] font-bold text-white/80"
+                                      >
+                                        <input
+                                          type="color"
+                                          value={activeHex || swatches[0]}
+                                          onChange={(e) => updateCustomParts({ [field]: e.target.value })}
+                                          className="h-7 w-7 cursor-pointer border-0 bg-transparent p-0"
+                                        />
+                                      </label>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        }
+
+                        if (atlasKind === 'ibu') {
+                          const ip = resolveIbuParts(cp);
+                          const renderOptRow = <T extends string>(
+                            label: string,
+                            options: ReadonlyArray<{ id: T; label: string }>,
+                            activeId: T,
+                            onPick: (id: T) => void
+                          ) => (
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] font-semibold text-white/65">{label}</span>
+                              <div className="flex flex-wrap gap-1">
+                                {options.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => onPick(opt.id)}
+                                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                      activeId === opt.id
+                                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+
+                          const toggleAccessory = (accId: string) => {
+                            const next = ip.aksesori.includes(accId)
+                              ? ip.aksesori.filter((x) => x !== accId)
+                              : [...ip.aksesori, accId];
+                            updateCustomParts({ accessories: next });
+                          };
+
+                          return (
+                            <div className="space-y-2 rounded-xl border border-[#f2b705]/30 bg-[#141b24] p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="truncate text-[10.5px] font-bold text-[#fcd34d]">
+                                  Kustom {selectedCustomGlb.label || 'Ibu'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCustomParts({
+                                      headwear: 'bergo',
+                                      hair: 'sanggul',
+                                      top: 'daster',
+                                      bottom: 'panjang',
+                                      shoes: 'jepit',
+                                      accessories: [],
+                                      shirtColor: null,
+                                      pantsColor: null,
+                                      hijabColor: null,
+                                      hairColor: null,
+                                      shoeColor: null,
+                                    })
+                                  }
+                                  className="rounded border border-white/15 bg-[#1e2733] px-1.5 py-0.5 text-[9px] font-semibold text-white/75 hover:bg-[#263140]"
+                                >
+                                  Reset
+                                </button>
+                              </div>
+
+                              {renderOptRow('Hijab', IBU_HIJAB_OPTIONS, ip.hijab, (headwear) =>
+                                updateCustomParts({ headwear })
+                              )}
+                              {!ip.tertutup &&
+                                renderOptRow('Model rambut', IBU_HAIR_OPTIONS, ip.rambut, (hair) =>
+                                  updateCustomParts({ hair })
+                                )}
+                              {renderOptRow('Model baju', IBU_TOP_OPTIONS, ip.baju, (top) =>
+                                updateCustomParts({ top })
+                              )}
+                              {ip.baju !== 'daster' ? (
+                                renderOptRow(
+                                  'Model bawahan',
+                                  IBU_BOTTOM_OPTIONS,
+                                  ip.celana,
+                                  (bottom) => updateCustomParts({ bottom })
+                                )
+                              ) : (
+                                <p className="text-[9px] text-white/45">
+                                  Celana/rok disembunyikan saat memakai daster.
+                                </p>
+                              )}
+                              {renderOptRow('Sepatu', IBU_SHOES_OPTIONS, ip.sepatu, (shoes) =>
+                                updateCustomParts({ shoes })
+                              )}
+
+                              <div className="space-y-1">
+                                <span className="text-[9.5px] font-semibold text-white/65">
+                                  Aksesori
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {IBU_ACCESSORY_OPTIONS.map((opt) => {
+                                    const blocked =
+                                      ip.tertutup &&
+                                      'hiddenWithHijab' in opt &&
+                                      Boolean(opt.hiddenWithHijab);
+                                    const active = ip.aksesori.includes(opt.id);
+                                    return (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        disabled={blocked}
+                                        title={
+                                          blocked
+                                            ? 'Tidak tampil saat memakai hijab'
+                                            : opt.label
+                                        }
+                                        onClick={() => toggleAccessory(opt.id)}
+                                        className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                          blocked
+                                            ? 'cursor-not-allowed border-white/10 bg-[#1a222c] text-white/30 line-through'
+                                            : active
+                                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                              : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {ip.tertutup && (
+                                  <p className="text-[9px] text-white/45">
+                                    Kalung dan rol disembunyikan saat berhijab.
+                                  </p>
+                                )}
+                              </div>
+
+                              {IBU_COLOR_SLOTS.filter((slot) => {
+                                if ('hideWhenTop' in slot && slot.hideWhenTop === ip.baju) {
+                                  return false;
+                                }
+                                if ('hideWhenHijab' in slot && slot.hideWhenHijab === ip.hijab) {
+                                  return false;
+                                }
+                                if ('onlyWhenHijab' in slot && slot.onlyWhenHijab !== ip.hijab) {
+                                  return false;
+                                }
+                                return true;
+                              }).map(({ field, label, swatches }) => {
                                 const activeHex = cp[field];
                                 return (
                                   <div key={field} className="space-y-1">

@@ -271,6 +271,16 @@ export function sanitizeAppearance(
     const top = cleanNode(cp.top);
     const bottom = cleanNode(cp.bottom);
     const headwear = cleanNode(cp.headwear);
+    const shoes = cleanNode(cp.shoes);
+    const accessories = Array.isArray(cp.accessories)
+      ? Array.from(
+          new Set(
+            cp.accessories
+              .filter((x): x is string => typeof x === 'string' && /^[a-z0-9_]{1,24}$/.test(x.trim()))
+              .map((x) => x.trim())
+          )
+        ).slice(0, 8)
+      : undefined;
     const mustache = typeof cp.mustache === 'boolean' ? cp.mustache : undefined;
     const hairColor = cleanHex(cp.hairColor);
     const hijabColor = cleanHex(cp.hijabColor);
@@ -286,6 +296,8 @@ export function sanitizeAppearance(
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
     if (headwear) nextParts.headwear = headwear;
+    if (shoes) nextParts.shoes = shoes;
+    if (accessories && accessories.length > 0) nextParts.accessories = accessories;
     if (mustache !== undefined) nextParts.mustache = mustache;
     if (hairColor) nextParts.hairColor = hairColor;
     if (hijabColor) nextParts.hijabColor = hijabColor;
@@ -370,6 +382,10 @@ export function appearanceSignature(a?: CharacterAppearance): string {
           a.customParts.top ?? '',
           a.customParts.bottom ?? '',
           a.customParts.headwear ?? '',
+          a.customParts.shoes ?? '',
+          Array.isArray(a.customParts.accessories)
+            ? [...a.customParts.accessories].sort().join(',')
+            : '',
           a.customParts.mustache === false ? '0' : a.customParts.mustache === true ? '1' : '',
           a.customParts.hairColor ?? '',
           a.customParts.hijabColor ?? '',

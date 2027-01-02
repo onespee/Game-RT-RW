@@ -468,6 +468,8 @@ type StoredAppearance = {
     top?: string;
     bottom?: string;
     headwear?: string;
+    shoes?: string;
+    accessories?: string[];
     mustache?: boolean;
     hairColor?: string;
     hijabColor?: string;
@@ -1140,6 +1142,16 @@ function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     const top = cleanNode(cp.top);
     const bottom = cleanNode(cp.bottom);
     const headwear = cleanNode(cp.headwear);
+    const shoes = cleanNode(cp.shoes);
+    const accessories = Array.isArray(cp.accessories)
+      ? Array.from(
+          new Set(
+            cp.accessories
+              .filter((x): x is string => typeof x === 'string' && /^[a-z0-9_]{1,24}$/.test(x.trim()))
+              .map((x) => x.trim())
+          )
+        ).slice(0, 8)
+      : undefined;
     const mustache = typeof cp.mustache === 'boolean' ? cp.mustache : undefined;
     const hairColor = cleanHex(cp.hairColor);
     const hijabColor = cleanHex(cp.hijabColor);
@@ -1155,6 +1167,8 @@ function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
     if (headwear) nextParts.headwear = headwear;
+    if (shoes) nextParts.shoes = shoes;
+    if (accessories && accessories.length > 0) nextParts.accessories = accessories;
     if (mustache !== undefined) nextParts.mustache = mustache;
     if (hairColor) nextParts.hairColor = hairColor;
     if (hijabColor) nextParts.hijabColor = hijabColor;
