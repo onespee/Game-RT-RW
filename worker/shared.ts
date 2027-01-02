@@ -283,6 +283,11 @@ export type StoredAppearance = {
     shirtColor?: string;
     pantsColor?: string;
     shoeColor?: string;
+    blangkonColor?: string;
+    surjanColor?: string;
+    sarungColor?: string;
+    janggutColor?: string;
+    tongkatColor?: string;
   };
 };
 
@@ -635,6 +640,11 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     const shirtColor = cleanHex(cp.shirtColor);
     const pantsColor = cleanHex(cp.pantsColor);
     const shoeColor = cleanHex(cp.shoeColor);
+    const blangkonColor = cleanHex(cp.blangkonColor);
+    const surjanColor = cleanHex(cp.surjanColor);
+    const sarungColor = cleanHex(cp.sarungColor);
+    const janggutColor = cleanHex(cp.janggutColor);
+    const tongkatColor = cleanHex(cp.tongkatColor);
     if (hair) nextParts.hair = hair;
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
@@ -643,6 +653,11 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     if (shirtColor) nextParts.shirtColor = shirtColor;
     if (pantsColor) nextParts.pantsColor = pantsColor;
     if (shoeColor) nextParts.shoeColor = shoeColor;
+    if (blangkonColor) nextParts.blangkonColor = blangkonColor;
+    if (surjanColor) nextParts.surjanColor = surjanColor;
+    if (sarungColor) nextParts.sarungColor = sarungColor;
+    if (janggutColor) nextParts.janggutColor = janggutColor;
+    if (tongkatColor) nextParts.tongkatColor = tongkatColor;
     if (Object.keys(nextParts).length > 0) {
       customParts = nextParts;
     }

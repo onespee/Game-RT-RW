@@ -542,6 +542,11 @@ export interface CustomGlbPartsConfig {
   shirtColor?: string;
   pantsColor?: string;
   shoeColor?: string;
+  blangkonColor?: string;
+  surjanColor?: string;
+  sarungColor?: string;
+  janggutColor?: string;
+  tongkatColor?: string;
 }
 
 export interface CharacterAppearance {

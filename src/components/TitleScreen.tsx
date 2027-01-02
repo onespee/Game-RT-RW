@@ -63,6 +63,7 @@ import {
   findPemudaKampungOrFirst,
   formatCustomPartLabel,
   formatGlbSize,
+  getAvailablePasangWarnaSlots,
   getCustomHeadOptions,
   getCustomNodeOptions,
   isCustomHijabNode,
@@ -454,11 +455,24 @@ export function TitleScreen({
     }
   };
 
-  const updateCustomParts = (patch: Partial<NonNullable<CharacterAppearance['customParts']>>) => {
-    const merged = {
+  const updateCustomParts = (
+    patch: Partial<{
+      [K in keyof NonNullable<CharacterAppearance['customParts']>]:
+        | NonNullable<CharacterAppearance['customParts']>[K]
+        | null;
+    }>
+  ) => {
+    const merged: NonNullable<CharacterAppearance['customParts']> = {
       ...appearance.customParts,
-      ...patch,
     };
+    for (const [k, v] of Object.entries(patch)) {
+      const key = k as keyof NonNullable<CharacterAppearance['customParts']>;
+      if (v === null || v === undefined) {
+        delete merged[key];
+      } else {
+        merged[key] = v;
+      }
+    }
     const nextParts = selectedCustomGlb
       ? (() => {
           const resolved = resolveCustomPartsForGlb(selectedCustomGlb.nodeNames, merged);
@@ -1394,6 +1408,10 @@ export function TitleScreen({
                         const hasShirtMat = matSet.has('baju');
                         const hasPantsMat = matSet.has('celana');
                         const hasShoeMat = matSet.has('sepatu');
+                        const pasangWarnaSlots = getAvailablePasangWarnaSlots(
+                          selectedCustomGlb.materialNames,
+                          selectedCustomGlb.nodeNames
+                        );
                         const hasAny =
                           headOpts.length > 0 ||
                           topOpts.length > 0 ||
@@ -1402,7 +1420,8 @@ export function TitleScreen({
                           hasHijabMat ||
                           hasShirtMat ||
                           hasPantsMat ||
-                          hasShoeMat;
+                          hasShoeMat ||
+                          pasangWarnaSlots.length > 0;
                         if (!hasAny) return null;
 
                         const cp = appearance.customParts ?? {};
@@ -1471,7 +1490,14 @@ export function TitleScreen({
                                 type="button"
                                 onClick={() => {
                                   const defaults = buildDefaultCustomParts(selectedCustomGlb);
-                                  updateCustomParts(defaults);
+                                  updateCustomParts({
+                                    ...defaults,
+                                    blangkonColor: null,
+                                    surjanColor: null,
+                                    sarungColor: null,
+                                    janggutColor: null,
+                                    tongkatColor: null,
+                                  });
                                 }}
                                 className="rounded border border-white/15 bg-[#1e2733] px-1.5 py-0.5 text-[9px] font-semibold text-white/75 hover:bg-[#263140]"
                               >
@@ -1634,6 +1660,65 @@ export function TitleScreen({
                                 cp.shoeColor || CUSTOM_CHAR_DEFAULTS.shoe,
                                 (shoeColor) => updateCustomParts({ shoeColor })
                               )}
+
+                            {pasangWarnaSlots.map(({ field, label, swatches }) => {
+                              const activeHex = cp[field];
+                              return (
+                                <div key={field} className="space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[9.5px] font-semibold text-white/65">
+                                      {label}
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-mono text-[9px] text-white/45 uppercase">
+                                        {activeHex ?? 'ASLI'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => updateCustomParts({ [field]: null })}
+                                        className={`rounded border px-1.5 py-0.5 text-[8.5px] font-bold transition-colors ${
+                                          !activeHex
+                                            ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                            : 'border-white/15 bg-[#1e2733] text-white/75 hover:bg-[#263140]'
+                                        }`}
+                                      >
+                                        Asli
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {swatches.map((hex) => {
+                                      const selected = activeHex?.toLowerCase() === hex.toLowerCase();
+                                      return (
+                                        <button
+                                          key={hex}
+                                          type="button"
+                                          onClick={() => updateCustomParts({ [field]: hex })}
+                                          title={hex}
+                                          className={`h-5 w-5 rounded-full border transition-transform ${
+                                            selected
+                                              ? 'scale-110 border-[#f2b705] ring-2 ring-[#f2b705]/45'
+                                              : 'border-white/25 hover:scale-105'
+                                          }`}
+                                          style={{ backgroundColor: hex }}
+                                        />
+                                      );
+                                    })}
+                                    <label
+                                      title={`Pilih ${label.toLowerCase()} bebas`}
+                                      className="flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/30 bg-[#1e2733] text-[9px] font-bold text-white/80"
+                                    >
+                                      <input
+                                        type="color"
+                                        value={activeHex || swatches[0]}
+                                        onChange={(e) => updateCustomParts({ [field]: e.target.value })}
+                                        className="h-7 w-7 cursor-pointer border-0 bg-transparent p-0"
+                                      />
+                                    </label>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         );
                       })()}

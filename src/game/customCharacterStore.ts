@@ -115,6 +115,83 @@ export const CUSTOM_CHAR_SHOE_SWATCHES = [
   '#475569',
 ] as const;
 
+export type PasangWarnaSlotKey = 'blangkon' | 'surjan' | 'sarung' | 'janggut' | 'tongkat';
+export type PasangWarnaFieldKey =
+  | 'blangkonColor'
+  | 'surjanColor'
+  | 'sarungColor'
+  | 'janggutColor'
+  | 'tongkatColor';
+
+export const MBAH_KUNG_COLOR_SLOTS: ReadonlyArray<{
+  slot: PasangWarnaSlotKey;
+  field: PasangWarnaFieldKey;
+  label: string;
+  swatches: readonly string[];
+}> = [
+  {
+    slot: 'blangkon',
+    field: 'blangkonColor',
+    label: 'Warna blangkon',
+    swatches: ['#1d3557', '#3b2820', '#1f2937', '#5c4033', '#7b2d26', '#2d6a4f', '#6b7280'],
+  },
+  {
+    slot: 'surjan',
+    field: 'surjanColor',
+    label: 'Warna surjan',
+    swatches: ['#2d6a4f', '#1d3557', '#7b2d26', '#3b2820', '#1f2937', '#7c5a3a', '#4b5563'],
+  },
+  {
+    slot: 'sarung',
+    field: 'sarungColor',
+    label: 'Warna sarung',
+    swatches: ['#7b2d26', '#1d3557', '#2d6a4f', '#3b2820', '#1f2937', '#92400e', '#4c1d95'],
+  },
+  {
+    slot: 'janggut',
+    field: 'janggutColor',
+    label: 'Warna janggut',
+    swatches: ['#222222', '#e5e7eb', '#9ca3af', '#5c4033', '#3b2820', '#cbd5e1'],
+  },
+  {
+    slot: 'tongkat',
+    field: 'tongkatColor',
+    label: 'Warna tongkat',
+    swatches: ['#c08a4a', '#5c4033', '#3b2820', '#7c2d12', '#1f2937', '#9ca3af'],
+  },
+];
+
+export function getAvailablePasangWarnaSlots(
+  materialNames: string[],
+  nodeNames: string[]
+) {
+  const matLower = materialNames.map((m) => m.toLowerCase());
+  const nodeLower = nodeNames.map((n) => n.toLowerCase());
+  return MBAH_KUNG_COLOR_SLOTS.filter(
+    ({ slot }) =>
+      matLower.some((m) => m !== 'tetap' && m.includes(slot)) ||
+      nodeLower.some((n) => n.includes(slot))
+  );
+}
+
+export function matchPasangWarnaSlot(
+  materialName: string,
+  objectName: string,
+  parentName: string
+): (typeof MBAH_KUNG_COLOR_SLOTS)[number] | null {
+  const mLow = materialName.toLowerCase();
+  if (mLow === 'tetap') return null;
+  for (const cfg of MBAH_KUNG_COLOR_SLOTS) {
+    if (mLow.includes(cfg.slot)) return cfg;
+  }
+  const oLow = objectName.toLowerCase();
+  const pLow = parentName.toLowerCase();
+  for (const cfg of MBAH_KUNG_COLOR_SLOTS) {
+    if (oLow.includes(cfg.slot) || pLow.includes(cfg.slot)) return cfg;
+  }
+  return null;
+}
+
 const GLB_MAGIC_UINT32 = 0x46546c67; // ASCII "glTF" little-endian
 const JSON_CHUNK_TYPE = 0x4e4f534a; // ASCII "JSON" little-endian
 

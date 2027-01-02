@@ -10,6 +10,7 @@ import {
   CUSTOM_GLB_PRESET_ID,
   computeCustomCharTintRgb,
   loadCustomGlbMetaById,
+  matchPasangWarnaSlot,
   resolveCustomPartsForGlb,
   type CustomGlbMeta,
 } from './customCharacterStore';
@@ -743,6 +744,17 @@ export function attachPresetAvatarToRig(
         if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
           const [lr, lg, lb] = computeCustomCharTintRgb(customMatHex[mName]);
           m.color.setRGB(lr, lg, lb);
+        } else if (isCustomGlb && mName !== 'tetap') {
+          // Mbah Kung pasangWarna: only tint when an explicit hex is set; null/unset keeps original color
+          const slotMatch = matchPasangWarnaSlot(
+            m.name || '',
+            obj.name || '',
+            obj.parent?.name || ''
+          );
+          const slotHex = slotMatch ? customParts?.[slotMatch.field] : undefined;
+          if (slotHex) {
+            m.color.set(slotHex);
+          }
         } else if (applyTint && (clothSet.has(mName) || Array.from(clothSet).some((k) => mName.startsWith(k)))) {
           // Apply shirt/cloth tint only to designated clothing materials
           m.color.setHex(shirtColor);
