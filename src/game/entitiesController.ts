@@ -230,6 +230,9 @@ export class EntitiesController {
     } else if (!prevUnlocked) {
       this.threatSpawnCooldown = 58 + Math.random() * 20;
     }
+    for (const n of this.npcRigs) {
+      n.rig.disposeExternal?.();
+    }
     this.npcRigs = [];
   }
 

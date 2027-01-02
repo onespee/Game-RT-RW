@@ -252,6 +252,7 @@ import {
   createInitialGroupWa,
   createNightRondaWa,
 } from './game/dialogues';
+import { resolvePlayerPersonaKind } from './game/customCharacterStore';
 import type { KampungEngine, ThreatEventPayload, TrafficEventPayload } from './game/KampungEngine';
 import { audio } from './game/audio';
 import {
@@ -4823,6 +4824,7 @@ export default function App() {
       }
       const session = buildDialogueForNpc(npcId, {
         role,
+        personaKind: resolvePlayerPersonaKind(appearance),
         playerName: playerName.trim() || ROLES_BY_ID[role].label,
         phase,
         gotDone: flags.gotDone,

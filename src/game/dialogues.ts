@@ -14,6 +14,7 @@ import {
   getJulidTier,
   getJulidTierLabel,
 } from './types';
+import type { PlayerPersonaKind } from './customCharacterStore';
 import {
   MalanganArc,
   buildBuLolohArcs,
@@ -237,6 +238,7 @@ export const NPC_MAP: Record<AnyNpcId, NpcProfile> = Object.fromEntries(
 interface ContextArgs {
   playerName: string;
   role: RoleId;
+  personaKind?: PlayerPersonaKind | null;
   phase: DayPhase;
   gotDone: boolean;
   ghibah: number;
@@ -326,8 +328,11 @@ function getNextBuildSuggestion(w: WorldFacilities): string {
 export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): DialogueSession {
   const npc = NPC_MAP[npcId];
   const rawName = ctx.playerName.trim();
-  const pAddr = formatPlayerAddress(ctx.role, rawName);
-  const sapaan = getGreeting(ctx.role);
+  const personaKind = ctx.personaKind ?? null;
+  const pAddr = formatPlayerAddress(ctx.role, rawName, personaKind);
+  const sapaan = getGreeting(ctx.role, personaKind);
+  const isElderPersona = personaKind === 'nenek' || personaKind === 'kakek';
+  const isChildPersona = personaKind === 'anak' || personaKind === 'laki';
   const tier = getJulidTier(ctx.ghibah);
   const w = ctx.world ?? EMPTY_WORLD;
   const isEmpty = w.roadCount === 0 && w.buildingCount === 0;
@@ -361,7 +366,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
           ? `Assalamualaikum ${pAddr}! Selamat datang di Dinoyo RT 1 / RW 5. Saya Pak RT — semua tugas pembangunan & ronda saya atur dari sini. Kita mulai dari mana dulu?`
           : `Assalamualaikum ${pAddr}! Gimana perkembangan kampung kita hari ini? Butuh tugas pembangunan baru atau cek jadwal ronda?`;
 
-    const rtArcs = buildPakRtBanterNodes({ playerName: rawName, role: ctx.role, world: w });
+    const rtArcs = buildPakRtBanterNodes({
+      playerName: rawName,
+      role: ctx.role,
+      personaKind,
+      world: w,
+    });
     const pickedRtArc = rtArcs[0];
     const rtRootChoices: DialogueChoice[] = [
           {
@@ -627,7 +637,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
           },
         ];
 
-    const sriArcs = buildMbaSriBanterNodes({ playerName: rawName, role: ctx.role, world: w });
+    const sriArcs = buildMbaSriBanterNodes({
+      playerName: rawName,
+      role: ctx.role,
+      personaKind,
+      world: w,
+    });
     const pickedSriArc = pickNextArc('mba_sri', sriArcs);
     rootChoices.push({
       id: 'sri_ngobrol_lucu',
@@ -1087,7 +1102,7 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     npcId === 'sam_raka' ||
     npcId === 'mak_sum'
   ) {
-    const arcCtx = { playerName: rawName, role: ctx.role, world: w };
+    const arcCtx = { playerName: rawName, role: ctx.role, personaKind, world: w };
     const arcs =
       npcId === 'sam_ndut'
         ? buildSamNdutArcs(arcCtx)
@@ -1160,16 +1175,18 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
         : tier === 'nyinyir'
           ? isEmpty
             ? `Eh ${pAddr}, ini gangnya masih rencana doang ya? Ibu sampai bingung mau nyapu sebelah mana.`
-            : ctx.role === 'mbak'
+            : ctx.role === 'mbak' && !isElderPersona && !isChildPersona && personaKind !== 'ibu'
               ? `Lho ${pAddr}, lewat terus nih! Paketnya udah nyampai? Ngomong-ngomong kapan nyusul nikah?`
               : `Lho ${pAddr}, tumben kelihatan santai! Tadi ibu-ibu sempat bahas kamu lho di teras.`
           : isEmpty
             ? `Assalamualaikum ${pAddr}! Wah seru ya kita mulai dari nol. Nanti jangan lupa sisain lahan buat teras ibu ya!`
-            : ctx.role === 'mahasiswa'
+            : ctx.role === 'mahasiswa' && !isElderPersona && !isChildPersona
               ? `Eh anak kost ${pAddr}, jangan lupa senyum & lapor Pak RT biar makin akrab ya!`
-              : ctx.role === 'pak_rt'
-                ? `Assalamualaikum ${pAddr}! Senang lihat kampung kita pelan-pelan tertata rapi.`
-                : `Assalamualaikum ${pAddr}! Adem banget hari ini lihat warga kompak bangun Dinoyo.`;
+              : isElderPersona
+                ? `Assalamualaikum ${pAddr}, sugeng rawuh! Sehat terus nggih, monggo mampir teras kalau capek.`
+                : ctx.role === 'pak_rt'
+                  ? `Assalamualaikum ${pAddr}! Senang lihat kampung kita pelan-pelan tertata rapi.`
+                  : `Assalamualaikum ${pAddr}! Adem banget hari ini lihat warga kompak bangun Dinoyo.`;
 
     const rootChoices: DialogueChoice[] = [
       {
@@ -1217,7 +1234,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const lolohArcs = buildBuLolohArcs({ playerName: rawName, role: ctx.role, world: w });
+    const lolohArcs = buildBuLolohArcs({
+      playerName: rawName,
+      role: ctx.role,
+      personaKind,
+      world: w,
+    });
     const pickedLoloh = pickNextArc('bu_loloh', lolohArcs);
     const lolohExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -1409,7 +1431,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const noraArcs = buildBuNoraArcs({ playerName: rawName, role: ctx.role, world: w });
+    const noraArcs = buildBuNoraArcs({
+      playerName: rawName,
+      role: ctx.role,
+      personaKind,
+      world: w,
+    });
     const pickedNora = pickNextArc('bu_nora', noraArcs);
     const noraExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -1531,7 +1558,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
     ];
     if (counterChoice) rootChoices.unshift(counterChoice);
 
-    const jaiArcs = buildPakJaiArcs({ playerName: rawName, role: ctx.role, world: w });
+    const jaiArcs = buildPakJaiArcs({
+      playerName: rawName,
+      role: ctx.role,
+      personaKind,
+      world: w,
+    });
     const pickedJai = pickNextArc('pak_jai', jaiArcs);
     const jaiExtraChoices: DialogueChoice[] = [
       ...rootChoices,
@@ -1649,7 +1681,12 @@ export function buildDialogueForNpc(npcId: AnyNpcId, ctx: ContextArgs): Dialogue
   ];
   if (counterChoice) rootChoices.unshift(counterChoice);
 
-  const hasanArcs = buildPakHasanArcs({ playerName: rawName, role: ctx.role, world: w });
+  const hasanArcs = buildPakHasanArcs({
+    playerName: rawName,
+    role: ctx.role,
+    personaKind,
+    world: w,
+  });
   const pickedHasan = pickNextArc('pak_hasan', hasanArcs);
   const hasanExtraChoices: DialogueChoice[] = [
     ...rootChoices,

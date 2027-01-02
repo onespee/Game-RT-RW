@@ -361,7 +361,12 @@ export class AssetsAndAnimationController {
     npcZ: number,
     baseRotY: number
   ): void {
-    rig.bodyPivot.position.y = Math.sin(elapsed * 2.4 + index) * 0.03;
+    if (rig.updateExternalAnim) {
+      rig.updateExternalAnim(dt, false, false);
+      rig.bodyPivot.position.y = 0;
+    } else {
+      rig.bodyPivot.position.y = Math.sin(elapsed * 2.4 + index) * 0.03;
+    }
     marker.position.y = rig.headHeight + 0.56 + Math.sin(elapsed * 3.1 + index * 1.4) * 0.12;
     marker.rotation.y += dt * 1.5;
     // Face player gently when chatting

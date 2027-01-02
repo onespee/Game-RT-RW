@@ -1129,6 +1129,55 @@ export function getCachedPemudaKampungMeta(): CustomGlbMeta | null {
   return findPemudaKampungOrFirst(cachedList);
 }
 
+export function getCachedCustomGlbById(id?: string): CustomGlbMeta | null {
+  if (!cachedList || cachedList.length === 0) return null;
+  if (id) {
+    const found = cachedList.find((c) => c.id === id && !isNpcOnlyCustomChar(c));
+    if (found) return found;
+  }
+  return findPemudaKampungOrFirst(cachedList);
+}
+
+export type PlayerPersonaKind =
+  | 'kakek'
+  | 'nenek'
+  | 'bapak'
+  | 'ibu'
+  | 'anak'
+  | 'laki'
+  | 'pemudi'
+  | 'pemuda';
+
+export function resolvePlayerPersonaKind(appearance?: {
+  modelPreset?: string;
+  customGlbId?: string;
+  customParts?: { hair?: string; top?: string; bottom?: string };
+}): PlayerPersonaKind | null {
+  if (!appearance || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return null;
+  const meta = getCachedCustomGlbById(appearance.customGlbId);
+  if (!meta) return null;
+  const atlas = getAtlasCharacterKind(meta);
+  if (atlas) return atlas;
+  const labelLow = `${meta.label} ${meta.fileName}`.toLowerCase();
+  if (/nenek|(mbah|eyang|simbah)\s*(putri|uti)/i.test(labelLow)) return 'nenek';
+  if (/kakek|(mbah|eyang|simbah)\s*(kung|kakung)/i.test(labelLow)) return 'kakek';
+  if (/\b(ibu|emak|mak|bude|bulik|tante)\b/i.test(labelLow)) return 'ibu';
+  if (/\b(bapak|pakde|paklik|om)\b/i.test(labelLow)) return 'bapak';
+  if (/\b(pemudi|mbak|cewek|perempuan|wanita|gadis|siswi|mahasiswi)\b/i.test(labelLow)) {
+    return 'pemudi';
+  }
+  if (
+    appearance.customParts?.hair?.startsWith('Hijab_') ||
+    appearance.customParts?.top === 'Baju_Tanktop' ||
+    appearance.customParts?.bottom === 'Celana_Hotpants'
+  ) {
+    return 'pemudi';
+  }
+  if (/\b(anak|adik|dek)\b/i.test(labelLow)) return 'anak';
+  if (/\b(laki|cowok|bocah|santri)\b/i.test(labelLow)) return 'laki';
+  return 'pemuda';
+}
+
 export function findNpcTroublemakerMeta(
   kind: CustomCharNpcRole,
   list?: CustomGlbMeta[]

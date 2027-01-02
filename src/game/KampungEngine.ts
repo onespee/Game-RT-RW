@@ -95,7 +95,8 @@ import {
   subtractCutIntervals,
 } from './pavingAndApron';
 import { appearanceSignature } from './appearance';
-import { AvatarLoadStatus, setLowMemoryCharCache } from './charPresets';
+import { AvatarLoadStatus, LOW_RAM_NPC_MAX_TEX_SIZE, setLowMemoryCharCache } from './charPresets';
+import { attachCustomNpcAvatarToRig } from './customNpcPresets';
 import { detectDeviceGraphicsProfile, getSavedGraphicsQuality } from './deviceProfile';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
@@ -3755,6 +3756,12 @@ export class KampungEngine {
             rig: built.rig,
             marker: built.marker,
           });
+          attachCustomNpcAvatarToRig(
+            cakProfile.id,
+            built.rig,
+            () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+            { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+          );
         }
         obj = wm.group;
         badgeColor = '#e11d48';
@@ -4774,6 +4781,12 @@ export class KampungEngine {
             rig: built.rig,
             marker: built.marker,
           });
+          attachCustomNpcAvatarToRig(
+            pakJai.id,
+            built.rig,
+            () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+            { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+          );
         }
       }
 
@@ -4844,6 +4857,12 @@ export class KampungEngine {
             rig: built.rig,
             marker: built.marker,
           });
+          attachCustomNpcAvatarToRig(
+            mbaSri.id,
+            built.rig,
+            () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+            { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+          );
         }
       }
 
@@ -4864,6 +4883,12 @@ export class KampungEngine {
             rig: built.rig,
             marker: built.marker,
           });
+          attachCustomNpcAvatarToRig(
+            pakHasan.id,
+            built.rig,
+            () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+            { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+          );
         }
       }
 
@@ -5162,6 +5187,12 @@ export class KampungEngine {
           rig: built.rig,
           marker: built.marker,
         });
+        attachCustomNpcAvatarToRig(
+          cakProfile.id,
+          built.rig,
+          () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+          { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+        );
       }
     }
 
@@ -5633,6 +5664,12 @@ export class KampungEngine {
         rig: built.rig,
         marker: built.marker,
       });
+      attachCustomNpcAvatarToRig(
+        npc.id,
+        built.rig,
+        () => this.entities.npcRigs.some((n) => n.rig === built.rig),
+        { maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined }
+      );
     }
 
     // Emit GPU-instanced catalog batches (1 draw call per sub-mesh for repeated models)

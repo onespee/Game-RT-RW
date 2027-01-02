@@ -1,3 +1,4 @@
+import type { PlayerPersonaKind } from './customCharacterStore';
 import { AnyNpcId, DialogueChoice, DialogueNode, RoleId, WorldFacilities } from './types';
 
 export interface MalanganArc {
@@ -10,6 +11,7 @@ export interface MalanganArc {
 interface ArcContext {
   playerName: string;
   role: RoleId;
+  personaKind?: PlayerPersonaKind | null;
   world: WorldFacilities;
 }
 
@@ -25,31 +27,61 @@ export function pickNextArc(npcId: AnyNpcId, arcs: MalanganArc[]): MalanganArc {
   return arcs[next];
 }
 
+const GENERIC_PLAYER_NAMES = new Set([
+  'bapak',
+  'pak rt',
+  'pak rt 01',
+  'ibu',
+  'mbak',
+  'warga',
+  'pemuda',
+  'mahasiswa',
+  'pemain',
+  'player',
+]);
+
+const TITLE_PREFIX_RE = /^(mbah|nenek|eyang|simbah|pak|bapak|bu|buk|ibu|mbak|mas|sam|dik|adik|le|cak|mak)\b/i;
+
 /**
- * Sapaan/awalan khas Malangan sesuai peran:
- * - Bapak-bapak: "Bes" (dari kata Ebes), cukup "Bes" tanpa ditambah nama.
- * - Laki-laki muda: "Sam" (boleh diikuti nama, mis. "Sam Ijal").
- * - Perempuan: tidak pakai Ker/Sam/Bes, cukup "Buk" atau "Mbak".
+ * Sapaan/awalan khas Malangan menyesuaikan karakter custom (.glb) yang sedang dipakai pemain,
+ * atau peran jika memakai avatar standar:
+ * - Nenek / Kakek (Eyang / Mbah): "Mbah"
+ * - Ibu-ibu: "Buk"
+ * - Bapak-bapak: "Bes" (dari kata Ebes)
+ * - Anak perempuan / kecil: "Dik"
+ * - Anak laki-laki: "Le"
+ * - Pemudi: "Mbak"
+ * - Pemuda: "Sam"
  */
-export function getGreeting(role: RoleId): string {
+export function getGreeting(role: RoleId, personaKind?: PlayerPersonaKind | null): string {
+  if (personaKind === 'nenek' || personaKind === 'kakek') return 'Mbah';
+  if (personaKind === 'ibu') return 'Buk';
+  if (personaKind === 'bapak') return 'Bes';
+  if (personaKind === 'anak') return 'Dik';
+  if (personaKind === 'laki') return 'Le';
+  if (personaKind === 'pemudi') return 'Mbak';
+  if (personaKind === 'pemuda') return 'Sam';
   if (role === 'bapak' || role === 'pak_rt') return 'Bes';
   if (role === 'ibu') return 'Buk';
   if (role === 'mbak') return 'Mbak';
   return 'Sam';
 }
 
-export function formatPlayerAddress(role: RoleId, playerName: string): string {
+export function formatPlayerAddress(
+  role: RoleId,
+  playerName: string,
+  personaKind?: PlayerPersonaKind | null
+): string {
   const clean = playerName.trim();
-  if (role === 'bapak' || role === 'pak_rt') {
-    return 'Bes';
-  }
-  if (role === 'ibu') {
-    return clean ? `Buk ${clean}` : 'Buk';
-  }
-  if (role === 'mbak') {
-    return clean ? `Mbak ${clean}` : 'Mbak';
-  }
-  return clean ? `Sam ${clean}` : 'Sam';
+  const isGeneric = !clean || GENERIC_PLAYER_NAMES.has(clean.toLowerCase());
+  const alreadyTitled = !isGeneric && TITLE_PREFIX_RE.test(clean);
+  const sapaan = getGreeting(role, personaKind);
+
+  if (sapaan === 'Bes') return 'Bes';
+  if (alreadyTitled) return clean;
+  if (isGeneric) return sapaan;
+  if (sapaan === 'Le') return `Dik ${clean}`;
+  return `${sapaan} ${clean}`;
 }
 
 function hubOption(label = 'Ngobrol topik liyane, yuk!', sapaan = ''): DialogueChoice {
@@ -79,8 +111,8 @@ function pamitOption(npcName: string, replyLine: string): DialogueChoice {
 }
 
 export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'loloh_oskab',
@@ -323,8 +355,8 @@ export function buildBuLolohArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'nora_ponakan',
@@ -557,8 +589,8 @@ export function buildBuNoraArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'jai_kresek',
@@ -791,8 +823,8 @@ export function buildPakJaiArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'hasan_kerupuk',
@@ -999,8 +1031,8 @@ export function buildPakHasanArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'sri_pesanan',
@@ -1140,8 +1172,8 @@ export function buildMbaSriBanterNodes(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'rt_santai',
@@ -1214,8 +1246,8 @@ export function buildPakRtBanterNodes(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildSamNdutArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'ndut_kuah',
@@ -1329,8 +1361,8 @@ export function buildSamNdutArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildMbakTikaArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'tika_skripsi',
@@ -1434,8 +1466,8 @@ export function buildMbakTikaArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildSamRakaArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'raka_ktek',
@@ -1539,8 +1571,8 @@ export function buildSamRakaArcs(ctx: ArcContext): MalanganArc[] {
 }
 
 export function buildMakSumArcs(ctx: ArcContext): MalanganArc[] {
-  const s = getGreeting(ctx.role);
-  const p = formatPlayerAddress(ctx.role, ctx.playerName);
+  const s = getGreeting(ctx.role, ctx.personaKind);
+  const p = formatPlayerAddress(ctx.role, ctx.playerName, ctx.personaKind);
   return [
     {
       id: 'sum_jamu',
