@@ -9,8 +9,8 @@ import {
   CUSTOM_GLB_DEFAULT_HEIGHT,
   CUSTOM_GLB_PRESET_ID,
   computeCustomCharTintRgb,
-  getCustomNodeOptions,
   loadCustomGlbMetaById,
+  resolveCustomPartsForGlb,
   type CustomGlbMeta,
 } from './customCharacterStore';
 
@@ -674,7 +674,10 @@ export function attachPresetAvatarToRig(
     // top-level part node so child primitive meshes are never hidden accidentally.
     const customParts = options?.customParts;
     const isModularPartName = (name: string) =>
-      name.startsWith('Rambut_') || name.startsWith('Baju_') || name.startsWith('Celana_');
+      name.startsWith('Rambut_') ||
+      name.startsWith('Hijab_') ||
+      name.startsWith('Baju_') ||
+      name.startsWith('Celana_');
     const partNodes: THREE.Object3D[] = [];
     if (isCustomGlb) {
       const collectPartNodes = (node: THREE.Object3D) => {
@@ -689,21 +692,14 @@ export function attachPresetAvatarToRig(
       collectPartNodes(cloned);
     }
     const availableNodes = partNodes.map((n) => n.name);
-    const hairNodes = getCustomNodeOptions(availableNodes, 'Rambut_');
-    const topNodes = getCustomNodeOptions(availableNodes, 'Baju_');
-    const bottomNodes = getCustomNodeOptions(availableNodes, 'Celana_');
-    const chosenHair =
-      customParts?.hair && hairNodes.includes(customParts.hair) ? customParts.hair : hairNodes[0];
-    const chosenTop =
-      customParts?.top && topNodes.includes(customParts.top) ? customParts.top : topNodes[0];
-    const chosenBottom =
-      customParts?.bottom && bottomNodes.includes(customParts.bottom)
-        ? customParts.bottom
-        : bottomNodes[0];
+    const resolvedParts = resolveCustomPartsForGlb(availableNodes, customParts);
+    const chosenHead = resolvedParts.hair;
+    const chosenTop = resolvedParts.top;
+    const chosenBottom = resolvedParts.bottom;
 
     for (const partObj of partNodes) {
-      if (partObj.name.startsWith('Rambut_') && chosenHair) {
-        partObj.visible = partObj.name === chosenHair;
+      if ((partObj.name.startsWith('Rambut_') || partObj.name.startsWith('Hijab_')) && chosenHead) {
+        partObj.visible = partObj.name === chosenHead;
       } else if (partObj.name.startsWith('Baju_') && chosenTop) {
         partObj.visible = partObj.name === chosenTop;
       } else if (partObj.name.startsWith('Celana_') && chosenBottom) {
@@ -714,6 +710,7 @@ export function attachPresetAvatarToRig(
     const customMatHex: Record<string, string> = isCustomGlb
       ? {
           rambut: customParts?.hairColor || CUSTOM_CHAR_DEFAULTS.hair,
+          hijab: customParts?.hijabColor || CUSTOM_CHAR_DEFAULTS.hijab,
           baju: customParts?.shirtColor || CUSTOM_CHAR_DEFAULTS.shirt,
           celana: customParts?.pantsColor || CUSTOM_CHAR_DEFAULTS.pants,
           sepatu: customParts?.shoeColor || CUSTOM_CHAR_DEFAULTS.shoe,

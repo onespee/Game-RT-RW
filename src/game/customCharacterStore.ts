@@ -22,19 +22,32 @@ export const CUSTOM_GLB_MAX_BYTES = 15 * 1024 * 1024; // matches server.ts MAX_M
 export const CUSTOM_CHAR_BASE_GRAY = 235;
 export const CUSTOM_CHAR_DEFAULTS = {
   hair: '#231a18',
+  hijab: '#e7d3bf',
   shirt: '#bc2a30',
   pants: '#385584',
   shoe: '#30343c',
 } as const;
 
+export const CUSTOM_CHAR_OPEN_OUTFITS = new Set<string>([
+  'Baju_KaosPendek',
+  'Baju_Tanktop',
+  'Celana_Pendek',
+  'Celana_Hotpants',
+]);
+
 export const CUSTOM_CHAR_HAIR_LABELS: Record<string, string> = {
   Rambut_Pendek: 'Pendek',
   Rambut_Cepak: 'Cepak',
   Rambut_Gondrong: 'Gondrong',
+  Hijab_Segiempat: 'Segi Empat',
+  Hijab_Bergo: 'Bergo',
 };
 
 export const CUSTOM_CHAR_TOP_LABELS: Record<string, string> = {
   Baju_Kaos: 'Kaos',
+  Baju_KaosPendek: 'Kaos Pendek',
+  Baju_Kemeja: 'Kemeja',
+  Baju_Tanktop: 'Tanktop',
   Baju_LenganPanjang: 'Lengan Panjang',
   Baju_Hoodie: 'Hoodie',
 };
@@ -43,6 +56,7 @@ export const CUSTOM_CHAR_BOTTOM_LABELS: Record<string, string> = {
   Celana_Jeans: 'Jeans',
   Celana_Longgar: 'Longgar',
   Celana_Pendek: 'Pendek',
+  Celana_Hotpants: 'Hotpants',
 };
 
 export const CUSTOM_CHAR_HAIR_SWATCHES = [
@@ -53,6 +67,18 @@ export const CUSTOM_CHAR_HAIR_SWATCHES = [
   '#5f646d',
   '#cbd5e1',
   '#7c2d12',
+] as const;
+
+export const CUSTOM_CHAR_HIJAB_SWATCHES = [
+  '#e7d3bf',
+  '#f1f5f9',
+  '#1f2937',
+  '#7c2d12',
+  '#0f766e',
+  '#385584',
+  '#be185d',
+  '#6d28d9',
+  '#4d7c0f',
 ] as const;
 
 export const CUSTOM_CHAR_SHIRT_SWATCHES = [
@@ -144,8 +170,90 @@ export function computeCustomCharTintRgb(hex: string): [number, number, number] 
   ];
 }
 
-export function getCustomNodeOptions(nodeNames: string[], prefix: 'Rambut_' | 'Baju_' | 'Celana_'): string[] {
+export function getCustomNodeOptions(
+  nodeNames: string[],
+  prefix: 'Rambut_' | 'Hijab_' | 'Baju_' | 'Celana_'
+): string[] {
   return nodeNames.filter((n) => n.startsWith(prefix));
+}
+
+export function getCustomHeadOptions(nodeNames: string[]): string[] {
+  const hijabs = getCustomNodeOptions(nodeNames, 'Hijab_');
+  const hairs = getCustomNodeOptions(nodeNames, 'Rambut_');
+  return [...hijabs, ...hairs];
+}
+
+export function isCustomOpenOutfitNode(nodeName?: string): boolean {
+  return Boolean(nodeName && CUSTOM_CHAR_OPEN_OUTFITS.has(nodeName));
+}
+
+export function isCustomHijabNode(nodeName?: string): boolean {
+  return Boolean(nodeName && nodeName.startsWith('Hijab_'));
+}
+
+/**
+ * Resolves valid `kepala` (`Hijab_*`/`Rambut_*`), `Baju_*`, and `Celana_*` nodes
+ * for a modular GLB. Automatically replaces open outfits (`terbuka`) with modest
+ * defaults (`Baju_Kemeja` / `Celana_Jeans`, or first non-open alternative) when
+ * a `Hijab_*` head option is active.
+ */
+export function resolveCustomPartsForGlb(
+  nodeNames: string[],
+  requested?: { hair?: string; top?: string; bottom?: string }
+): {
+  hair?: string;
+  top?: string;
+  bottom?: string;
+  isHijab: boolean;
+} {
+  const headOpts = getCustomHeadOptions(nodeNames);
+  const topOpts = getCustomNodeOptions(nodeNames, 'Baju_');
+  const bottomOpts = getCustomNodeOptions(nodeNames, 'Celana_');
+
+  const defaultHead = headOpts.includes('Hijab_Segiempat')
+    ? 'Hijab_Segiempat'
+    : headOpts[0];
+  const chosenHead =
+    requested?.hair && headOpts.includes(requested.hair) ? requested.hair : defaultHead;
+  const isHijab = isCustomHijabNode(chosenHead);
+
+  const safeTopFallback =
+    topOpts.find((n) => n === 'Baju_Kemeja') ??
+    topOpts.find((n) => !CUSTOM_CHAR_OPEN_OUTFITS.has(n)) ??
+    topOpts[0];
+  const safeBottomFallback =
+    bottomOpts.find((n) => n === 'Celana_Jeans') ??
+    bottomOpts.find((n) => !CUSTOM_CHAR_OPEN_OUTFITS.has(n)) ??
+    bottomOpts[0];
+
+  const defaultTop = isHijab
+    ? safeTopFallback
+    : topOpts.includes('Baju_Kemeja')
+      ? 'Baju_Kemeja'
+      : topOpts[0];
+  const defaultBottom = bottomOpts.includes('Celana_Jeans') ? 'Celana_Jeans' : bottomOpts[0];
+
+  let chosenTop = requested?.top && topOpts.includes(requested.top) ? requested.top : defaultTop;
+  let chosenBottom =
+    requested?.bottom && bottomOpts.includes(requested.bottom)
+      ? requested.bottom
+      : defaultBottom;
+
+  if (isHijab) {
+    if (chosenTop && CUSTOM_CHAR_OPEN_OUTFITS.has(chosenTop)) {
+      chosenTop = safeTopFallback;
+    }
+    if (chosenBottom && CUSTOM_CHAR_OPEN_OUTFITS.has(chosenBottom)) {
+      chosenBottom = safeBottomFallback;
+    }
+  }
+
+  return {
+    hair: chosenHead,
+    top: chosenTop,
+    bottom: chosenBottom,
+    isHijab,
+  };
 }
 
 export function formatCustomPartLabel(nodeName: string): string {
@@ -153,7 +261,7 @@ export function formatCustomPartLabel(nodeName: string): string {
     CUSTOM_CHAR_HAIR_LABELS[nodeName] ||
     CUSTOM_CHAR_TOP_LABELS[nodeName] ||
     CUSTOM_CHAR_BOTTOM_LABELS[nodeName] ||
-    nodeName.replace(/^(Rambut|Baju|Celana)_/, '').replace(/([a-z])([A-Z])/g, '$1 $2')
+    nodeName.replace(/^(Rambut|Hijab|Baju|Celana)_/, '').replace(/([a-z])([A-Z])/g, '$1 $2')
   );
 }
 

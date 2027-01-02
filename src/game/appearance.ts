@@ -271,6 +271,7 @@ export function sanitizeAppearance(
     const top = cleanNode(cp.top);
     const bottom = cleanNode(cp.bottom);
     const hairColor = cleanHex(cp.hairColor);
+    const hijabColor = cleanHex(cp.hijabColor);
     const shirtColor = cleanHex(cp.shirtColor);
     const pantsColor = cleanHex(cp.pantsColor);
     const shoeColor = cleanHex(cp.shoeColor);
@@ -278,6 +279,7 @@ export function sanitizeAppearance(
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
     if (hairColor) nextParts.hairColor = hairColor;
+    if (hijabColor) nextParts.hijabColor = hijabColor;
     if (shirtColor) nextParts.shirtColor = shirtColor;
     if (pantsColor) nextParts.pantsColor = pantsColor;
     if (shoeColor) nextParts.shoeColor = shoeColor;
@@ -354,6 +356,7 @@ export function appearanceSignature(a?: CharacterAppearance): string {
           a.customParts.top ?? '',
           a.customParts.bottom ?? '',
           a.customParts.hairColor ?? '',
+          a.customParts.hijabColor ?? '',
           a.customParts.shirtColor ?? '',
           a.customParts.pantsColor ?? '',
           a.customParts.shoeColor ?? '',

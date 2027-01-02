@@ -279,6 +279,7 @@ export type StoredAppearance = {
     top?: string;
     bottom?: string;
     hairColor?: string;
+    hijabColor?: string;
     shirtColor?: string;
     pantsColor?: string;
     shoeColor?: string;
@@ -630,6 +631,7 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     const top = cleanNode(cp.top);
     const bottom = cleanNode(cp.bottom);
     const hairColor = cleanHex(cp.hairColor);
+    const hijabColor = cleanHex(cp.hijabColor);
     const shirtColor = cleanHex(cp.shirtColor);
     const pantsColor = cleanHex(cp.pantsColor);
     const shoeColor = cleanHex(cp.shoeColor);
@@ -637,6 +639,7 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
     if (hairColor) nextParts.hairColor = hairColor;
+    if (hijabColor) nextParts.hijabColor = hijabColor;
     if (shirtColor) nextParts.shirtColor = shirtColor;
     if (pantsColor) nextParts.pantsColor = pantsColor;
     if (shoeColor) nextParts.shoeColor = shoeColor;

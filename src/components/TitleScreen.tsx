@@ -53,6 +53,7 @@ import { clearCustomGlbCache } from '../game/charPresets';
 import {
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_CHAR_HAIR_SWATCHES,
+  CUSTOM_CHAR_HIJAB_SWATCHES,
   CUSTOM_CHAR_PANTS_SWATCHES,
   CUSTOM_CHAR_SHIRT_SWATCHES,
   CUSTOM_CHAR_SHOE_SWATCHES,
@@ -62,9 +63,13 @@ import {
   findPemudaKampungOrFirst,
   formatCustomPartLabel,
   formatGlbSize,
+  getCustomHeadOptions,
   getCustomNodeOptions,
+  isCustomHijabNode,
+  isCustomOpenOutfitNode,
   loadCustomGlbList,
   replaceCustomGlbFileAsAdmin,
+  resolveCustomPartsForGlb,
   subscribeCustomGlbList,
   updateCustomGlbAsAdmin,
   type CustomGlbMeta,
@@ -280,14 +285,13 @@ export function TitleScreen({
   const canManageCustomGlb = Boolean(isAdmin && adminToken);
 
   const buildDefaultCustomParts = (meta: CustomGlbMeta) => {
-    const hairOpts = getCustomNodeOptions(meta.nodeNames, 'Rambut_');
-    const topOpts = getCustomNodeOptions(meta.nodeNames, 'Baju_');
-    const bottomOpts = getCustomNodeOptions(meta.nodeNames, 'Celana_');
+    const resolved = resolveCustomPartsForGlb(meta.nodeNames);
     return {
-      ...(hairOpts[0] ? { hair: hairOpts[0] } : {}),
-      ...(topOpts[0] ? { top: topOpts[0] } : {}),
-      ...(bottomOpts[0] ? { bottom: bottomOpts[0] } : {}),
+      ...(resolved.hair ? { hair: resolved.hair } : {}),
+      ...(resolved.top ? { top: resolved.top } : {}),
+      ...(resolved.bottom ? { bottom: resolved.bottom } : {}),
       hairColor: CUSTOM_CHAR_DEFAULTS.hair,
+      hijabColor: CUSTOM_CHAR_DEFAULTS.hijab,
       shirtColor: CUSTOM_CHAR_DEFAULTS.shirt,
       pantsColor: CUSTOM_CHAR_DEFAULTS.pants,
       shoeColor: CUSTOM_CHAR_DEFAULTS.shoe,
@@ -451,15 +455,27 @@ export function TitleScreen({
   };
 
   const updateCustomParts = (patch: Partial<NonNullable<CharacterAppearance['customParts']>>) => {
+    const merged = {
+      ...appearance.customParts,
+      ...patch,
+    };
+    const nextParts = selectedCustomGlb
+      ? (() => {
+          const resolved = resolveCustomPartsForGlb(selectedCustomGlb.nodeNames, merged);
+          return {
+            ...merged,
+            ...(resolved.hair ? { hair: resolved.hair } : {}),
+            ...(resolved.top ? { top: resolved.top } : {}),
+            ...(resolved.bottom ? { bottom: resolved.bottom } : {}),
+          };
+        })()
+      : merged;
     onAppearanceChange({
       ...appearance,
       modelPreset: CUSTOM_GLB_PRESET_ID,
       customGlbId: selectedCustomGlb?.id ?? appearance.customGlbId,
       customGlbRev: selectedCustomGlb?.updatedAt ?? appearance.customGlbRev ?? Date.now(),
-      customParts: {
-        ...appearance.customParts,
-        ...patch,
-      },
+      customParts: nextParts,
     });
   };
 
@@ -1367,29 +1383,37 @@ export function TitleScreen({
 
                       {/* Modular Model & Color Customizer (available to all players when custom GLB supports it) */}
                       {selectedCustomGlb && (() => {
-                        const hairOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Rambut_');
+                        const hijabOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Hijab_');
+                        const hairOnlyOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Rambut_');
+                        const headOpts = getCustomHeadOptions(selectedCustomGlb.nodeNames);
                         const topOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Baju_');
                         const bottomOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Celana_');
                         const matSet = new Set(selectedCustomGlb.materialNames.map((m) => m.toLowerCase()));
                         const hasHairMat = matSet.has('rambut');
+                        const hasHijabMat = matSet.has('hijab');
                         const hasShirtMat = matSet.has('baju');
                         const hasPantsMat = matSet.has('celana');
                         const hasShoeMat = matSet.has('sepatu');
                         const hasAny =
-                          hairOpts.length > 0 ||
+                          headOpts.length > 0 ||
                           topOpts.length > 0 ||
                           bottomOpts.length > 0 ||
                           hasHairMat ||
+                          hasHijabMat ||
                           hasShirtMat ||
                           hasPantsMat ||
                           hasShoeMat;
                         if (!hasAny) return null;
 
                         const cp = appearance.customParts ?? {};
-                        const activeHair = cp.hair && hairOpts.includes(cp.hair) ? cp.hair : hairOpts[0];
-                        const activeTop = cp.top && topOpts.includes(cp.top) ? cp.top : topOpts[0];
-                        const activeBottom =
-                          cp.bottom && bottomOpts.includes(cp.bottom) ? cp.bottom : bottomOpts[0];
+                        const resolvedParts = resolveCustomPartsForGlb(selectedCustomGlb.nodeNames, cp);
+                        const activeHead = resolvedParts.hair;
+                        const activeTop = resolvedParts.top;
+                        const activeBottom = resolvedParts.bottom;
+                        const wearingHijab = resolvedParts.isHijab;
+                        const hasOpenOutfitOptions =
+                          topOpts.some(isCustomOpenOutfitNode) ||
+                          bottomOpts.some(isCustomOpenOutfitNode);
 
                         const renderHexRow = (
                           label: string,
@@ -1445,34 +1469,27 @@ export function TitleScreen({
                               </span>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  updateCustomParts({
-                                    ...(hairOpts[0] ? { hair: hairOpts[0] } : {}),
-                                    ...(topOpts[0] ? { top: topOpts[0] } : {}),
-                                    ...(bottomOpts[0] ? { bottom: bottomOpts[0] } : {}),
-                                    hairColor: CUSTOM_CHAR_DEFAULTS.hair,
-                                    shirtColor: CUSTOM_CHAR_DEFAULTS.shirt,
-                                    pantsColor: CUSTOM_CHAR_DEFAULTS.pants,
-                                    shoeColor: CUSTOM_CHAR_DEFAULTS.shoe,
-                                  })
-                                }
+                                onClick={() => {
+                                  const defaults = buildDefaultCustomParts(selectedCustomGlb);
+                                  updateCustomParts(defaults);
+                                }}
                                 className="rounded border border-white/15 bg-[#1e2733] px-1.5 py-0.5 text-[9px] font-semibold text-white/75 hover:bg-[#263140]"
                               >
                                 Reset
                               </button>
                             </div>
 
-                            {hairOpts.length > 0 && (
+                            {hijabOpts.length > 0 && (
                               <div className="space-y-1">
-                                <span className="text-[9.5px] font-semibold text-white/65">Model rambut</span>
+                                <span className="text-[9.5px] font-semibold text-white/65">Model hijab</span>
                                 <div className="flex flex-wrap gap-1">
-                                  {hairOpts.map((node) => (
+                                  {hijabOpts.map((node) => (
                                     <button
                                       key={node}
                                       type="button"
                                       onClick={() => updateCustomParts({ hair: node })}
                                       className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                        activeHair === node
+                                        activeHead === node
                                           ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
                                           : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
                                       }`}
@@ -1483,7 +1500,46 @@ export function TitleScreen({
                                 </div>
                               </div>
                             )}
+
+                            {hairOnlyOpts.length > 0 && (
+                              <div className="space-y-1">
+                                <span className="text-[9.5px] font-semibold text-white/65">Model rambut</span>
+                                <div className="flex flex-wrap gap-1">
+                                  {hairOnlyOpts.map((node) => (
+                                    <button
+                                      key={node}
+                                      type="button"
+                                      onClick={() => updateCustomParts({ hair: node })}
+                                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                        activeHead === node
+                                          ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                          : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                      }`}
+                                    >
+                                      {formatCustomPartLabel(node)}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {wearingHijab && hasOpenOutfitOptions && (
+                              <p className="rounded-lg border border-white/10 bg-[#1a232e] px-2 py-1 text-[9px] text-white/65">
+                                Saat memakai hijab, baju dan celana otomatis kembali ke model panjang.
+                              </p>
+                            )}
+
+                            {hasHijabMat &&
+                              (hijabOpts.length === 0 || isCustomHijabNode(activeHead)) &&
+                              renderHexRow(
+                                'Warna hijab',
+                                CUSTOM_CHAR_HIJAB_SWATCHES,
+                                cp.hijabColor || CUSTOM_CHAR_DEFAULTS.hijab,
+                                (hijabColor) => updateCustomParts({ hijabColor })
+                              )}
+
                             {hasHairMat &&
+                              (!wearingHijab || hijabOpts.length === 0) &&
                               renderHexRow(
                                 'Warna rambut',
                                 CUSTOM_CHAR_HAIR_SWATCHES,
@@ -1495,20 +1551,31 @@ export function TitleScreen({
                               <div className="space-y-1">
                                 <span className="text-[9.5px] font-semibold text-white/65">Model baju</span>
                                 <div className="flex flex-wrap gap-1">
-                                  {topOpts.map((node) => (
-                                    <button
-                                      key={node}
-                                      type="button"
-                                      onClick={() => updateCustomParts({ top: node })}
-                                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                        activeTop === node
-                                          ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                          : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                                      }`}
-                                    >
-                                      {formatCustomPartLabel(node)}
-                                    </button>
-                                  ))}
+                                  {topOpts.map((node) => {
+                                    const blocked = wearingHijab && isCustomOpenOutfitNode(node);
+                                    return (
+                                      <button
+                                        key={node}
+                                        type="button"
+                                        disabled={blocked}
+                                        title={
+                                          blocked
+                                            ? 'Lepas hijab (pilih rambut) untuk memakai baju ini'
+                                            : undefined
+                                        }
+                                        onClick={() => updateCustomParts({ top: node })}
+                                        className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                          blocked
+                                            ? 'cursor-not-allowed border-white/10 bg-[#161e27] text-white/30'
+                                            : activeTop === node
+                                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                              : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                        }`}
+                                      >
+                                        {formatCustomPartLabel(node)}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             )}
@@ -1524,20 +1591,31 @@ export function TitleScreen({
                               <div className="space-y-1">
                                 <span className="text-[9.5px] font-semibold text-white/65">Model celana</span>
                                 <div className="flex flex-wrap gap-1">
-                                  {bottomOpts.map((node) => (
-                                    <button
-                                      key={node}
-                                      type="button"
-                                      onClick={() => updateCustomParts({ bottom: node })}
-                                      className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                        activeBottom === node
-                                          ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                          : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
-                                      }`}
-                                    >
-                                      {formatCustomPartLabel(node)}
-                                    </button>
-                                  ))}
+                                  {bottomOpts.map((node) => {
+                                    const blocked = wearingHijab && isCustomOpenOutfitNode(node);
+                                    return (
+                                      <button
+                                        key={node}
+                                        type="button"
+                                        disabled={blocked}
+                                        title={
+                                          blocked
+                                            ? 'Lepas hijab (pilih rambut) untuk memakai celana ini'
+                                            : undefined
+                                        }
+                                        onClick={() => updateCustomParts({ bottom: node })}
+                                        className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                          blocked
+                                            ? 'cursor-not-allowed border-white/10 bg-[#161e27] text-white/30'
+                                            : activeBottom === node
+                                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                              : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                        }`}
+                                      >
+                                        {formatCustomPartLabel(node)}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             )}
