@@ -1,19 +1,8 @@
 import * as THREE from 'three';
-import * as SunCalc from 'suncalc';
-import {
-  AtmosphereParticlesHandle,
-  buildSkyEnvironmentTexture,
-  createAtmosphereParticles,
-  createSkyDome,
-  SkyDomeHandle,
-} from './atmosphere';
+import { EnvironmentController } from './environmentController';
 import { GraphicsQualityController, PerfDebugStats } from './graphicsQuality';
 export type { PerfDebugStats };
-import {
-  createHorizonMountains,
-  HorizonDebugFrame,
-  HorizonMountainsHandle,
-} from './horizonTerrain';
+import type { HorizonDebugFrame } from './horizonTerrain';
 import {
   AdSlot,
   AnyNpcId,
@@ -139,17 +128,8 @@ import {
   CharacterRig,
   createRiverTexture,
 } from './models';
-import {
-  InstancedTreeSystem,
-  pickTreeSpeciesFromSeed,
-} from './treeSystem';
-import {
-  GardenPlantKind,
-  InstancedGardenSystem,
-} from './gardenSystem';
-import {
-  InstancedLitterSystem,
-} from './litterSystem';
+import { pickTreeSpeciesFromSeed } from './treeSystem';
+import { GardenPlantKind } from './gardenSystem';
 
 export interface ThreatEventPayload {
   type: 'spawned' | 'hit' | 'defeated' | 'escaped';
@@ -326,73 +306,14 @@ const _groundBoxTmp = new THREE.Box3();
 const _groundNormalTmp = new THREE.Vector3();
 const _groundMatTmp = new THREE.Matrix4();
 const _groundInstMatTmp = new THREE.Matrix4();
-const _skyMorning = new THREE.Color('#8ac4e6');
-const _skyNoon = new THREE.Color('#73bce8');
-const _skyEvening = new THREE.Color('#e6945d');
-const _skyNight = new THREE.Color('#132038');
-const _skyOvercastDay = new THREE.Color('#768594');
-const _skyOvercastNight = new THREE.Color('#121a29');
-const _skyRainDay = new THREE.Color('#b6c2ce');
-const _skyRainNight = new THREE.Color('#0c1320');
-const _skyTmp = new THREE.Color();
-
-const _zenithMorning = new THREE.Color('#2c6eaa');
-const _zenithNoon = new THREE.Color('#1e64b0');
-const _zenithEvening = new THREE.Color('#3a3e73');
-const _zenithNight = new THREE.Color('#060c1b');
-const _zenithOvercastDay = new THREE.Color('#7c8b99');
-const _zenithRainDay = new THREE.Color('#8e9dad');
-const _zenithTmp = new THREE.Color();
-
-const _groundDay = new THREE.Color('#5a6b48');
-const _groundNight = new THREE.Color('#0f161f');
-const _groundTmp = new THREE.Color();
-
-const _cloudDay = new THREE.Color('#ffffff');
-const _cloudEvening = new THREE.Color('#ffcca1');
-const _cloudNight = new THREE.Color('#2a3954');
-const _cloudRain = new THREE.Color('#ccd5de');
-const _cloudShadowDay = new THREE.Color('#97aec4');
-const _cloudShadowRain = new THREE.Color('#929fae');
-const _cloudShadowNight = new THREE.Color('#0d1524');
-const _cloudTmp = new THREE.Color();
-const _cloudShadowTmp = new THREE.Color();
-
-const _sunWarm = new THREE.Color('#fff4e0');
-const _sunEvening = new THREE.Color('#ffad66');
-const _sunNight = new THREE.Color('#a4c4f5');
-const _sunTmp = new THREE.Color();
-
-
-const _hemiSkyDay = new THREE.Color('#87ceeb');
-const _hemiSkyRain = new THREE.Color('#8ba3ba');
-const _hemiSkyNight = new THREE.Color('#5a7db2');
-const _hemiGroundDay = new THREE.Color('#d2b48c');
-const _hemiGroundRain = new THREE.Color('#5c6066');
-const _hemiGroundNight = new THREE.Color('#3b4358');
-const _hemiSkyTmp = new THREE.Color();
-const _hemiGroundTmp = new THREE.Color();
-
-const _sunOffsetTmp = new THREE.Vector3(28, 34, 22);
-const _sunDirTmp = new THREE.Vector3(0.5, 0.7, 0.4);
-const _sunDirRealTmp = new THREE.Vector3(0.5, 0.7, 0.4);
-const _moonDirRealTmp = new THREE.Vector3(-0.5, 0.5, -0.4);
 
 export class KampungEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private pmrem: THREE.PMREMGenerator;
-  private envTarget: THREE.WebGLRenderTarget | null = null;
-  private envBucket = '';
+  private env!: EnvironmentController;
   private textures: ProceduralTextures;
-  private skyDome: SkyDomeHandle;
-  private horizonMountains: HorizonMountainsHandle;
-  private atmosphereParticles: AtmosphereParticlesHandle;
-  private treeSystem: InstancedTreeSystem;
-  private gardenSystem: InstancedGardenSystem;
-  private litterSystem: InstancedLitterSystem;
   private hexPaving: HexPavingResources;
   private currentGangMouths: GangMouth[] = [];
   private currentGapuraSizes: Array<{
@@ -405,13 +326,6 @@ export class KampungEngine {
   private roadWidthOverrideIds = new Set<string>();
   private roadWidthGuideGroup = new THREE.Group();
   private activeGuideRoadId: string | null = null;
-  private cloudDrift = 0;
-  private sunCalcTimer = 999;
-  private cachedSunAltDeg = 45;
-  private cachedSunAzDeg = 90;
-  private cachedMoonAltDeg = -20;
-  private cachedMoonAzDeg = 270;
-  private cachedMoonPhase = 0.5;
   private horizonDebugTimer = 0;
   private prevHorizonDebug = false;
   private graphics!: GraphicsQualityController;
@@ -462,11 +376,6 @@ export class KampungEngine {
   private frameId = 0;
   private disposed = false;
 
-  private ambientLight: THREE.AmbientLight;
-  private sunLight: THREE.DirectionalLight;
-  private rimLight: THREE.DirectionalLight;
-  private hemiLight: THREE.HemisphereLight;
-  private playerFillLight: THREE.PointLight;
   private nightLightAnchors: Array<{
     x: number;
     y: number;
@@ -478,7 +387,6 @@ export class KampungEngine {
   }> = [];
   private nightLightPool: THREE.PointLight[] = [];
   private nightPoolTimer = 0;
-  private lastLampStateKey = '';
   private poolPickedIdx: number[] = [];
   private poolPickedDist: number[] = [];
   private lampBulbMats: THREE.MeshStandardMaterial[] = [];
@@ -530,20 +438,9 @@ export class KampungEngine {
   private extChildDummy = new THREE.Object3D();
   private extMatTmp = new THREE.Matrix4();
   private roadArrowTex: THREE.CanvasTexture | null = null;
-  private wetRoadMats: THREE.MeshPhysicalMaterial[] = [];
-  private wetRoadBaseRoughness: number[] = [];
-  private wetRoadBaseColors: THREE.Color[] = [];
-  private riverWaterMat: THREE.MeshPhysicalMaterial | null = null;
   private grassTuftInstA: THREE.InstancedMesh | null = null;
   private grassTuftInstB: THREE.InstancedMesh | null = null;
   private grassTuftMaxCount = 0;
-  private roadWetness = 0;
-  private floodMesh: THREE.Mesh | null = null;
-  private floodMat: THREE.MeshPhysicalMaterial | null = null;
-  private floodLevel = 0;
-  private floodActive = false;
-  private lastFloodEmitKey = '';
-  private drainageInfo = { hasRiver: false, totalDrains: 0, connectedDrains: 0 };
   private riverSegments: Array<{ ax: number; az: number; bx: number; bz: number; halfW: number }> = [];
 
   private worldGroup = new THREE.Group();
@@ -798,11 +695,6 @@ export class KampungEngine {
     wanderTimer: number;
   } | null = null;
 
-  // Weather rain streaks
-  private rainLines: THREE.LineSegments | null = null;
-  private rainPositions: Float32Array | null = null;
-  private rainTotalCount = 0;
-
   // River & fish pond animation state
   private riverTex: THREE.CanvasTexture | null = null;
   private swimmingFish: Array<{
@@ -860,7 +752,6 @@ export class KampungEngine {
   private damageGroup = new THREE.Group();
   private lastDamageSig = '';
   private damageSprites: THREE.Sprite[] = [];
-  private lastNightFactor = 0;
   private lastHideBuildingLabels: boolean | null = null;
   private lastHideCharacterLabels: boolean | null = null;
   private frameCaptureCb: ((canvas: HTMLCanvasElement) => void) | null = null;
@@ -958,105 +849,100 @@ export class KampungEngine {
       2000
     );
 
-    // Dynamic sky-matched PMREM environment reflections
-    this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    _sunDirTmp.set(28, 34, 22).normalize();
-    this.envTarget = buildSkyEnvironmentTexture(
-      this.pmrem,
-      _zenithMorning,
-      _skyMorning,
-      _groundDay,
-      _sunWarm,
-      1.6,
-      _sunDirTmp
-    );
-    this.scene.environment = this.envTarget.texture;
-    this.scene.environmentIntensity = 0.42;
-    this.envBucket = 'morning';
-
-    // Procedural HDRI-like Sky Dome + real-terrain 3-layer mountain horizon + atmospheric particles
-    this.skyDome = createSkyDome();
-    this.scene.add(this.skyDome.mesh);
-    this.horizonMountains = createHorizonMountains();
-    this.scene.add(this.horizonMountains.group);
-    this.atmosphereParticles = createAtmosphereParticles(
-      this.isLowRamMobile ? 6 : this.isMobileDevice ? 12 : 24
-    );
-    this.scene.add(this.atmosphereParticles.points);
-
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const texAniso = this.isLowRamMobile
       ? Math.min(2, maxAniso)
       : this.isMobileDevice
         ? Math.min(4, maxAniso)
         : Math.min(8, maxAniso);
+    const initShadowMapRes = this.isMobileDevice ? 1024 : 2048;
+    const initShadowFrustumHalf = this.isMobileDevice ? 42 : 56;
+
+    this.env = new EnvironmentController({
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      isSoftwareGl: this.isSoftwareGl,
+      isMobileDevice: this.isMobileDevice,
+      isLowRamMobile: this.isLowRamMobile,
+      initialQuality,
+      texAniso,
+      initShadowMapRes,
+      initShadowFrustumHalf,
+      initialPlayerX: this.playerX,
+      initialPlayerZ: this.playerZ,
+      getState: () => ({
+        screen: this.state.screen,
+        minutes: this.state.minutes,
+        kasRT01: this.state.kasRT01,
+        weatherCondition: this.state.weatherCondition,
+        cloudCover: this.state.cloudCover,
+        windKmh: this.state.windKmh,
+        sunriseMinutes: this.state.sunriseMinutes,
+        sunsetMinutes: this.state.sunsetMinutes,
+        regionLat: this.state.regionLat,
+        regionLon: this.state.regionLon,
+        debugOverrideCoords: this.state.debugOverrideCoords,
+        headlampMode: this.state.headlampMode,
+        peneranganLevel: this.facilityLevels.penerangan,
+      }),
+      getDefaultCenter: () => this.map.center,
+      getPlayerPosition: () => ({ x: this.playerX, y: this.playerY, z: this.playerZ }),
+      getGraphicsConfig: () => ({
+        graphicsQuality: this.graphics.graphicsQuality,
+        shadowFrustumHalf: this.graphics.shadowFrustumHalf,
+        shadowMapRes: this.graphics.shadowMapRes,
+      }),
+      getRoads: () => this.map.roads,
+      getOverrides: () => this.overrides,
+      getRiverSegments: () => this.riverSegments,
+      distPointToSegment: (px, pz, ax, az, bx, bz) =>
+        this.distPointToSegment(px, pz, ax, az, bx, bz),
+      onUpdateSteamParticles: (dt, elapsed) => this.updateSteamParticles(dt, elapsed),
+      onUpdateGradingAndBloom: (dt, elapsed, isRain, isOvercast, nightFactor, eveningFactor, targetRain) =>
+        this.graphics.updateGradingAndBloom(
+          dt,
+          elapsed,
+          isRain,
+          isOvercast,
+          nightFactor,
+          eveningFactor,
+          targetRain
+        ),
+      onUpdateNightLightPool: (dt, targetLamp) => this.updateNightLightPool(dt, targetLamp),
+      onApplyLampEmissives: (lampFactor, kasBonus, lampUpgradeBonus) => {
+        for (const bm of this.lampBulbMats) {
+          const bScale = this.lampBulbScales.get(bm) ?? 1.0;
+          bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
+        }
+        for (const wm of this.windowMats) {
+          const wScale = this.windowMatScales.get(wm) ?? 1.0;
+          wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
+        }
+      },
+      onUpdateExteriorLights: (dt) => this.updateExteriorLights(dt),
+      onUpdateHeadlamp: (headlampLit, headlampStrength, isDarkOrRain) => {
+        if (this.playerRig?.headlampCone) {
+          this.playerRig.headlampCone.visible = false;
+        }
+        if (this.playerRig?.headlampSpot) {
+          this.playerRig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
+        }
+        if (this.playerRig?.headlampLensMat) {
+          this.playerRig.headlampLensMat.emissiveIntensity = headlampLit ? 2.4 : 0.08;
+        }
+      },
+      onFloodChange: this.callbacks.onFloodChange,
+    });
+
     this.textures = createProceduralTextures(texAniso, { lowMem: this.isLowRamMobile });
     this.indoMatPool = new IndoMaterialPool(this.textures, texAniso);
-    this.treeSystem = new InstancedTreeSystem(texAniso);
-    this.treeSystem.setLodConfig({
-      nearDist: this.isLowRamMobile ? 20 : 48,
-      farDist: this.isLowRamMobile ? 72 : 175,
-      castShadow: !this.isSoftwareGl && initialQuality !== 'rendah',
-    });
-    this.scene.add(this.treeSystem.group);
-    this.scene.add(this.treeSystem.proxyGroup);
-    this.gardenSystem = new InstancedGardenSystem(texAniso);
-    this.gardenSystem.setConfig({
-      maxDist: this.isLowRamMobile ? 14 : 30,
-      densityRatio: this.isLowRamMobile ? 0.25 : 1.0,
-    });
-    this.scene.add(this.gardenSystem.group);
-    this.litterSystem = new InstancedLitterSystem(texAniso);
-    this.litterSystem.setConfig({
-      maxDist: this.isLowRamMobile ? 18 : 40,
-      densityRatio: this.isLowRamMobile ? 0.25 : 1.0,
-    });
-    this.scene.add(this.litterSystem.group);
     this.hexPaving = createHexPavingMaterial(this.isLowRamMobile ? Math.min(2, maxAniso) : Math.min(8, maxAniso), {
       lowMem: this.isLowRamMobile,
     });
     this.hexPaving.material.userData.__sharedCache = true;
     this.hexPaving.albedoTex.userData.__sharedCache = true;
     this.hexPaving.normalTex.userData.__sharedCache = true;
-
-    // Tropical daylight rig (warm sunlight key + bright sky / warm ground bounce fill)
-    this.ambientLight = new THREE.AmbientLight(0x9ab8e8, 0.1);
-    this.scene.add(this.ambientLight);
-
-    this.hemiLight = new THREE.HemisphereLight(0x87ceeb, 0xd2b48c, 0.85);
-    this.scene.add(this.hemiLight);
-
-    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 2.55);
-    this.sunLight.position.set(28, 34, 22);
-    const initShadowMapRes = this.isMobileDevice ? 1024 : 2048;
-    const initShadowFrustumHalf = this.isMobileDevice ? 42 : 56;
-    this.sunLight.shadow.mapSize.width = initShadowMapRes;
-    this.sunLight.shadow.mapSize.height = initShadowMapRes;
-    this.sunLight.shadow.radius = this.isMobileDevice ? 1.8 : 2.6;
-    const d = initShadowFrustumHalf;
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 140;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
-    if (!this.isSoftwareGl && initialQuality !== 'rendah') {
-      this.sunLight.castShadow = true;
-    }
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
-
-    // Subtle opposite rim/backlight for crisp architectural & character silhouette depth (zero shadows)
-    this.rimLight = new THREE.DirectionalLight(0xa5d8ff, 0.42);
-    this.rimLight.position.set(-24, 18, -22);
-    this.scene.add(this.rimLight);
-
-    // Soft cool-white fill hovering around player so character & path stay clear at night
-    this.playerFillLight = new THREE.PointLight(0xdcebff, 0, 12.5, 1.55);
-    this.playerFillLight.position.set(this.playerX, 2.7, this.playerZ);
-    this.scene.add(this.playerFillLight);
 
     this.initExteriorLightResources();
 
@@ -1072,18 +958,18 @@ export class KampungEngine {
       renderer: this.renderer,
       scene: this.scene,
       camera: this.camera,
-      sunLight: this.sunLight,
-      getTreeSystem: () => this.treeSystem,
-      getGardenSystem: () => this.gardenSystem,
-      getLitterSystem: () => this.litterSystem,
+      sunLight: this.env.sunLight,
+      getTreeSystem: () => this.env.treeSystem,
+      getGardenSystem: () => this.env.gardenSystem,
+      getLitterSystem: () => this.env.litterSystem,
       getGrassTuftState: () => ({
         maxCount: this.grassTuftMaxCount,
         instA: this.grassTuftInstA,
         instB: this.grassTuftInstB,
       }),
       getRainState: () => ({
-        lines: this.rainLines,
-        totalCount: this.rainTotalCount,
+        lines: this.env.rainLines,
+        totalCount: this.env.rainTotalCount,
       }),
       isDofEnabled: () => Boolean(this.state.dofEnabled),
       isCharPreview: () => Boolean(this.state.charPreview),
@@ -1108,7 +994,7 @@ export class KampungEngine {
     this.scene.add(this.steamGroup);
     this.scene.add(this.damageSmokeGroup);
     this.scene.add(this.adGroup);
-    this.initRainSystem();
+    this.env.initRainSystem();
 
     // Active mission ground beacon
     this.beaconGroup = new THREE.Group();
@@ -3346,7 +3232,7 @@ export class KampungEngine {
       return;
     }
     const m = ((this.state.minutes % 1440) + 1440) % 1440;
-    const factor = this.getSunriseSunsetLampFactor(m);
+    const factor = this.env.getSunriseSunsetLampFactor(m);
 
     if (Math.abs(factor - this.extLastFactor) > 0.005) {
       this.extLastFactor = factor;
@@ -3434,9 +3320,7 @@ export class KampungEngine {
       this.threatSpawnCooldown = 58 + Math.random() * 20;
     }
     this.clearGroup(this.worldGroup);
-    this.treeSystem.clear();
-    this.gardenSystem.clear();
-    this.litterSystem.clear();
+    this.env.resetForWorldRebuild();
     this.colliders = [];
     this.walkableRoadSegs = [];
     for (const rd of this.map.roads) {
@@ -3471,7 +3355,6 @@ export class KampungEngine {
     this.npcRigs = [];
     this.nightLightAnchors = [];
     this.nightPoolTimer = 0;
-    this.lastLampStateKey = '';
     this.lampBulbMats = [];
     this.windowMats = [this.indoMatPool.windowGlassMat];
     this.windowMatScales.set(this.indoMatPool.windowGlassMat, 0.72);
@@ -3487,15 +3370,9 @@ export class KampungEngine {
     this.extBatches.signBar.length = 0;
     this.extBatches.groundGlow.length = 0;
     this.extBatches.wallGlow.length = 0;
-    this.wetRoadMats = [];
-    this.wetRoadBaseRoughness = [];
-    this.wetRoadBaseColors = [];
     this.grassTuftInstA = null;
     this.grassTuftInstB = null;
     this.grassTuftMaxCount = 0;
-    this.riverWaterMat = null;
-    this.floodMesh = null;
-    this.floodMat = null;
     this.riverSegments = [];
     this.gotTrashGroups = [];
     this.kentonganMesh = null;
@@ -3529,12 +3406,8 @@ export class KampungEngine {
 
     // Walkable roads & alleys from MapDataset upgraded by `jalan` level (Lv 1-3)
     const jalanLv = this.facilityLevels.jalan;
-    const registerWetRoad = (mat: THREE.MeshPhysicalMaterial, baseRough: number) => {
-      this.wetRoadMats.push(mat);
-      this.wetRoadBaseRoughness.push(baseRough);
-      this.wetRoadBaseColors.push(mat.color.clone());
-      return mat;
-    };
+    const registerWetRoad = (mat: THREE.MeshPhysicalMaterial, baseRough: number) =>
+      this.env.registerWetRoad(mat, baseRough);
     const roadBaseR = jalanLv === 3 ? 0.92 : jalanLv === 2 ? 0.95 : 0.98;
     const roadMat = registerWetRoad(
       new THREE.MeshPhysicalMaterial({
@@ -3749,7 +3622,7 @@ export class KampungEngine {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    this.riverWaterMat = riverWaterMat;
+    this.env.riverWaterMat = riverWaterMat;
     const riverBedMat = new THREE.MeshStandardMaterial({
       color: 0x0e3340,
       roughness: 0.96,
@@ -4878,29 +4751,7 @@ export class KampungEngine {
     emitMarkBatch(kanstinDarkMats, curbBoxGeo, kanstinDarkMat, 0);
     emitMarkBatch(roadStudMats, curbBoxGeo, roadStudMat, 2);
 
-    // Evaluate drainage-to-river connectivity & create dynamic floodwater plane
-    this.drainageInfo = this.evaluateDrainageConnectivity();
-    const floodMat = new THREE.MeshPhysicalMaterial({
-      color: 0x3f6d88,
-      roughness: 0.14,
-      metalness: 0.05,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.08,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), floodMat);
-    floodMesh.rotation.x = -Math.PI / 2;
-    floodMesh.position.y = 0.02;
-    floodMesh.visible = false;
-    floodMesh.renderOrder = 2;
-    this.worldGroup.add(floodMesh);
-    this.floodMat = floodMat;
-    this.floodMesh = floodMesh;
-    this.lastFloodEmitKey = '';
+    this.env.setupFloodwater(this.worldGroup);
 
     const isCustomEmpty = this.map.source === 'custom_empty';
 
@@ -6330,7 +6181,7 @@ export class KampungEngine {
         const treeId = `auto_tree_h_${idx}`;
         if (this.overrides[treeId]?.demolished) continue;
         const [tx, tz, ts] = horizonTrees[idx];
-        const proxy = this.treeSystem.addTree({
+        const proxy = this.env.treeSystem.addTree({
           id: treeId,
           label: `Pohon #${idx + 1}`,
           species: pickTreeSpeciesFromSeed(idx + 100, false),
@@ -6342,7 +6193,7 @@ export class KampungEngine {
         this.buildingObjects.push(proxy);
       }
 
-      this.treeSystem.finalize(this.playerX, this.playerZ);
+      this.env.treeSystem.finalize(this.playerX, this.playerZ);
       this.flushExteriorLightInstances();
       this.applyTaskVisuals();
       this.applyLabelVisibility(true);
@@ -6607,7 +6458,7 @@ export class KampungEngine {
       this.worldGroup.add(got.group);
       this.buildingObjects.push(got.group);
       this.gotTrashGroups.push(got.trashGroup);
-      this.litterSystem.scatterGotCluster(
+      this.env.litterSystem.scatterGotCluster(
         idx,
         A[gid].x,
         A[gid].z,
@@ -6752,7 +6603,7 @@ export class KampungEngine {
     bananaSpots.forEach(([bx, bz, bh, br], idx) => {
       const pid = `prop_pisang_${idx + 1}`;
       if (this.overrides[pid]?.demolished) return;
-      const proxy = this.treeSystem.addTree({
+      const proxy = this.env.treeSystem.addTree({
         id: pid,
         label: `Pohon Pisang #${idx + 1}`,
         species: 'pisang',
@@ -6823,7 +6674,7 @@ export class KampungEngine {
       const treeId = `auto_tree_r_${idx}`;
       if (this.overrides[treeId]?.demolished) continue;
       const [tx, tz, ts] = treeRing[idx];
-      const proxy = this.treeSystem.addTree({
+      const proxy = this.env.treeSystem.addTree({
         id: treeId,
         label: `Pohon #${idx + 1}`,
         species: pickTreeSpeciesFromSeed(idx + 1, true),
@@ -6834,7 +6685,7 @@ export class KampungEngine {
       });
       this.buildingObjects.push(proxy);
     }
-    this.treeSystem.finalize(this.playerX, this.playerZ);
+    this.env.treeSystem.finalize(this.playerX, this.playerZ);
 
     // GPU-instanced garden system (rumpun rumput, kembang sepatu, bougenville, melati in pots/beds, <= 30m culling)
     {
@@ -6867,7 +6718,7 @@ export class KampungEngine {
         if (this.collidersCheckSlide(gx, gz)) continue;
         if (isOnAnyRoad(gx, gz, 0.65)) continue;
 
-        this.gardenSystem.addPlant({
+        this.env.gardenSystem.addPlant({
           plant: 'rumput',
           container: 'none',
           x: gx,
@@ -6893,7 +6744,7 @@ export class KampungEngine {
       ) => {
         if (this.collidersCheckSlide(gx, gz)) return false;
         if (isOnAnyRoad(gx, gz, 0.9)) return false;
-        this.gardenSystem.addPlant({
+        this.env.gardenSystem.addPlant({
           plant: flowerKinds[flowerIdx % flowerKinds.length],
           container,
           x: gx,
@@ -6950,7 +6801,7 @@ export class KampungEngine {
         tryAddGardenShrub(gx, gz, cont, r1 * Math.PI * 2, 0.88 + r2 * 0.28);
       }
 
-      this.gardenSystem.finalize(this.playerX, this.playerZ);
+      this.env.gardenSystem.finalize(this.playerX, this.playerZ);
 
       // Ambient scattered litter: heavy in corners, drain/road edges, and dry leaves under trees (<= 40m culling)
       const cornerSpots: Array<[number, number, number, number]> = [
@@ -6962,7 +6813,7 @@ export class KampungEngine {
         [A.musala.x + 4.0, A.musala.z + 2.6, 2.1, 6],
       ];
       cornerSpots.forEach(([cx, cz, rad, cnt], i) => {
-        this.litterSystem.scatterCornerCluster(cx, cz, rad, cnt, 8100 + i * 73, false);
+        this.env.litterSystem.scatterCornerCluster(cx, cz, rad, cnt, 8100 + i * 73, false);
       });
 
       // Roadside edges / curb litter
@@ -6980,18 +6831,18 @@ export class KampungEngine {
         const mx = (p0.x + p1.x) * 0.5;
         const mz = (p0.z + p1.z) * 0.5;
         const side = roadEdgeSeed % 2 === 0 ? 1 : -1;
-        this.litterSystem.scatterCornerCluster(mx + nx * hw * side, mz + nz * hw * side, 1.6, 5, roadEdgeSeed, false);
+        this.env.litterSystem.scatterCornerCluster(mx + nx * hw * side, mz + nz * hw * side, 1.6, 5, roadEdgeSeed, false);
         roadEdgeSeed += 41;
         if (roadEdgeSeed > 9700) break;
       }
 
       // Dry leaves around tree bases
       treeRing.forEach(([tx, tz], i) => {
-        this.litterSystem.scatterCornerCluster(tx, tz, 2.4, 7, 10200 + i * 59, true);
+        this.env.litterSystem.scatterCornerCluster(tx, tz, 2.4, 7, 10200 + i * 59, true);
       });
 
-      this.litterSystem.setGotCleaned(this.state.gotCleaned);
-      this.litterSystem.finalize(this.playerX, this.playerZ);
+      this.env.litterSystem.setGotCleaned(this.state.gotCleaned);
+      this.env.litterSystem.finalize(this.playerX, this.playerZ);
     }
 
     // Spawn 4 julid NPCs + Mba Sri
@@ -7074,7 +6925,7 @@ export class KampungEngine {
     if (this.paketMesh) dynamicNodes.add(this.paketMesh);
     if (this.motor1Mesh) dynamicNodes.add(this.motor1Mesh);
     if (this.motor2Mesh) dynamicNodes.add(this.motor2Mesh);
-    if (this.floodMesh) dynamicNodes.add(this.floodMesh);
+    if (this.env.floodMesh) dynamicNodes.add(this.env.floodMesh);
     for (const obj of this.buildingObjects) {
       if (dynamicNodes.has(obj)) continue;
       obj.traverse((child) => {
@@ -7104,172 +6955,6 @@ export class KampungEngine {
     }
   }
 
-  private initRainSystem() {
-    const count = this.isLowRamMobile ? 100 : this.isMobileDevice ? 200 : 420;
-    const positions = new Float32Array(count * 2 * 3);
-    for (let i = 0; i < count; i++) {
-      const rx = (Math.random() - 0.5) * 44;
-      const ry = Math.random() * 22;
-      const rz = (Math.random() - 0.5) * 44;
-      const idx = i * 6;
-      positions[idx] = rx;
-      positions[idx + 1] = ry;
-      positions[idx + 2] = rz;
-      positions[idx + 3] = rx + 0.14;
-      positions[idx + 4] = ry - 0.95;
-      positions[idx + 5] = rz + 0.08;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xcbe3f7,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    });
-    this.rainLines = new THREE.LineSegments(geo, mat);
-    this.rainLines.visible = false;
-    this.rainLines.frustumCulled = false;
-    this.rainTotalCount = count;
-    const rainRatio =
-      this.graphics.graphicsQuality === 'rendah' ? 0.42 : this.graphics.graphicsQuality === 'sedang' ? 0.72 : 1.0;
-    geo.setDrawRange(0, Math.max(20, Math.round(count * rainRatio)) * 2);
-    this.rainPositions = positions;
-    this.scene.add(this.rainLines);
-  }
-
-  private evaluateDrainageConnectivity(): {
-    hasRiver: boolean;
-    totalDrains: number;
-    connectedDrains: number;
-  } {
-    const drains = this.map.roads.filter((r) => {
-      if (r.kind !== 'saluran_air' || r.points.length < 2) return false;
-      const roadTargetId = r.id.startsWith('road_') ? r.id : `road_${r.id}`;
-      return !this.overrides[roadTargetId]?.demolished;
-    });
-    const hasRiver = this.riverSegments.length > 0;
-    if (!hasRiver || drains.length === 0) {
-      return { hasRiver, totalDrains: drains.length, connectedDrains: 0 };
-    }
-
-    const connected = new Array<boolean>(drains.length).fill(false);
-    const queue: number[] = [];
-
-    for (let i = 0; i < drains.length; i++) {
-      const pts = drains[i].points;
-      const touchesRiver = pts.some((p) =>
-        this.riverSegments.some(
-          (rs) => this.distPointToSegment(p.x, p.z, rs.ax, rs.az, rs.bx, rs.bz) <= rs.halfW + 8.0
-        )
-      );
-      if (touchesRiver) {
-        connected[i] = true;
-        queue.push(i);
-      }
-    }
-
-    // BFS propagation for linked drainage branches
-    while (queue.length > 0) {
-      const curIdx = queue.shift()!;
-      const curPts = drains[curIdx].points;
-      for (let j = 0; j < drains.length; j++) {
-        if (connected[j]) continue;
-        const otherPts = drains[j].points;
-        let linked = false;
-        for (const p of otherPts) {
-          for (let s = 0; s < curPts.length - 1; s++) {
-            if (
-              this.distPointToSegment(p.x, p.z, curPts[s].x, curPts[s].z, curPts[s + 1].x, curPts[s + 1].z) <= 6.5
-            ) {
-              linked = true;
-              break;
-            }
-          }
-          if (linked) break;
-        }
-        if (linked) {
-          connected[j] = true;
-          queue.push(j);
-        }
-      }
-    }
-
-    return {
-      hasRiver,
-      totalDrains: drains.length,
-      connectedDrains: connected.filter(Boolean).length,
-    };
-  }
-
-  private updateRain(dt: number) {
-    if (!this.rainLines || !this.rainPositions) return;
-    const cond = this.state.weatherCondition ?? 'cerah';
-    const isRain = cond === 'hujan' || cond === 'deras';
-    const isHeavy = cond === 'deras';
-    this.rainLines.visible = isRain;
-
-    // Update dynamic floodwater depending on rain + river-connected drainage
-    // Flooding only appears once a river has been created and lacks connected drains.
-    const needsFlood =
-      isRain && this.drainageInfo.hasRiver && this.drainageInfo.connectedDrains === 0;
-    const targetFloodLevel = needsFlood ? (isHeavy ? 0.25 : 0.17) : 0;
-    this.floodLevel = THREE.MathUtils.lerp(
-      this.floodLevel,
-      targetFloodLevel,
-      Math.min(1, dt * (needsFlood ? 0.35 : 0.65))
-    );
-    this.floodActive = needsFlood && this.floodLevel > 0.04;
-    if (this.floodMesh && this.floodMat) {
-      const visible = this.floodLevel > 0.015;
-      this.floodMesh.visible = visible;
-      if (visible) {
-        this.floodMesh.position.y = this.floodLevel;
-        this.floodMat.opacity = Math.min(isHeavy ? 0.54 : 0.42, this.floodLevel * 2.15);
-      }
-    }
-    const emitKey = `${isRain ? 1 : 0}:${needsFlood ? 1 : 0}:${this.drainageInfo.hasRiver ? 1 : 0}:${this.drainageInfo.connectedDrains}:${this.drainageInfo.totalDrains}`;
-    if (emitKey !== this.lastFloodEmitKey) {
-      this.lastFloodEmitKey = emitKey;
-      this.callbacks.onFloodChange?.({
-        raining: isRain,
-        flooded: needsFlood,
-        hasRiver: this.drainageInfo.hasRiver,
-        totalDrains: this.drainageInfo.totalDrains,
-        connectedDrains: this.drainageInfo.connectedDrains,
-      });
-    }
-
-    if (!isRain) return;
-
-    const mat = this.rainLines.material as THREE.LineBasicMaterial;
-    mat.opacity = isHeavy ? 0.58 : 0.36;
-    const dropLen = isHeavy ? 1.4 : 0.9;
-    const speed = isHeavy ? 28 : 20;
-    const windX = isHeavy ? 3.8 : 2.1;
-
-    this.rainLines.position.set(this.playerX, 0, this.playerZ);
-    const pos = this.rainPositions;
-    for (let i = 0; i < pos.length; i += 6) {
-      let x = pos[i] + windX * dt;
-      let y = pos[i + 1] - speed * dt;
-      let z = pos[i + 2];
-      if (y < 0) {
-        y = 20 + Math.random() * 4;
-        x = (Math.random() - 0.5) * 44;
-        z = (Math.random() - 0.5) * 44;
-      }
-      if (x > 22) x -= 44;
-      if (x < -22) x += 44;
-      pos[i] = x;
-      pos[i + 1] = y;
-      pos[i + 2] = z;
-      pos[i + 3] = x + windX * 0.055;
-      pos[i + 4] = y - dropLen;
-      pos[i + 5] = z + 0.06;
-    }
-    (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-  }
 
   public setCustomTrafficVehicles(list: CustomTrafficVehicleSpec[]) {
     const sig = list
@@ -7817,12 +7502,12 @@ export class KampungEngine {
         inst.group.visible = false;
       }
       const dist = Math.hypot(this.playerX - inst.slot.x, this.playerZ - inst.slot.z);
-      inst.update(elapsed, dt, dist, this.lastNightFactor, isRain);
+      inst.update(elapsed, dt, dist, this.env.lastNightFactor, isRain);
     }
     if (this.adTransformPreview) {
       const ap = this.adTransformPreview;
       const dist = Math.hypot(this.playerX - ap.slot.x, this.playerZ - ap.slot.z);
-      ap.instance.update(elapsed, dt, dist, this.lastNightFactor, isRain);
+      ap.instance.update(elapsed, dt, dist, this.env.lastNightFactor, isRain);
     }
   }
 
@@ -8244,7 +7929,7 @@ export class KampungEngine {
     this.gotTrashGroups.forEach((tg, i) => {
       tg.visible = !this.state.gotCleaned[i];
     });
-    this.litterSystem.setGotCleaned(this.state.gotCleaned);
+    this.env.litterSystem.setGotCleaned(this.state.gotCleaned);
     if (this.jemuranClothes) {
       this.jemuranClothes.visible = !this.state.jemuranDone && !stolen.has('jemuran');
     }
@@ -8519,390 +8204,6 @@ export class KampungEngine {
     return best ? (best as { dist: number; prompt: InteractionPrompt }).prompt : null;
   }
 
-  private getSunriseSunsetLampFactor(minutes: number): number {
-    const m = ((minutes % 1440) + 1440) % 1440;
-    const sunrise = this.state.sunriseMinutes ?? 5 * 60 + 25;
-    const sunset = this.state.sunsetMinutes ?? 17 * 60 + 45;
-    const ramp = 15;
-    if (m >= sunset + ramp || m < sunrise - ramp) return 1.0;
-    if (m >= sunset - ramp && m < sunset + ramp) {
-      return (m - (sunset - ramp)) / (ramp * 2);
-    }
-    if (m >= sunrise - ramp && m < sunrise + ramp) {
-      return 1.0 - (m - (sunrise - ramp)) / (ramp * 2);
-    }
-    return 0.0;
-  }
-
-  private getActiveHorizonCoords(): { lat: number; lon: number } {
-    const override = this.state.debugOverrideCoords;
-    if (override && Number.isFinite(override.lat) && Number.isFinite(override.lon)) {
-      return override;
-    }
-    const lat = this.state.regionLat ?? this.map.center.lat;
-    const lon = this.state.regionLon ?? this.map.center.lon;
-    if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      return { lat, lon };
-    }
-    return { lat: -7.98, lon: 112.63 };
-  }
-
-  private updateLighting(dt: number, elapsed: number) {
-    const coords = this.getActiveHorizonCoords();
-    this.horizonMountains.setLocation(coords.lat, coords.lon);
-
-    // Refresh real SunCalc sun & moon ephemeris ~every 2s (zero frame cost)
-    this.sunCalcTimer += dt;
-    if (this.sunCalcTimer >= 2.0) {
-      this.sunCalcTimer = 0;
-      const now = new Date();
-      const sunPos = SunCalc.getPosition(now, coords.lat, coords.lon);
-      const moonPos = SunCalc.getMoonPosition(now, coords.lat, coords.lon);
-      const moonIllum = SunCalc.getMoonIllumination(now);
-
-      const sunHoriz = Math.cos(sunPos.altitude);
-      _sunDirRealTmp
-        .set(
-          -sunHoriz * Math.sin(sunPos.azimuth),
-          Math.sin(sunPos.altitude),
-          sunHoriz * Math.cos(sunPos.azimuth)
-        )
-        .normalize();
-
-      const moonHoriz = Math.cos(moonPos.altitude);
-      _moonDirRealTmp
-        .set(
-          -moonHoriz * Math.sin(moonPos.azimuth),
-          Math.sin(moonPos.altitude),
-          moonHoriz * Math.cos(moonPos.azimuth)
-        )
-        .normalize();
-
-      this.cachedSunAltDeg = (sunPos.altitude * 180) / Math.PI;
-      this.cachedSunAzDeg = (((sunPos.azimuth + Math.PI) * 180) / Math.PI + 360) % 360;
-      this.cachedMoonAltDeg = (moonPos.altitude * 180) / Math.PI;
-      this.cachedMoonAzDeg = (((moonPos.azimuth + Math.PI) * 180) / Math.PI + 360) % 360;
-      this.cachedMoonPhase = moonIllum.phase;
-    }
-
-    // Derive sky lighting seamlessly from actual SunCalc solar altitude
-    const sunAltDeg = this.cachedSunAltDeg;
-    const nightFactor = THREE.MathUtils.clamp((1.5 - sunAltDeg) / 9.5, 0, 1);
-    const eveningFactor = Math.max(0, 1 - Math.abs(sunAltDeg - 4) / 11);
-    let timeBucket = 'morning';
-
-    if (nightFactor >= 0.96) {
-      _skyTmp.copy(_skyNight);
-      _zenithTmp.copy(_zenithNight);
-      _cloudTmp.copy(_cloudNight);
-      _cloudShadowTmp.copy(_cloudShadowNight);
-      _sunTmp.copy(_sunNight);
-      this.sunLight.intensity = 1.15;
-      _sunOffsetTmp.set(
-        _moonDirRealTmp.x * 36,
-        Math.max(18, Math.abs(_moonDirRealTmp.y) * 38),
-        _moonDirRealTmp.z * 36
-      );
-      timeBucket = 'night';
-    } else if (sunAltDeg < 18) {
-      const t = THREE.MathUtils.clamp((sunAltDeg + 8) / 26, 0, 1);
-      _skyTmp.copy(_skyNight).lerp(_skyEvening, Math.min(1, t * 1.45));
-      if (t > 0.55) {
-        _skyTmp.lerp(_skyMorning, (t - 0.55) / 0.45);
-      }
-      _zenithTmp.copy(_zenithNight).lerp(_zenithEvening, Math.min(1, t * 1.35));
-      if (t > 0.55) {
-        _zenithTmp.lerp(_zenithMorning, (t - 0.55) / 0.45);
-      }
-      _cloudTmp.copy(_cloudNight).lerp(_cloudEvening, Math.min(1, t * 1.4));
-      _cloudShadowTmp.copy(_cloudShadowNight).lerp(_cloudShadowDay, t);
-      _sunTmp.copy(_sunNight).lerp(_sunEvening, Math.min(1, t * 1.5));
-      this.sunLight.intensity = THREE.MathUtils.lerp(0.68, 2.25, t);
-      _sunOffsetTmp.set(
-        _sunDirRealTmp.x * 42,
-        Math.max(13, Math.abs(_sunDirRealTmp.y) * 42),
-        _sunDirRealTmp.z * 42
-      );
-      timeBucket = t > 0.5 ? 'morning' : 'evening';
-    } else {
-      const noonT = THREE.MathUtils.clamp((sunAltDeg - 18) / 50, 0, 1);
-      _skyTmp.copy(_skyMorning).lerp(_skyNoon, noonT);
-      _zenithTmp.copy(_zenithMorning).lerp(_zenithNoon, noonT);
-      _cloudTmp.copy(_cloudDay);
-      _cloudShadowTmp.copy(_cloudShadowDay);
-      _sunTmp.copy(_sunWarm);
-      this.sunLight.intensity = 2.25 + noonT * 0.42;
-      _sunOffsetTmp.set(
-        _sunDirRealTmp.x * 42,
-        Math.max(18, _sunDirRealTmp.y * 44),
-        _sunDirRealTmp.z * 42
-      );
-      timeBucket = noonT > 0.45 ? 'noon' : 'morning';
-    }
-
-    const cond = this.state.weatherCondition ?? 'cerah';
-    const isRain = cond === 'hujan' || cond === 'deras';
-    const isOvercast = cond === 'mendung';
-    const cloudCover01 = THREE.MathUtils.clamp(
-      (this.state.cloudCover ?? (isRain ? 92 : isOvercast ? 70 : 30)) / 100,
-      0,
-      1
-    );
-    const windKmh = Math.max(0, this.state.windKmh ?? 6);
-    this.cloudDrift += dt * (0.002 + Math.min(60, windKmh) * 0.0014);
-    let targetRain = 0;
-
-    if (isRain) {
-      targetRain = cond === 'deras' ? 1.0 : 0.72;
-      // Keep rainy daytime bright light-grey (never dark like night)
-      _skyTmp.copy(_skyRainDay).lerp(_skyRainNight, nightFactor);
-      _zenithTmp.copy(_zenithRainDay).lerp(_zenithNight, nightFactor);
-      _cloudTmp.copy(_cloudRain).lerp(_cloudNight, nightFactor * 0.72);
-      _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.72);
-      this.sunLight.intensity *= cond === 'deras' ? 0.56 : 0.68;
-      const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 58, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 280, Math.min(1, dt * 1.5));
-      timeBucket = nightFactor > 0.5 ? 'rain_night' : 'rain_day';
-    } else if (isOvercast) {
-      _skyTmp.copy(_skyOvercastDay).lerp(_skyOvercastNight, nightFactor);
-      _zenithTmp.copy(_zenithOvercastDay).lerp(_zenithNight, nightFactor);
-      _cloudTmp.copy(_cloudRain).lerp(_cloudNight, nightFactor * 0.65);
-      _cloudShadowTmp.copy(_cloudShadowRain).lerp(_cloudShadowNight, nightFactor * 0.5);
-      this.sunLight.intensity *= 0.6;
-      const fog = this.scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(fog.near, 72, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, 320, Math.min(1, dt * 1.5));
-      timeBucket = nightFactor > 0.5 ? 'overcast_night' : 'overcast_day';
-    } else {
-      const fog = this.scene.fog as THREE.Fog;
-      const baseNear = THREE.MathUtils.lerp(96 - eveningFactor * 20, 62, nightFactor);
-      const baseFar = THREE.MathUtils.lerp(430 - eveningFactor * 80, 290, nightFactor);
-      fog.near = THREE.MathUtils.lerp(fog.near, baseNear, Math.min(1, dt * 1.5));
-      fog.far = THREE.MathUtils.lerp(fog.far, baseFar, Math.min(1, dt * 1.5));
-    }
-
-    (this.scene.background as THREE.Color).lerp(_skyTmp, Math.min(1, dt * 2.5));
-    (this.scene.fog as THREE.Fog).color.copy(this.scene.background as THREE.Color);
-    this.sunLight.color.copy(_sunTmp);
-    // Soften directional shadow penumbra at dawn/dusk/night for natural daylight feel
-    if (this.sunLight.castShadow) {
-      const targetShadowRadius =
-        this.graphics.graphicsQuality === 'tinggi'
-          ? THREE.MathUtils.lerp(2.4 + eveningFactor * 1.3, 4.2, nightFactor)
-          : THREE.MathUtils.lerp(1.9 + eveningFactor * 0.9, 3.0, nightFactor);
-      this.sunLight.shadow.radius = THREE.MathUtils.damp(
-        this.sunLight.shadow.radius,
-        targetShadowRadius,
-        3,
-        dt
-      );
-    }
-
-    // Move sun shadow frustum in exact shadow-texel increments to eliminate shadow swimming
-    const texelSize = (this.graphics.shadowFrustumHalf * 2) / Math.max(1, this.graphics.shadowMapRes);
-    const sx = Math.round(this.playerX / texelSize) * texelSize;
-    const sz = Math.round(this.playerZ / texelSize) * texelSize;
-    this.sunLight.target.position.set(sx, 0, sz);
-    this.sunLight.position.set(sx + _sunOffsetTmp.x, _sunOffsetTmp.y, sz + _sunOffsetTmp.z);
-    this.sunLight.target.updateMatrixWorld();
-
-    // Rim backlight opposite the sun/moon for crisp 3D silhouette depth
-    this.rimLight.position.set(sx - _sunOffsetTmp.x * 0.75, Math.max(14, _sunOffsetTmp.y * 0.6), sz - _sunOffsetTmp.z * 0.75);
-    this.rimLight.color.lerp(nightFactor > 0.5 ? _hemiSkyNight : isRain ? _hemiSkyRain : _hemiSkyDay, Math.min(1, dt * 2));
-    this.rimLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.3 : 0.44 + eveningFactor * 0.14,
-      0.52,
-      nightFactor
-    );
-
-    // Dynamic ambient + sky/ground hemisphere fill so night stays blue-night & rainy day stays bright grey
-    this.ambientLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.28 : 0.1,
-      isRain ? 0.40 : 0.48,
-      nightFactor
-    );
-    _hemiSkyTmp.copy(isRain ? _hemiSkyRain : _hemiSkyDay).lerp(_hemiSkyNight, nightFactor);
-    _hemiGroundTmp.copy(isRain ? _hemiGroundRain : _hemiGroundDay).lerp(_hemiGroundNight, nightFactor);
-    this.hemiLight.color.lerp(_hemiSkyTmp, Math.min(1, dt * 2.2));
-    this.hemiLight.groundColor.lerp(_hemiGroundTmp, Math.min(1, dt * 2.2));
-    this.hemiLight.intensity = THREE.MathUtils.lerp(
-      isRain ? 0.96 : isOvercast ? 0.82 : 0.88,
-      isRain ? 0.78 : 0.96,
-      nightFactor
-    );
-    // Soft fill light following player character at night/rain for crystal readability
-    this.playerFillLight.position.set(this.playerX, this.playerY + 2.7, this.playerZ);
-    const targetPlayerFill = isRain ? Math.max(2.2, nightFactor * 4.8) : nightFactor * 4.5;
-    this.playerFillLight.intensity = THREE.MathUtils.lerp(
-      this.playerFillLight.intensity,
-      targetPlayerFill,
-      Math.min(1, dt * 3.0)
-    );
-    const targetEnvIntensity = THREE.MathUtils.lerp(
-      isRain ? 0.52 : 0.48,
-      0.52,
-      nightFactor
-    );
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(
-      this.scene.environmentIntensity,
-      targetEnvIntensity,
-      Math.min(1, dt * 1.6)
-    );
-    const targetExposure = isRain
-      ? THREE.MathUtils.lerp(1.16, 1.06, nightFactor)
-      : 1.04 + eveningFactor * 0.03 + nightFactor * 0.12;
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
-      this.renderer.toneMappingExposure,
-      targetExposure,
-      Math.min(1, dt * 1.8)
-    );
-    _groundTmp.copy(_groundDay).lerp(_groundNight, nightFactor);
-
-    // Sync lightweight sky dome uniforms (SunCalc sun/moon + wind-driven cloud_cover)
-    const su = this.skyDome.uniforms;
-    su.uHorizonColor.value.copy(this.scene.background as THREE.Color);
-    su.uZenithColor.value.lerp(_zenithTmp, Math.min(1, dt * 2.5));
-    su.uGroundColor.value.lerp(_groundTmp, Math.min(1, dt * 2.5));
-    su.uSunDir.value.copy(_sunDirRealTmp);
-    su.uSunColor.value.copy(_sunTmp);
-    su.uMoonDir.value.copy(_moonDirRealTmp);
-    su.uMoonPhase.value = this.cachedMoonPhase;
-    su.uCloudColor.value.lerp(_cloudTmp, Math.min(1, dt * 2.5));
-    su.uCloudShadowColor.value.lerp(_cloudShadowTmp, Math.min(1, dt * 2.5));
-    su.uCloudCoverage.value = THREE.MathUtils.lerp(
-      su.uCloudCoverage.value,
-      cloudCover01,
-      Math.min(1, dt * 1.4)
-    );
-    su.uCloudDrift.value = this.cloudDrift;
-    su.uNightFactor.value = nightFactor;
-    su.uRainFactor.value = THREE.MathUtils.lerp(su.uRainFactor.value, targetRain, Math.min(1, dt * 1.5));
-    su.uTime.value = elapsed;
-    this.skyDome.mesh.position.set(this.camera.position.x, this.camera.position.y, this.camera.position.z);
-
-    // Sync real-terrain 3-layer mountain silhouettes (centered on camera so angles stay exact)
-    this.horizonMountains.update(
-      this.camera.position,
-      _sunDirRealTmp,
-      _sunTmp,
-      this.scene.background as THREE.Color,
-      nightFactor,
-      su.uRainFactor.value
-    );
-    _sunDirTmp.copy(_sunDirRealTmp);
-
-    // Refresh PMREM environment map aligned with the actual sun direction when bucket shifts
-    if (timeBucket !== this.envBucket) {
-      this.envBucket = timeBucket;
-      const oldRt = this.envTarget;
-      this.envTarget = buildSkyEnvironmentTexture(
-        this.pmrem,
-        _zenithTmp,
-        _skyTmp,
-        _groundTmp,
-        _sunTmp,
-        this.sunLight.intensity,
-        _sunDirTmp
-      );
-      this.scene.environment = this.envTarget.texture;
-      oldRt?.dispose();
-    }
-
-    // Subtle damp-road darkening during rain without water-like mirror glare
-    const targetWet = isRain ? (cond === 'deras' ? 1.0 : 0.72) : 0.0;
-    if (Math.abs(targetWet - this.roadWetness) > 0.002) {
-      this.roadWetness = THREE.MathUtils.lerp(this.roadWetness, targetWet, Math.min(1, dt * 0.9));
-      const darken = THREE.MathUtils.lerp(1.0, 0.8, this.roadWetness);
-      for (let i = 0; i < this.wetRoadMats.length; i++) {
-        const m = this.wetRoadMats[i];
-        const baseR = this.wetRoadBaseRoughness[i];
-        const baseCol = this.wetRoadBaseColors[i];
-        if (baseCol) {
-          m.color.setRGB(baseCol.r * darken, baseCol.g * darken, baseCol.b * darken);
-        }
-        m.roughness = THREE.MathUtils.lerp(baseR, Math.max(0.68, baseR - 0.18), this.roadWetness);
-        m.clearcoat = THREE.MathUtils.lerp(0.0, 0.12, this.roadWetness);
-        m.clearcoatRoughness = THREE.MathUtils.lerp(0.9, 0.58, this.roadWetness);
-        m.envMapIntensity = THREE.MathUtils.lerp(0.42, 0.65, this.roadWetness);
-      }
-    }
-    if (this.riverWaterMat) {
-      this.riverWaterMat.envMapIntensity = isRain ? 1.35 : 1.85;
-    }
-
-    // Atmospheric particles (sunlit dust / night fireflies / rain mist)
-    this.atmosphereParticles.update(
-      elapsed,
-      dt,
-      this.playerX,
-      this.playerZ,
-      nightFactor,
-      isRain,
-      isOvercast
-    );
-
-    // Animated sprite-sequence steam/smoke wisps (warung, bakso cart, damaged facilities)
-    this.updateSteamParticles(dt, elapsed);
-
-    // Instanced trees wind sway shader uniform & 3-tier distance LOD
-    this.treeSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
-
-    // Instanced garden wind sway & strict 30m distance culling
-    this.gardenSystem.update(elapsed, this.playerX, this.playerZ, dt, this.state.windKmh ?? 12);
-
-    // Instanced litter strict 40m distance culling
-    this.litterSystem.update(this.playerX, this.playerZ, dt);
-
-    this.graphics.updateGradingAndBloom(
-      dt,
-      elapsed,
-      isRain,
-      isOvercast,
-      nightFactor,
-      eveningFactor,
-      targetRain
-    );
-
-    // Street lights strictly follow Open-Meteo sunrise/sunset schedule (+ slight boost during rain)
-    const kasBonus = THREE.MathUtils.clamp(this.state.kasRT01 / 120000, 0.65, 1.35);
-    const lampUpgradeBonus =
-      this.facilityLevels.penerangan === 3 ? 1.55 : this.facilityLevels.penerangan === 2 ? 1.25 : 1.0;
-    const scheduleLamp = this.getSunriseSunsetLampFactor(this.state.minutes);
-    const lampFactor = isRain ? Math.max(scheduleLamp, 0.35) : scheduleLamp;
-    const targetLamp = lampFactor * 18 * kasBonus * lampUpgradeBonus;
-    this.updateNightLightPool(dt, targetLamp);
-    const lampStateKey = `${lampFactor.toFixed(3)}_${kasBonus.toFixed(3)}_${lampUpgradeBonus.toFixed(2)}`;
-    if (lampStateKey !== this.lastLampStateKey) {
-      this.lastLampStateKey = lampStateKey;
-      for (const bm of this.lampBulbMats) {
-        const bScale = this.lampBulbScales.get(bm) ?? 1.0;
-        bm.emissiveIntensity = (0.1 + lampFactor * 2.2 * kasBonus * lampUpgradeBonus) * bScale;
-      }
-      for (const wm of this.windowMats) {
-        const wScale = this.windowMatScales.get(wm) ?? 1.0;
-        wm.emissiveIntensity = (0.06 + lampFactor * 1.22) * wScale;
-      }
-    }
-    // Update exterior porch / gate / sign-board lights strictly on 17:30–05:30 schedule
-    this.updateExteriorLights(dt);
-    // Forehead LED Headlamp (auto at dusk/night/rain, or manually forced ON/OFF; cone removed)
-    const hm = this.state.headlampMode ?? 'auto';
-    const isPlaying = this.state.screen === 'playing';
-    const isDarkOrRain = nightFactor > 0.3 || isRain;
-    const headlampLit = isPlaying && (hm === 'on' || (hm === 'auto' && isDarkOrRain));
-    const headlampStrength = headlampLit ? (isDarkOrRain ? 1.0 : 0.42) : 0;
-    if (this.playerRig?.headlampCone) {
-      this.playerRig.headlampCone.visible = false;
-    }
-    if (this.playerRig?.headlampSpot) {
-      this.playerRig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
-    }
-    if (this.playerRig?.headlampLensMat) {
-      this.playerRig.headlampLensMat.emissiveIntensity = headlampLit ? 2.4 : 0.08;
-    }
-    this.lastNightFactor = nightFactor;
-  }
 
   private tick = () => {
     if (this.disposed) return;
@@ -8919,11 +8220,11 @@ export class KampungEngine {
         this.ensurePlayerUnstuck(true);
       }
 
-      this.updateLighting(dt, elapsed);
-      this.updateRain(dt);
+      this.env.updateLighting(dt, elapsed);
+      this.env.updateRain(dt);
       const isRainNow =
         this.state.weatherCondition === 'hujan' || this.state.weatherCondition === 'deras';
-      this.updateTraffic(dt, this.lastNightFactor, isRainNow);
+      this.updateTraffic(dt, this.env.lastNightFactor, isRainNow);
       this.syncDamageMarkers(elapsed);
       this.syncAdSlots(elapsed, dt, isRainNow);
 
@@ -8936,7 +8237,7 @@ export class KampungEngine {
         this.cachedSurface = env.surface;
         audio.updateAmbience(ambDt, {
           active: this.state.screen === 'playing',
-          nightFactor: this.lastNightFactor,
+          nightFactor: this.env.lastNightFactor,
           minutes: this.state.minutes,
           weather: this.state.weatherCondition ?? 'cerah',
           riverProximity: env.riverProximity,
@@ -9276,7 +8577,7 @@ export class KampungEngine {
         }
 
         const prof = ROLES_BY_ID[this.playerRole];
-        const floodSlow = this.floodActive ? 0.78 : 1;
+        const floodSlow = this.env.floodActive ? 0.78 : 1;
         targetSpeed =
           prof.costume.moveSpeed *
           (isSprinting ? prof.costume.sprintMultiplier : 1) *
@@ -9712,15 +9013,7 @@ export class KampungEngine {
           this.horizonDebugTimer = 0;
           const cw = this.container.clientWidth || window.innerWidth || 390;
           const ch = this.container.clientHeight || window.innerHeight || 720;
-          const frame = this.horizonMountains.getDebugFrame(
-            this.camera,
-            cw,
-            ch,
-            this.cachedSunAltDeg,
-            this.cachedSunAzDeg,
-            this.cachedMoonAltDeg,
-            this.cachedMoonAzDeg
-          );
+          const frame = this.env.getHorizonDebugFrame(this.camera, cw, ch);
           this.callbacks.onHorizonDebugFrame?.(frame);
         }
       } else if (this.prevHorizonDebug) {
@@ -10048,16 +9341,7 @@ export class KampungEngine {
     }
     this.peerMeshes.clear();
     disposeUnusedPresetAssets(true);
-    this.skyDome.dispose();
-    this.horizonMountains.dispose();
-    this.atmosphereParticles.dispose();
-    this.scene.remove(this.treeSystem.group, this.treeSystem.proxyGroup);
-    this.treeSystem.dispose();
-    this.scene.remove(this.gardenSystem.group);
-    this.gardenSystem.dispose();
-    this.scene.remove(this.litterSystem.group);
-    this.litterSystem.dispose();
-    this.envTarget?.dispose();
+    this.env.dispose();
     this.graphics.dispose();
     this.textures.dispose();
     this.indoMatPool.dispose();
@@ -10078,7 +9362,7 @@ export class KampungEngine {
     this.extSignBarGeo?.dispose();
     this.extGroundGlowGeo?.dispose();
     this.extWallGlowGeo?.dispose();
-    this.pmrem.dispose();
+    this.env.disposePmrem();
     disposeNonSharedResources(this.scene);
     this.renderer.dispose();
     try {
