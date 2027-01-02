@@ -1703,6 +1703,157 @@ export class GlobalStateDO extends DurableObject {
       return jsonResponse({ ok: true, models: next });
     }
 
+    // Active custom character GLB (public GET, strictly admin-only POST/DELETE)
+    if (path === '/custom-character' && request.method === 'GET') {
+      const raw = this.getKv('custom_character');
+      let config: Record<string, unknown> | null = null;
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && typeof parsed.modelUrl === 'string') {
+            config = parsed as Record<string, unknown>;
+          }
+        } catch {
+          config = null;
+        }
+      }
+      return jsonResponse({ ok: true, config }, 200, { 'Cache-Control': 'no-store' });
+    }
+
+    if (path === '/custom-character' && request.method === 'POST') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengatur karakter .glb.', 401);
+      }
+      const parsed = await readJsonBody(request, 32 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const body = parsed.data;
+      const rawUrl = typeof body.modelUrl === 'string' ? body.modelUrl.trim() : '';
+      const localRe = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/;
+      let cleanUrl: string | null = null;
+      if (localRe.test(rawUrl)) {
+        cleanUrl = rawUrl;
+      } else {
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol === 'https:' && !u.username && !u.password && /\.glb$/i.test(u.pathname)) {
+            cleanUrl = u.toString();
+          }
+        } catch {
+          cleanUrl = null;
+        }
+      }
+      if (!cleanUrl) {
+        return jsonError(
+          'URL model karakter harus hasil unggahan server atau tautan HTTPS .glb yang valid.',
+          400
+        );
+      }
+
+      let prev: Record<string, unknown> | null = null;
+      const prevRaw = this.getKv('custom_character');
+      if (prevRaw) {
+        try {
+          const p = JSON.parse(prevRaw);
+          if (p && typeof p === 'object') prev = p as Record<string, unknown>;
+        } catch {
+          prev = null;
+        }
+      }
+
+      const rawRot = Number(body.rotDeg ?? prev?.rotDeg ?? 0);
+      const rotDeg: 0 | 90 | 180 | 270 =
+        rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
+      const rawH = Number(body.targetHeight ?? prev?.targetHeight ?? 1.65);
+      const targetHeight = Number.isFinite(rawH)
+        ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
+        : 1.65;
+      const toStrList = (arr: unknown, fallback: unknown, max: number): string[] => {
+        const src = Array.isArray(arr) ? arr : Array.isArray(fallback) ? fallback : [];
+        return Array.from(
+          new Set(
+            src
+              .filter((x): x is string => typeof x === 'string')
+              .map((s) => s.trim().slice(0, 64))
+              .filter(Boolean)
+          )
+        ).slice(0, max);
+      };
+
+      const next = {
+        modelUrl: cleanUrl,
+        label: String(body.label ?? prev?.label ?? '').trim().slice(0, 40) || 'Model Upload',
+        fileName:
+          String(body.fileName ?? prev?.fileName ?? 'karakter.glb').trim().slice(0, 80) ||
+          'karakter.glb',
+        sizeBytes: Math.max(0, Math.floor(Number(body.sizeBytes ?? prev?.sizeBytes ?? 0) || 0)),
+        rotDeg,
+        targetHeight,
+        updatedAt: Date.now(),
+        clipNames: toStrList(body.clipNames, prev?.clipNames, 24),
+        nodeNames: toStrList(body.nodeNames, prev?.nodeNames, 64),
+        materialNames: toStrList(body.materialNames, prev?.materialNames, 32),
+      };
+      this.setKv('custom_character', JSON.stringify(next));
+
+      const prevUrl = typeof prev?.modelUrl === 'string' ? prev.modelUrl : '';
+      if (prevUrl && prevUrl !== next.modelUrl) {
+        const localMatch = localRe.exec(prevUrl);
+        if (localMatch) {
+          let inCatalog = false;
+          const catRaw = this.getKv('custom_models');
+          if (catRaw) {
+            try {
+              const arr = JSON.parse(catRaw);
+              if (Array.isArray(arr)) inCatalog = arr.some((m) => m?.url === prevUrl);
+            } catch {
+              inCatalog = false;
+            }
+          }
+          if (!inCatalog) {
+            this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
+            this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
+          }
+        }
+      }
+
+      return jsonResponse({ ok: true, config: next });
+    }
+
+    if (path === '/custom-character' && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghapus karakter .glb.', 401);
+      }
+      const prevRaw = this.getKv('custom_character');
+      let prevUrl = '';
+      if (prevRaw) {
+        try {
+          const p = JSON.parse(prevRaw) as { modelUrl?: unknown };
+          if (typeof p?.modelUrl === 'string') prevUrl = p.modelUrl;
+        } catch {
+          prevUrl = '';
+        }
+      }
+      this.setKv('custom_character', 'null');
+      const localMatch = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/.exec(prevUrl);
+      if (localMatch) {
+        let inCatalog = false;
+        const catRaw = this.getKv('custom_models');
+        if (catRaw) {
+          try {
+            const arr = JSON.parse(catRaw);
+            if (Array.isArray(arr)) inCatalog = arr.some((m) => m?.url === prevUrl);
+          } catch {
+            inCatalog = false;
+          }
+        }
+        if (!inCatalog) {
+          this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
+          this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
+        }
+      }
+      return jsonResponse({ ok: true, config: null });
+    }
+
     return jsonError('Not found', 404);
   }
 }
