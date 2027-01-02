@@ -270,6 +270,8 @@ export function sanitizeAppearance(
     const hair = cleanNode(cp.hair);
     const top = cleanNode(cp.top);
     const bottom = cleanNode(cp.bottom);
+    const headwear = cleanNode(cp.headwear);
+    const mustache = typeof cp.mustache === 'boolean' ? cp.mustache : undefined;
     const hairColor = cleanHex(cp.hairColor);
     const hijabColor = cleanHex(cp.hijabColor);
     const shirtColor = cleanHex(cp.shirtColor);
@@ -283,6 +285,8 @@ export function sanitizeAppearance(
     if (hair) nextParts.hair = hair;
     if (top) nextParts.top = top;
     if (bottom) nextParts.bottom = bottom;
+    if (headwear) nextParts.headwear = headwear;
+    if (mustache !== undefined) nextParts.mustache = mustache;
     if (hairColor) nextParts.hairColor = hairColor;
     if (hijabColor) nextParts.hijabColor = hijabColor;
     if (shirtColor) nextParts.shirtColor = shirtColor;
@@ -365,6 +369,8 @@ export function appearanceSignature(a?: CharacterAppearance): string {
           a.customParts.hair ?? '',
           a.customParts.top ?? '',
           a.customParts.bottom ?? '',
+          a.customParts.headwear ?? '',
+          a.customParts.mustache === false ? '0' : a.customParts.mustache === true ? '1' : '',
           a.customParts.hairColor ?? '',
           a.customParts.hijabColor ?? '',
           a.customParts.shirtColor ?? '',

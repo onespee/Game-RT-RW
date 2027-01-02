@@ -537,6 +537,8 @@ export interface CustomGlbPartsConfig {
   hair?: string;
   top?: string;
   bottom?: string;
+  headwear?: string;
+  mustache?: boolean;
   hairColor?: string;
   hijabColor?: string;
   shirtColor?: string;

@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { CharacterGender, CharacterPresetId, CustomGlbPartsConfig } from './types';
 import type { CharacterRig } from './models';
 import {
+  BAPAK_ATLAS_PETAK,
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_GLB_DEFAULT_HEIGHT,
   CUSTOM_GLB_PRESET_ID,
@@ -13,9 +14,10 @@ import {
   MBAH_KUNG_COLOR_SLOTS,
   MBAH_KUNG_TILE_SIZE,
   computeCustomCharTintRgb,
-  isMbahKungAtlasCharacter,
+  getAtlasCharacterKind,
   loadCustomGlbMetaById,
   matchPasangWarnaSlot,
+  resolveBapakParts,
   resolveCustomPartsForGlb,
   type CustomGlbMeta,
 } from './customCharacterStore';
@@ -728,26 +730,150 @@ export function attachPresetAvatarToRig(
         }
       : {};
 
-    const isMbahKungAtlas =
-      isCustomGlb &&
-      Boolean(customMeta) &&
-      isMbahKungAtlasCharacter({
-        label: customMeta!.label,
-        fileName: customMeta!.fileName,
-        nodeNames: customMeta!.nodeNames,
-        materialNames: customMeta!.materialNames,
-      });
+    const atlasKind =
+      isCustomGlb && customMeta
+        ? getAtlasCharacterKind({
+            label: customMeta.label,
+            fileName: customMeta.fileName,
+            nodeNames: customMeta.nodeNames,
+            materialNames: customMeta.materialNames,
+          })
+        : null;
 
-    const activeAtlasOverrides = isMbahKungAtlas
-      ? MBAH_KUNG_COLOR_SLOTS.filter(({ field }) => Boolean(customParts?.[field]))
-      : [];
-    let atlasApplied = false;
+    if (atlasKind === 'bapak') {
+      const bp = resolveBapakParts(customParts);
+      cloned.traverse((obj) => {
+        if (!(obj instanceof THREE.SkinnedMesh)) return;
+        const n = obj.name;
+        obj.frustumCulled = false;
+        obj.visible =
+          n === 'badan' ||
+          (n === 'kumis' && bp.kumis) ||
+          n === bp.kepala ||
+          n === `rambut_${bp.rambut}` ||
+          (n === `rambut_${bp.rambut}_atas` && bp.kepala === 'tanpa') ||
+          n === `baju_${bp.baju}` ||
+          n === `celana_${bp.celana}`;
+      });
+    }
+
+    const atlasTileOverrides: Array<{ tile: readonly [number, number]; hex: string }> = [];
+    if (atlasKind === 'bapak') {
+      if (customParts?.shirtColor) {
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.baju, hex: customParts.shirtColor });
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.batik, hex: customParts.shirtColor });
+      }
+      if (customParts?.pantsColor) {
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.celana, hex: customParts.pantsColor });
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.sarung, hex: customParts.pantsColor });
+      }
+      if (customParts?.hairColor) {
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.rambut, hex: customParts.hairColor });
+      }
+      if (customParts?.tongkatColor) {
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.peci, hex: customParts.tongkatColor });
+      }
+      if (customParts?.blangkonColor) {
+        atlasTileOverrides.push({ tile: BAPAK_ATLAS_PETAK.topi, hex: customParts.blangkonColor });
+      }
+    } else if (atlasKind === 'kakek' || atlasKind === 'nenek') {
+      for (const { slot, field } of MBAH_KUNG_COLOR_SLOTS) {
+        const hex = customParts?.[field];
+        if (hex) {
+          atlasTileOverrides.push({ tile: MBAH_KUNG_ATLAS_PETAK[slot], hex });
+        }
+      }
+    }
+
+    let sharedAtlasMat: THREE.MeshStandardMaterial | null = null;
+    if (atlasKind && atlasTileOverrides.length > 0) {
+      let baseSkinnedMat: THREE.MeshStandardMaterial | null = null;
+      cloned.traverse((obj) => {
+        if (baseSkinnedMat || !(obj instanceof THREE.SkinnedMesh)) return;
+        const firstMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (firstMat instanceof THREE.MeshStandardMaterial && firstMat.map?.image) {
+          baseSkinnedMat = firstMat;
+        }
+      });
+      if (baseSkinnedMat) {
+        const origTex = (baseSkinnedMat as THREE.MeshStandardMaterial).map!;
+        const kanvas = document.createElement('canvas');
+        kanvas.width = MBAH_KUNG_ATLAS_SIZE;
+        kanvas.height = MBAH_KUNG_ATLAS_SIZE;
+        const ctx = kanvas.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          try {
+            ctx.drawImage(
+              origTex.image as CanvasImageSource,
+              0,
+              0,
+              MBAH_KUNG_ATLAS_SIZE,
+              MBAH_KUNG_ATLAS_SIZE
+            );
+            const terang = (d: Uint8ClampedArray, i: number) =>
+              0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const pixelCount = MBAH_KUNG_TILE_SIZE * MBAH_KUNG_TILE_SIZE;
+            for (const { tile, hex } of atlasTileOverrides) {
+              if (!/^#[0-9a-fA-F]{6}$/.test(hex)) continue;
+              const x = tile[0] * MBAH_KUNG_TILE_SIZE;
+              const y = tile[1] * MBAH_KUNG_TILE_SIZE;
+              const src = ctx.getImageData(x, y, MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
+              const s = src.data;
+              const n = parseInt(hex.slice(1), 16);
+              const c0 = (n >> 16) & 255;
+              const c1 = (n >> 8) & 255;
+              const c2 = n & 255;
+              let rata = 0;
+              for (let i = 0; i < s.length; i += 4) rata += terang(s, i);
+              rata /= pixelCount;
+              const out = ctx.createImageData(MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
+              for (let i = 0; i < s.length; i += 4) {
+                const beda = (terang(s, i) - rata) * 0.9;
+                out.data[i] = c0 + beda;
+                out.data[i + 1] = c1 + beda;
+                out.data[i + 2] = c2 + beda;
+                out.data[i + 3] = 255;
+              }
+              ctx.putImageData(out, x, y);
+            }
+            const tex = new THREE.CanvasTexture(kanvas);
+            tex.flipY = false;
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.wrapS = origTex.wrapS;
+            tex.wrapT = origTex.wrapT;
+            tex.minFilter = origTex.minFilter;
+            tex.magFilter = origTex.magFilter;
+            tex.anisotropy = Math.min(origTex.anisotropy || 1, 4);
+            tex.needsUpdate = true;
+            const clonedMat = (baseSkinnedMat as THREE.MeshStandardMaterial).clone();
+            clonedMat.map = tex;
+            clonedMat.needsUpdate = true;
+            clonedTextures.push(tex);
+            clonedMaterials.push(clonedMat);
+            sharedAtlasMat = clonedMat;
+          } catch {
+            kanvas.width = 0;
+            kanvas.height = 0;
+          }
+        }
+      }
+    }
 
     cloned.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.castShadow = true;
       obj.receiveShadow = true;
       obj.frustumCulled = false;
+
+      // For Kakek, Nenek/Eyang Uti, and Bapak: share 1 cloned material + recolored atlas across all SkinnedMeshes
+      if (sharedAtlasMat && obj instanceof THREE.SkinnedMesh) {
+        obj.material = sharedAtlasMat;
+        return;
+      }
+
+      if (atlasKind) {
+        return;
+      }
 
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const nextMats = mats.map((origMat) => {
@@ -765,80 +891,11 @@ export function attachPresetAvatarToRig(
           m.transparent = false;
           m.depthWrite = true;
         }
-        // Apply Mbah Kung / Nenek 1024x1024 texture atlas tile recoloring (kakek-warna_ad4d78d1.js)
-        // Keeps 1 single draw call and preserves pattern contrast + original tiles when null.
-        if (
-          isMbahKungAtlas &&
-          !atlasApplied &&
-          activeAtlasOverrides.length > 0 &&
-          obj instanceof THREE.SkinnedMesh &&
-          m.map?.image
-        ) {
-          const origTex = m.map;
-          const kanvas = document.createElement('canvas');
-          kanvas.width = MBAH_KUNG_ATLAS_SIZE;
-          kanvas.height = MBAH_KUNG_ATLAS_SIZE;
-          const ctx = kanvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            try {
-              ctx.drawImage(
-                origTex.image as CanvasImageSource,
-                0,
-                0,
-                MBAH_KUNG_ATLAS_SIZE,
-                MBAH_KUNG_ATLAS_SIZE
-              );
-              const terang = (d: Uint8ClampedArray, i: number) =>
-                0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              const pixelCount = MBAH_KUNG_TILE_SIZE * MBAH_KUNG_TILE_SIZE;
-              for (const { slot, field } of activeAtlasOverrides) {
-                const hex = customParts?.[field];
-                if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) continue;
-                const [tx, ty] = MBAH_KUNG_ATLAS_PETAK[slot];
-                const x = tx * MBAH_KUNG_TILE_SIZE;
-                const y = ty * MBAH_KUNG_TILE_SIZE;
-                const src = ctx.getImageData(x, y, MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
-                const s = src.data;
-                const n = parseInt(hex.slice(1), 16);
-                const c0 = (n >> 16) & 255;
-                const c1 = (n >> 8) & 255;
-                const c2 = n & 255;
-                let rata = 0;
-                for (let i = 0; i < s.length; i += 4) rata += terang(s, i);
-                rata /= pixelCount;
-                const out = ctx.createImageData(MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
-                for (let i = 0; i < s.length; i += 4) {
-                  const beda = (terang(s, i) - rata) * 0.9;
-                  out.data[i] = c0 + beda;
-                  out.data[i + 1] = c1 + beda;
-                  out.data[i + 2] = c2 + beda;
-                  out.data[i + 3] = 255;
-                }
-                ctx.putImageData(out, x, y);
-              }
-              const tex = new THREE.CanvasTexture(kanvas);
-              tex.flipY = false;
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.wrapS = origTex.wrapS;
-              tex.wrapT = origTex.wrapT;
-              tex.minFilter = origTex.minFilter;
-              tex.magFilter = origTex.magFilter;
-              tex.anisotropy = Math.min(origTex.anisotropy || 1, 4);
-              tex.needsUpdate = true;
-              m.map = tex;
-              m.needsUpdate = true;
-              clonedTextures.push(tex);
-              atlasApplied = true;
-            } catch {
-              kanvas.width = 0;
-              kanvas.height = 0;
-            }
-          }
-        } else if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
-          // Apply exact linear tinting matching buat_karakter_kustom_64da1b7c.py (BASE = 235)
+        // Apply exact linear tinting matching buat_karakter_kustom_64da1b7c.py (BASE = 235)
+        if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
           const [lr, lg, lb] = computeCustomCharTintRgb(customMatHex[mName]);
           m.color.setRGB(lr, lg, lb);
-        } else if (isCustomGlb && !isMbahKungAtlas && mName !== 'tetap') {
+        } else if (isCustomGlb && mName !== 'tetap') {
           // Multi-material fallback: only tint when an explicit hex is set; null/unset keeps original color
           const slotMatch = matchPasangWarnaSlot(
             m.name || '',

@@ -212,12 +212,103 @@ export const MBAH_KUNG_ATLAS_PETAK: Record<PasangWarnaSlotKey, readonly [number,
   tongkat: [1, 1],
 };
 
+export const BAPAK_ATLAS_PETAK = {
+  baju: [1, 0],
+  batik: [0, 3],
+  celana: [1, 3],
+  sarung: [2, 0],
+  topi: [3, 0],
+  peci: [1, 1],
+  rambut: [0, 1],
+} as const;
+
+export const BAPAK_HEADWEAR_OPTIONS = [
+  { id: 'tanpa', label: 'Tanpa' },
+  { id: 'peci', label: 'Peci' },
+  { id: 'topi', label: 'Topi' },
+] as const;
+
+export const BAPAK_HAIR_OPTIONS = [
+  { id: 'pendek', label: 'Pendek' },
+  { id: 'belah', label: 'Belah' },
+  { id: 'botak', label: 'Botak' },
+] as const;
+
+export const BAPAK_TOP_OPTIONS = [
+  { id: 'kemeja', label: 'Kemeja' },
+  { id: 'batik', label: 'Batik' },
+  { id: 'kaos', label: 'Kaos' },
+] as const;
+
+export const BAPAK_BOTTOM_OPTIONS = [
+  { id: 'panjang', label: 'Panjang' },
+  { id: 'pendek', label: 'Pendek' },
+  { id: 'sarung', label: 'Sarung' },
+] as const;
+
+export const BAPAK_COLOR_SLOTS = [
+  {
+    field: 'shirtColor' as const,
+    label: 'Warna baju',
+    swatches: ['#6b1f2a', '#2d6a4f', '#1d3557', '#4a6e96', '#7b2d26', '#1f2937', '#92400e'],
+  },
+  {
+    field: 'pantsColor' as const,
+    label: 'Warna celana',
+    swatches: ['#1f3d5c', '#3e3e44', '#345c46', '#3b2820', '#1f2937', '#7b2d26', '#6b7280'],
+  },
+  {
+    field: 'hairColor' as const,
+    label: 'Warna rambut',
+    swatches: ['#3e3a38', '#1f1d1c', '#5c4033', '#9ca3af', '#e5e7eb'],
+  },
+  {
+    field: 'tongkatColor' as const,
+    label: 'Warna peci',
+    swatches: ['#1b191b', '#6b1f2a', '#1d3557', '#2d6a4f', '#5c4033'],
+    onlyWhenHeadwear: 'peci' as const,
+  },
+  {
+    field: 'blangkonColor' as const,
+    label: 'Warna topi',
+    swatches: ['#263454', '#1f2937', '#7b2d26', '#2d6a4f', '#6b7280', '#92400e'],
+    onlyWhenHeadwear: 'topi' as const,
+  },
+] as const;
+
+export function resolveBapakParts(requested?: {
+  headwear?: string;
+  hair?: string;
+  top?: string;
+  bottom?: string;
+  mustache?: boolean;
+}) {
+  const kepala =
+    requested?.headwear === 'peci' || requested?.headwear === 'topi' || requested?.headwear === 'tanpa'
+      ? requested.headwear
+      : 'tanpa';
+  const rambut =
+    requested?.hair === 'belah' || requested?.hair === 'botak' || requested?.hair === 'pendek'
+      ? requested.hair
+      : 'pendek';
+  const baju =
+    requested?.top === 'batik' || requested?.top === 'kaos' || requested?.top === 'kemeja'
+      ? requested.top
+      : 'kemeja';
+  const celana =
+    requested?.bottom === 'pendek' || requested?.bottom === 'sarung' || requested?.bottom === 'panjang'
+      ? requested.bottom
+      : 'panjang';
+  const kumis = requested?.mustache !== undefined ? requested.mustache : true;
+  return { kepala, rambut, baju, celana, kumis };
+}
+
 export function getAtlasCharacterKind(meta: {
   label?: string;
   fileName?: string;
   nodeNames: string[];
   materialNames: string[];
-}): 'kakek' | 'nenek' | null {
+}): 'kakek' | 'nenek' | 'bapak' | null {
   const hasModularParts = meta.nodeNames.some(
     (n) =>
       n.startsWith('Rambut_') ||
@@ -231,6 +322,16 @@ export function getAtlasCharacterKind(meta: {
   const matLow = meta.materialNames.map((m) => m.toLowerCase());
   const nodeLow = meta.nodeNames.map((n) => n.toLowerCase());
 
+  if (
+    nodeLow.includes('baju_batik') ||
+    nodeLow.includes('celana_sarung') ||
+    nodeLow.includes('rambut_botak') ||
+    (nodeLow.includes('peci') && nodeLow.includes('kumis') && nodeLow.includes('badan')) ||
+    /\bbapak\b/i.test(labelLow) ||
+    /\bbapak\b/i.test(fileLow)
+  ) {
+    return 'bapak';
+  }
   if (
     /nenek|(mbah|eyang|simbah)\s*(putri|uti)/i.test(labelLow) ||
     /nenek|(mbah|eyang|simbah)[_\s-]*(putri|uti)/i.test(fileLow) ||
@@ -256,7 +357,8 @@ export function isMbahKungAtlasCharacter(meta: {
   nodeNames: string[];
   materialNames: string[];
 }): boolean {
-  return getAtlasCharacterKind(meta) !== null;
+  const kind = getAtlasCharacterKind(meta);
+  return kind === 'kakek' || kind === 'nenek';
 }
 
 export function getAvailablePasangWarnaSlots(
@@ -266,6 +368,7 @@ export function getAvailablePasangWarnaSlots(
   fileName?: string
 ) {
   const kind = getAtlasCharacterKind({ label, fileName, nodeNames, materialNames });
+  if (kind === 'bapak') return [];
   if (kind === 'nenek') return NENEK_COLOR_SLOTS;
   if (kind === 'kakek') return MBAH_KUNG_COLOR_SLOTS;
   const matLower = materialNames.map((m) => m.toLowerCase());
