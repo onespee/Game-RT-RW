@@ -252,7 +252,12 @@ import {
   createInitialGroupWa,
   createNightRondaWa,
 } from './game/dialogues';
-import { resolvePlayerPersonaKind } from './game/customCharacterStore';
+import {
+  CUSTOM_GLB_PRESET_ID,
+  getCachedCustomGlbById,
+  getCustomGlbStartingWallet,
+  resolvePlayerPersonaKind,
+} from './game/customCharacterStore';
 import type { KampungEngine, ThreatEventPayload, TrafficEventPayload } from './game/KampungEngine';
 import { audio } from './game/audio';
 import {
@@ -2851,7 +2856,19 @@ export default function App() {
         return;
       }
       audio.unlock();
-      const playableRole: RoleId = nextRole === 'pak_rt' ? 'bapak' : nextRole;
+      const resolvedAppearance = keepProgress?.appearance ?? appearance;
+      const selectedCustomMeta =
+        resolvedAppearance.modelPreset === CUSTOM_GLB_PRESET_ID
+          ? getCachedCustomGlbById(resolvedAppearance.customGlbId)
+          : null;
+      const personaWallet = selectedCustomMeta
+        ? getCustomGlbStartingWallet(selectedCustomMeta, resolvedAppearance.customParts)
+        : null;
+      const playableRole: RoleId = personaWallet
+        ? personaWallet.roleId
+        : nextRole === 'pak_rt'
+          ? 'bapak'
+          : nextRole;
       const prof = ROLES_BY_ID[playableRole];
       setRole(playableRole);
       setDay(startDayNum);
@@ -2860,7 +2877,8 @@ export default function App() {
       setGhibah(keepProgress ? keepProgress.ghibah : 15);
       const founderBonus = pendingFounderBonusRef.current;
       pendingFounderBonusRef.current = 0;
-      const startWalletAmount = (keepProgress ? keepProgress.dompet : prof.startWallet) + founderBonus;
+      const baseStartWallet = personaWallet ? personaWallet.startWallet : prof.startWallet;
+      const startWalletAmount = (keepProgress ? keepProgress.dompet : baseStartWallet) + founderBonus;
       setDompet(startWalletAmount);
       setKasRT01(keepProgress ? keepProgress.kasRT01 : 85000);
       setStamina(100);

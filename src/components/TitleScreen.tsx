@@ -11,7 +11,6 @@ import {
   RotateCw,
   ShieldCheck,
   Shirt,
-  Shuffle,
   Sparkles,
   Trash2,
   Upload,
@@ -22,9 +21,7 @@ import { getOrCreatePlayerId } from '../game/multiplayer';
 const HERO_DESKTOP_SRC = '/assets/aistudio/Gemini_Generated_Image_23325fd95014ab72_b5054412.jpeg';
 const HERO_MOBILE_SRC = '/assets/aistudio/Gemini_Generated_Image_00fd07171dffdf64_5271dd78.jpeg';
 import {
-  AccessoryId,
   CharacterAppearance,
-  CharacterGender,
   MapDataset,
   MayorAnnouncement,
   RoleId,
@@ -32,23 +29,7 @@ import {
   SavedProgress,
   formatRupiah,
 } from '../game/types';
-import { PLAYABLE_ROLES, ROLES_BY_ID } from '../game/roles';
-import {
-  ACCESSORY_OPTIONS,
-  BOTTOM_COLOR_OPTIONS,
-  BOTTOM_STYLE_OPTIONS,
-  ColorOption,
-  HAIR_COLOR_OPTIONS,
-  HAIR_STYLE_OPTIONS,
-  HIJAB_COLOR_OPTIONS,
-  HIJAB_STYLE_OPTIONS,
-  SHIRT_COLOR_OPTIONS,
-  SKIN_TONE_OPTIONS,
-  TOP_STYLE_OPTIONS,
-  getDefaultAppearanceForRole,
-  getRoomDisplayName,
-  randomizeAppearance,
-} from '../game/appearance';
+import { getRoomDisplayName } from '../game/appearance';
 import { clearCustomGlbCache } from '../game/charPresets';
 import {
   ANAK_BOTTOM_OPTIONS,
@@ -89,6 +70,7 @@ import {
   getAtlasCharacterKind,
   getAvailablePasangWarnaSlots,
   getCustomHeadOptions,
+  getCustomGlbStartingWallet,
   getCustomNodeOptions,
   inferNpcRoleFromText,
   isCustomHijabNode,
@@ -152,44 +134,6 @@ interface TitleScreenProps {
   avatarLoadState?: { status: 'idle' | 'loading' | 'ready' | 'error'; presetId: string | null };
 }
 
-function ColorSwatchRow({
-  options,
-  value,
-  onChange,
-  label,
-}: {
-  options: ColorOption[];
-  value: number;
-  onChange: (hex: number) => void;
-  label: string;
-}) {
-  return (
-    <div>
-      <span className="text-[10px] font-semibold text-white/65">{label}</span>
-      <div className="thin-scroll mt-1 flex gap-1.5 overflow-x-auto pb-1">
-        {options.map((opt) => {
-          const active = opt.hex === value;
-          return (
-            <button
-              key={opt.hex}
-              type="button"
-              title={opt.label}
-              aria-label={opt.label}
-              onClick={() => onChange(opt.hex)}
-              className={`h-7 w-7 shrink-0 rounded-full border-2 transition-transform active:scale-95 ${
-                active
-                  ? 'scale-110 border-[#f2b705] ring-2 ring-[#f2b705]/40'
-                  : 'border-white/25 hover:border-white/60'
-              }`}
-              style={{ backgroundColor: opt.css }}
-            />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function TitleScreen({
   playerName,
   onPlayerNameChange,
@@ -228,7 +172,6 @@ export function TitleScreen({
   const [menuOpen, setMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [panelMode, setPanelMode] = useState<'main' | 'char'>('main');
-  const [charTab, setCharTab] = useState<'karakter' | 'dasar' | 'baju' | 'rambut' | 'aksesori'>('karakter');
   const [nameError, setNameError] = useState<string | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -283,38 +226,41 @@ export function TitleScreen({
   }, []);
 
   useEffect(() => {
-    if (!customGlbLoaded || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return;
-    if (playableCustomGlbList.length === 0) {
-      const {
-        modelPreset: _drop,
-        customGlbId: _dropId,
-        customGlbRev: _dropRev,
-        customParts: _dropParts,
-        ...rest
-      } = appearance;
-      void _drop;
-      void _dropId;
-      void _dropRev;
-      void _dropParts;
-      onAppearanceChange(rest);
-      return;
-    }
+    if (!customGlbLoaded || playableCustomGlbList.length === 0) return;
+    const isCustomSelected = appearance.modelPreset === CUSTOM_GLB_PRESET_ID;
     const hasMatch =
+      isCustomSelected &&
       Boolean(appearance.customGlbId) &&
       playableCustomGlbList.some((c) => c.id === appearance.customGlbId);
     if (!hasMatch) {
       const target = findPemudaKampungOrFirst(playableCustomGlbList);
       if (target) {
+        const nextParts =
+          appearance.customGlbId === target.id && appearance.customParts
+            ? appearance.customParts
+            : buildDefaultCustomParts(target);
+        const walletInfo = getCustomGlbStartingWallet(target, nextParts);
         onAppearanceChange({
           ...appearance,
           modelPreset: CUSTOM_GLB_PRESET_ID,
           customGlbId: target.id,
           customGlbRev: target.updatedAt,
-          customParts: appearance.customParts ?? buildDefaultCustomParts(target),
+          customParts: nextParts,
         });
+        if (selectedRole !== walletInfo.roleId) {
+          onSelectRole(walletInfo.roleId);
+        }
+      }
+      return;
+    }
+    const matched = playableCustomGlbList.find((c) => c.id === appearance.customGlbId);
+    if (matched) {
+      const walletInfo = getCustomGlbStartingWallet(matched, appearance.customParts);
+      if (selectedRole !== walletInfo.roleId) {
+        onSelectRole(walletInfo.roleId);
       }
     }
-  }, [customGlbLoaded, customGlbList, appearance.modelPreset, appearance.customGlbId]);
+  }, [customGlbLoaded, customGlbList, appearance.modelPreset, appearance.customGlbId, selectedRole]);
 
   useEffect(() => {
     setCustomGlbLabelDraft(selectedCustomGlb?.label ?? '');
@@ -592,11 +538,9 @@ export function TitleScreen({
       const { character, characters } = await replaceCustomGlbFileAsAdmin(id, file, adminToken);
       clearCustomGlbCache();
       setCustomGlbList(characters);
-      showNpcNotice(
-        `File NPC "${character.label}" diperbarui (${character.fileName}).`
-      );
+      showNpcNotice(`Model NPC "${character.label}" diperbarui.`);
     } catch (err) {
-      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengganti file NPC .glb.');
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengganti model NPC.');
     } finally {
       setCustomGlbBusy(null);
       setNpcReplaceTargetId(null);
@@ -759,12 +703,17 @@ export function TitleScreen({
 
   const safeAvatarUrl = isSafeGoogleAvatarUrl(authUser?.picture);
   const hasCharacter = Boolean(saved && (saved.playerName?.trim() || saved.role));
+  const activeCharWallet = getCustomGlbStartingWallet(
+    selectedCustomGlb,
+    appearance.customParts
+  );
+  const activeCharacterLabel =
+    selectedCustomGlb?.label?.trim() || activeCharWallet.archetypeLabel;
   const charDisplayName =
     saved?.playerName?.trim() ||
     playerName.trim() ||
-    ROLES_BY_ID[saved?.role ?? selectedRole]?.label ||
+    activeCharacterLabel ||
     'Warga';
-  const charRole = saved?.role ?? selectedRole;
   const previewApp = saved?.appearance ?? appearance;
   const charSkinCss = `#${(previewApp.skin & 0xffffff).toString(16).padStart(6, '0')}`;
   const charShirtCss = `#${(previewApp.shirtColor & 0xffffff).toString(16).padStart(6, '0')}`;
@@ -774,7 +723,6 @@ export function TitleScreen({
     .toString(16)
     .padStart(6, '0')}`;
 
-  const activeRole = PLAYABLE_ROLES.find((r) => r.id === selectedRole) ?? PLAYABLE_ROLES[0];
   const selectedRoomObj = rooms.find((r) => r.code === roomCode) ?? null;
 
   const requireNameThen = (action: () => void) => {
@@ -1071,7 +1019,7 @@ export function TitleScreen({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-white">{charDisplayName}</p>
                       <p className="truncate text-[10px] font-medium text-[#fcd34d]">
-                        {ROLES_BY_ID[charRole]?.label ?? 'Warga'}
+                        {activeCharacterLabel}
                       </p>
                     </div>
                   </button>
@@ -1307,38 +1255,31 @@ export function TitleScreen({
 
           <div className="min-w-0 md:flex md:flex-col md:justify-between landscape-short:flex landscape-short:flex-col landscape-short:justify-between">
             <div>
-            {/* Role Selector (Compact Grid) */}
-            <div className="mb-1.5 flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-semibold text-white/85">
-                Pilih peran ({PLAYABLE_ROLES.length})
-              </span>
-              <span className="truncate font-mono text-[10px] font-semibold text-[#6ee7b7] tabular-nums">
-                Modal {formatRupiah(activeRole.startWallet)}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1">
-              {PLAYABLE_ROLES.map((role) => {
-                const active = role.id === selectedRole;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => onSelectRole(role.id)}
-                    title={`${role.label} · Modal ${formatRupiah(role.startWallet)}`}
-                    className={`flex h-8 min-w-0 items-center justify-center rounded-lg border px-1.5 text-center transition-colors ${
-                      active
-                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                        : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
-                    }`}
-                  >
-                    <span className="truncate text-[10.5px] font-bold leading-none">
-                      {role.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-semibold text-white/85">
+                  Karakter aktif
+                </span>
+                <span className="truncate font-mono text-[10px] font-semibold text-[#6ee7b7] tabular-nums">
+                  Modal {formatRupiah(activeCharWallet.startWallet)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPanelMode('char')}
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#f2b705]/45 bg-[#1e2733] px-3 py-2.5 text-left transition-colors hover:bg-[#263140]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-white">
+                    {activeCharacterLabel}
+                  </p>
+                  <p className="truncate text-[10px] text-[#6ee7b7]">
+                    Uang awal {formatRupiah(activeCharWallet.startWallet)}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-lg bg-[#f2b705] px-2.5 py-1 text-[10px] font-bold text-[#12161c]">
+                  Ganti
+                </span>
+              </button>
             </div>
           </div>
           </div>
@@ -1378,192 +1319,54 @@ export function TitleScreen({
           </div>
           </div>
         ) : (
-          /* Full Procedural Character Customizer */
+          /* Uploaded Character Selector & Customizer */
           (() => {
-            const isFemale = appearance.gender === 'wanita';
-            const wearHijab = isFemale && appearance.hijabStyle !== 'none';
-            const topOptions = TOP_STYLE_OPTIONS.filter((t) => !t.femaleOnly || isFemale);
-            const accOptions = ACCESSORY_OPTIONS.filter((a) => !a.maleOnly || !isFemale);
-            const handleGender = (gender: CharacterGender) => {
-              const nextAcc =
-                gender === 'wanita'
-                  ? appearance.accessories.filter((a) => a !== 'kumis')
-                  : appearance.accessories;
-              const nextTop =
-                gender === 'pria' &&
-                (appearance.topStyle === 'daster' || appearance.topStyle === 'blus')
-                  ? 'kaos'
-                  : appearance.topStyle;
-              onAppearanceChange({
-                ...appearance,
-                gender,
-                topStyle: nextTop,
-                hijabStyle: gender === 'wanita' ? appearance.hijabStyle : 'none',
-                accessories: nextAcc,
-              });
-            };
-            const toggleAccessory = (accId: AccessoryId) => {
-              const exists = appearance.accessories.includes(accId);
-              let next = exists
-                ? appearance.accessories.filter((a) => a !== accId)
-                : [...appearance.accessories, accId];
-              // Keep headwear mutually exclusive so hats/peci never overlap
-              if (!exists && (accId === 'peci' || accId === 'topi_depan' || accId === 'topi_balik')) {
-                next = next.filter(
-                  (a) => a === accId || (a !== 'peci' && a !== 'topi_depan' && a !== 'topi_balik')
-                );
-              }
-              onAppearanceChange({
-                ...appearance,
-                accessories: next,
-                ...(!exists &&
-                (accId === 'peci' || accId === 'topi_depan' || accId === 'topi_balik') &&
-                wearHijab
-                  ? { hijabStyle: 'none' as const }
-                  : {}),
-              });
-            };
-
-            const isCustomAvatar = !appearance.modelPreset;
-            const activeCharTab = isCustomAvatar ? charTab : 'karakter';
-            const tabs = isCustomAvatar
-              ? ([
-                  { id: 'karakter', label: 'Karakter' },
-                  { id: 'dasar', label: 'Kulit' },
-                  { id: 'baju', label: 'Baju' },
-                  { id: 'rambut', label: isFemale ? 'Hijab' : 'Rambut' },
-                  { id: 'aksesori', label: 'Aksesori' },
-                ] as const)
-              : ([{ id: 'karakter', label: 'Karakter' }] as const);
-
             return (
               <div className="space-y-2">
-                {/* Gender + Randomize + Reset (hanya untuk Karakter Saya) */}
-                {isCustomAvatar && (
-                  <div className="flex items-center gap-1.5">
-                    <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-[#0e1319] p-1">
-                      {(['pria', 'wanita'] as CharacterGender[]).map((g) => {
-                        const active = appearance.gender === g;
-                        return (
-                          <button
-                            key={g}
-                            type="button"
-                            onClick={() => handleGender(g)}
-                            className={`rounded-lg py-1 text-[11px] font-bold transition-colors ${
-                              active
-                                ? 'bg-[#f2b705] text-[#12161c]'
-                                : 'text-white/65 hover:text-white'
-                            }`}
-                          >
-                            {g === 'pria' ? 'Pria' : 'Wanita'}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAppearanceChange({
-                          ...randomizeAppearance(appearance.gender),
-                          modelPreset: undefined,
-                        })
-                      }
-                      title="Acak tampilan"
-                      className="flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/85 hover:bg-[#2a3647]"
-                    >
-                      <Shuffle className="h-3 w-3" />
-                      <span>Acak</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAppearanceChange({
-                          ...getDefaultAppearanceForRole(selectedRole),
-                          modelPreset: undefined,
-                        })
-                      }
-                      className="flex h-8 items-center rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/75 hover:bg-[#2a3647]"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                )}
-
-                {/* Category Tabs */}
-                <div
-                  className={`grid gap-1 rounded-xl bg-[#0e1319] p-1 ${
-                    isCustomAvatar ? 'grid-cols-5' : 'grid-cols-1'
-                  }`}
-                >
-                  {tabs.map((tab) => {
-                    const active = activeCharTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setCharTab(tab.id)}
-                        className={`rounded-lg py-1 text-[10px] font-bold transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-[#263140] text-[#fcd34d]'
-                            : 'text-white/60 hover:text-white/85'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Tab Body */}
                 <div className="space-y-2.5 rounded-xl bg-[#0e1319]/65 p-2.5">
-                  {activeCharTab === 'karakter' && (
-                    <div className="space-y-2">
+                  <div className="space-y-2">
+                    {playableCustomGlbList.length === 0 ? (
+                      <div className="rounded-xl border border-white/12 bg-[#1e2733] px-3 py-3 text-center text-[10.5px] text-white/70">
+                        {customGlbLoaded
+                          ? 'Belum ada karakter tersedia.'
+                          : 'Memuat daftar karakter...'}
+                      </div>
+                    ) : (
                       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const { modelPreset: _drop, ...rest } = appearance;
-                            void _drop;
-                            onAppearanceChange(rest);
-                          }}
-                          className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
-                            isCustomAvatar
-                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                              : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
-                          }`}
-                        >
-                          <span className="block text-[11px] font-bold leading-tight">
-                            Karakter Saya
-                          </span>
-                          <span
-                            className={`mt-0.5 block text-[9px] leading-tight ${
-                              isCustomAvatar ? 'text-[#12161c]/80' : 'text-white/55'
-                            }`}
-                          >
-                            Kustom kulit &amp; baju
-                          </span>
-                        </button>
-
                         {playableCustomGlbList.map((item) => {
                           const active =
                             appearance.modelPreset === CUSTOM_GLB_PRESET_ID &&
                             selectedCustomGlb?.id === item.id;
+                          const itemWallet = getCustomGlbStartingWallet(
+                            item,
+                            appearance.customGlbId === item.id
+                              ? appearance.customParts
+                              : undefined
+                          );
+                          const displayLabel = item.label || itemWallet.archetypeLabel;
+                          const subParts =
+                            displayLabel.toLowerCase() === itemWallet.archetypeLabel.toLowerCase()
+                              ? `Modal ${formatRupiah(itemWallet.startWallet)}`
+                              : `${itemWallet.archetypeLabel} · ${formatRupiah(itemWallet.startWallet)}`;
                           return (
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const nextParts =
+                                  appearance.customGlbId === item.id && appearance.customParts
+                                    ? appearance.customParts
+                                    : buildDefaultCustomParts(item);
+                                const nextWallet = getCustomGlbStartingWallet(item, nextParts);
                                 onAppearanceChange({
                                   ...appearance,
                                   modelPreset: CUSTOM_GLB_PRESET_ID,
                                   customGlbId: item.id,
                                   customGlbRev: item.updatedAt,
-                                  customParts:
-                                    appearance.customGlbId === item.id && appearance.customParts
-                                      ? appearance.customParts
-                                      : buildDefaultCustomParts(item),
-                                })
-                              }
+                                  customParts: nextParts,
+                                });
+                                onSelectRole(nextWallet.roleId);
+                              }}
                               className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
                                 active
                                   ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
@@ -1571,19 +1374,20 @@ export function TitleScreen({
                               }`}
                             >
                               <span className="block truncate text-[11px] font-bold leading-tight">
-                                {item.label || 'Model Upload'}
+                                {displayLabel}
                               </span>
                               <span
-                                className={`mt-0.5 block truncate text-[9px] leading-tight ${
-                                  active ? 'text-[#12161c]/80' : 'text-[#fcd34d]/85'
+                                className={`mt-0.5 block truncate font-mono text-[9.5px] font-semibold tabular-nums leading-tight ${
+                                  active ? 'text-[#12161c]/85' : 'text-[#6ee7b7]'
                                 }`}
                               >
-                                {canManageCustomGlb ? item.fileName : 'Karakter kustom'}
+                                {subParts}
                               </span>
                             </button>
                           );
                         })}
                       </div>
+                    )}
 
                       {/* Modular Model & Color Customizer (available to all players when custom GLB supports it) */}
                       {selectedCustomGlb && (() => {
@@ -2634,10 +2438,7 @@ export function TitleScreen({
                                 </button>
                               </div>
                               <p className="truncate text-[9.5px] text-white/70">
-                                <span className="font-semibold text-white/90">
-                                  {selectedCustomGlb.fileName}
-                                </span>{' '}
-                                · {formatGlbSize(selectedCustomGlb.sizeBytes)} ·{' '}
+                                {formatGlbSize(selectedCustomGlb.sizeBytes)} ·{' '}
                                 {selectedCustomGlb.clipNames.length > 0
                                   ? `Animasi: ${selectedCustomGlb.clipNames.slice(0, 4).join(', ')}${selectedCustomGlb.clipNames.length > 4 ? '...' : ''}`
                                   : 'Statis (tanpa animasi)'}
@@ -2748,7 +2549,7 @@ export function TitleScreen({
                                       </button>
                                     </div>
                                     <p className="truncate text-[9px] text-white/65">
-                                      {item.fileName} · {formatGlbSize(item.sizeBytes)} ·{' '}
+                                      {formatGlbSize(item.sizeBytes)} ·{' '}
                                       {item.clipNames.length > 0
                                         ? `Animasi: ${item.clipNames.slice(0, 3).join(', ')}${item.clipNames.length > 3 ? '...' : ''}`
                                         : 'Statis'}
@@ -2890,256 +2691,12 @@ export function TitleScreen({
                         </div>
                       )}
 
-                      {avatarLoadState?.status === 'error' && !isCustomAvatar && (
+                      {avatarLoadState?.status === 'error' && (
                         <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2.5 py-1.5 text-[10px] font-medium text-rose-200">
-                          File .glb gagal dimuat atau belum diunggah admin. Sementara memakai avatar standar.
+                          Model karakter gagal dimuat atau belum tersedia. Sementara memakai tampilan standar.
                         </p>
                       )}
-                    </div>
-                  )}
-
-                  {isCustomAvatar && activeCharTab === 'dasar' && (
-                    <>
-                      <ColorSwatchRow
-                        label="Warna kulit"
-                        options={SKIN_TONE_OPTIONS}
-                        value={appearance.skin}
-                        onChange={(skin) => onAppearanceChange({ ...appearance, skin })}
-                      />
-                      <div>
-                        <span className="text-[10px] font-semibold text-white/65">
-                          Gaya atasan cepat
-                        </span>
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          {topOptions.map((opt) => {
-                            const active = appearance.topStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  onAppearanceChange({ ...appearance, topStyle: opt.id })
-                                }
-                                className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                  active
-                                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                    : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </>
-                  )}
-
-                  {isCustomAvatar && activeCharTab === 'baju' && (
-                    <>
-                      <div>
-                        <span className="text-[10px] font-semibold text-white/65">Model atasan</span>
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          {topOptions.map((opt) => {
-                            const active = appearance.topStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  onAppearanceChange({ ...appearance, topStyle: opt.id })
-                                }
-                                className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                  active
-                                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                    : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <ColorSwatchRow
-                        label="Warna baju"
-                        options={SHIRT_COLOR_OPTIONS}
-                        value={appearance.shirtColor}
-                        onChange={(shirtColor) =>
-                          onAppearanceChange({ ...appearance, shirtColor })
-                        }
-                      />
-                      {appearance.topStyle !== 'daster' && (
-                        <>
-                          <div>
-                            <span className="text-[10px] font-semibold text-white/65">
-                              Model bawahan
-                            </span>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                              {BOTTOM_STYLE_OPTIONS.map((opt) => {
-                                const active = appearance.bottomStyle === opt.id;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() =>
-                                      onAppearanceChange({ ...appearance, bottomStyle: opt.id })
-                                    }
-                                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                      active
-                                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          <ColorSwatchRow
-                            label="Warna bawahan"
-                            options={BOTTOM_COLOR_OPTIONS}
-                            value={appearance.bottomColor}
-                            onChange={(bottomColor) =>
-                              onAppearanceChange({ ...appearance, bottomColor })
-                            }
-                          />
-                        </>
-                      )}
-                    </>
-                  )}
-
-                  {isCustomAvatar && activeCharTab === 'rambut' && (
-                    <>
-                      {isFemale && (
-                        <>
-                          <div>
-                            <span className="text-[10px] font-semibold text-white/65">
-                              Model hijab
-                            </span>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                              {HIJAB_STYLE_OPTIONS.map((opt) => {
-                                const active = appearance.hijabStyle === opt.id;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() =>
-                                      onAppearanceChange({
-                                        ...appearance,
-                                        hijabStyle: opt.id,
-                                        ...(opt.id !== 'none'
-                                          ? {
-                                              accessories: appearance.accessories.filter(
-                                                (a) =>
-                                                  a !== 'peci' &&
-                                                  a !== 'topi_depan' &&
-                                                  a !== 'topi_balik'
-                                              ),
-                                            }
-                                          : {}),
-                                      })
-                                    }
-                                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                      active
-                                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          {wearHijab && (
-                            <ColorSwatchRow
-                              label="Warna hijab"
-                              options={HIJAB_COLOR_OPTIONS}
-                              value={appearance.hijabColor}
-                              onChange={(hijabColor) =>
-                                onAppearanceChange({ ...appearance, hijabColor })
-                              }
-                            />
-                          )}
-                        </>
-                      )}
-
-                      {!wearHijab && (
-                        <>
-                          <div>
-                            <span className="text-[10px] font-semibold text-white/65">
-                              Model rambut
-                            </span>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                              {HAIR_STYLE_OPTIONS.map((opt) => {
-                                const active = appearance.hairStyle === opt.id;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() =>
-                                      onAppearanceChange({ ...appearance, hairStyle: opt.id })
-                                    }
-                                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                                      active
-                                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          <ColorSwatchRow
-                            label="Warna rambut"
-                            options={HAIR_COLOR_OPTIONS}
-                            value={appearance.hairColor}
-                            onChange={(hairColor) =>
-                              onAppearanceChange({ ...appearance, hairColor })
-                            }
-                          />
-                        </>
-                      )}
-                    </>
-                  )}
-
-                  {isCustomAvatar && activeCharTab === 'aksesori' && (
-                    <>
-                      <div>
-                        <span className="text-[10px] font-semibold text-white/65">
-                          Pilih aksesori
-                        </span>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {accOptions.map((opt) => {
-                            const active = appearance.accessories.includes(opt.id);
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => toggleAccessory(opt.id)}
-                                className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition-colors ${
-                                  active
-                                    ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                    : 'border-white/15 bg-[#1e2733] text-white/80 hover:text-white'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      {wearHijab && (
-                        <p className="text-[10px] leading-snug text-white/55">
-                          Memilih peci atau topi akan otomatis melepas hijab agar tidak bertumpuk.
-                        </p>
-                      )}
-                    </>
-                  )}
+                  </div>
                 </div>
               </div>
             );

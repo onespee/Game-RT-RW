@@ -1148,14 +1148,36 @@ export type PlayerPersonaKind =
   | 'pemudi'
   | 'pemuda';
 
-export function resolvePlayerPersonaKind(appearance?: {
-  modelPreset?: string;
-  customGlbId?: string;
-  customParts?: { hair?: string; top?: string; bottom?: string };
-}): PlayerPersonaKind | null {
-  if (!appearance || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return null;
-  const meta = getCachedCustomGlbById(appearance.customGlbId);
-  if (!meta) return null;
+export type CustomGlbMappedRoleId =
+  | 'bapak'
+  | 'ibu'
+  | 'mbak'
+  | 'pemuda'
+  | 'mahasiswa'
+  | 'anak';
+
+export interface CustomGlbPersonaMeta {
+  personaKind: PlayerPersonaKind;
+  archetypeLabel: string;
+  startWallet: number;
+  roleId: CustomGlbMappedRoleId;
+}
+
+const PERSONA_WALLET_CONFIG: Record<PlayerPersonaKind, Omit<CustomGlbPersonaMeta, 'personaKind'>> = {
+  kakek: { archetypeLabel: 'Kakek', startWallet: 65000, roleId: 'bapak' },
+  nenek: { archetypeLabel: 'Nenek', startWallet: 65000, roleId: 'ibu' },
+  bapak: { archetypeLabel: 'Bapak', startWallet: 55000, roleId: 'bapak' },
+  ibu: { archetypeLabel: 'Ibu', startWallet: 60000, roleId: 'ibu' },
+  pemudi: { archetypeLabel: 'Pemudi', startWallet: 55000, roleId: 'mbak' },
+  pemuda: { archetypeLabel: 'Pemuda', startWallet: 45000, roleId: 'pemuda' },
+  laki: { archetypeLabel: 'Remaja', startWallet: 30000, roleId: 'mahasiswa' },
+  anak: { archetypeLabel: 'Anak', startWallet: 20000, roleId: 'anak' },
+};
+
+function detectPersonaKindFromMeta(
+  meta: Pick<CustomGlbMeta, 'label' | 'fileName' | 'nodeNames' | 'materialNames'>,
+  customParts?: { hair?: string; top?: string; bottom?: string }
+): PlayerPersonaKind {
   const atlas = getAtlasCharacterKind(meta);
   if (atlas) return atlas;
   const labelLow = `${meta.label} ${meta.fileName}`.toLowerCase();
@@ -1167,9 +1189,9 @@ export function resolvePlayerPersonaKind(appearance?: {
     return 'pemudi';
   }
   if (
-    appearance.customParts?.hair?.startsWith('Hijab_') ||
-    appearance.customParts?.top === 'Baju_Tanktop' ||
-    appearance.customParts?.bottom === 'Celana_Hotpants'
+    customParts?.hair?.startsWith('Hijab_') ||
+    customParts?.top === 'Baju_Tanktop' ||
+    customParts?.bottom === 'Celana_Hotpants'
   ) {
     return 'pemudi';
   }
@@ -1177,6 +1199,37 @@ export function resolvePlayerPersonaKind(appearance?: {
   if (/\b(laki|cowok|bocah|santri)\b/i.test(labelLow)) return 'laki';
   return 'pemuda';
 }
+
+export function getCustomGlbStartingWallet(
+  meta: Pick<CustomGlbMeta, 'label' | 'fileName' | 'nodeNames' | 'materialNames'> | null | undefined,
+  customParts?: { hair?: string; top?: string; bottom?: string }
+): CustomGlbPersonaMeta {
+  if (!meta) {
+    return {
+      personaKind: 'pemuda',
+      archetypeLabel: 'Warga',
+      startWallet: 45000,
+      roleId: 'pemuda',
+    };
+  }
+  const personaKind = detectPersonaKindFromMeta(meta, customParts);
+  return {
+    personaKind,
+    ...PERSONA_WALLET_CONFIG[personaKind],
+  };
+}
+
+export function resolvePlayerPersonaKind(appearance?: {
+  modelPreset?: string;
+  customGlbId?: string;
+  customParts?: { hair?: string; top?: string; bottom?: string };
+}): PlayerPersonaKind | null {
+  if (!appearance || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return null;
+  const meta = getCachedCustomGlbById(appearance.customGlbId);
+  if (!meta) return null;
+  return detectPersonaKindFromMeta(meta, appearance.customParts);
+}
+
 
 export function findNpcTroublemakerMeta(
   kind: CustomCharNpcRole,
