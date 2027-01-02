@@ -2248,6 +2248,137 @@ async function startServer() {
     res.json({ ok: true, models: next });
   });
 
+  // Active Custom Character GLB (shared to all players, upload/edit/delete strictly admin-only)
+  const CUSTOM_CHAR_FILE = safeDataFile('custom_char.json');
+  type StoredCustomCharConfig = {
+    modelUrl: string;
+    label: string;
+    fileName: string;
+    sizeBytes: number;
+    rotDeg: 0 | 90 | 180 | 270;
+    targetHeight: number;
+    updatedAt: number;
+    clipNames: string[];
+    nodeNames: string[];
+    materialNames: string[];
+  };
+
+  function readCustomCharConfig(): StoredCustomCharConfig | null {
+    const raw = readJsonFile<Partial<StoredCustomCharConfig> | null>(CUSTOM_CHAR_FILE, null);
+    if (!raw || typeof raw !== 'object') return null;
+    const modelUrl = sanitizeModelUrl(raw.modelUrl);
+    if (!modelUrl) return null;
+    const rawRot = Number(raw.rotDeg);
+    const rotDeg: 0 | 90 | 180 | 270 =
+      rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
+    const rawH = Number(raw.targetHeight);
+    const targetHeight = Number.isFinite(rawH)
+      ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
+      : 1.65;
+    const toStrList = (arr: unknown, max: number) =>
+      Array.isArray(arr)
+        ? Array.from(
+            new Set(
+              arr
+                .filter((x): x is string => typeof x === 'string')
+                .map((s) => s.trim().slice(0, 64))
+                .filter(Boolean)
+            )
+          ).slice(0, max)
+        : [];
+    return {
+      modelUrl,
+      label: String(raw.label ?? '').trim().slice(0, 40) || 'Model Upload',
+      fileName: String(raw.fileName ?? 'karakter.glb').trim().slice(0, 80) || 'karakter.glb',
+      sizeBytes: Math.max(0, Math.floor(Number(raw.sizeBytes) || 0)),
+      rotDeg,
+      targetHeight,
+      updatedAt: Number(raw.updatedAt) || Date.now(),
+      clipNames: toStrList(raw.clipNames, 24),
+      nodeNames: toStrList(raw.nodeNames, 64),
+      materialNames: toStrList(raw.materialNames, 32),
+    };
+  }
+
+  function removeLocalUploadedGlbIfSafe(url: string | undefined) {
+    if (!url) return;
+    const localMatch = LOCAL_MODEL_URL_RE.exec(url);
+    if (!localMatch) return;
+    // Do not unlink if referenced by /api/custom-models catalog
+    const inCatalog = readCustomModels().some((m) => m.url === url);
+    if (inCatalog) return;
+    try {
+      const fp = safeUploadFile(localMatch[1]);
+      if (fs.existsSync(fp)) fs.unlinkSync(fp);
+    } catch {
+      // non-fatal cleanup error
+    }
+  }
+
+  app.get('/api/custom-character', (_req, res) => {
+    res.json({ ok: true, config: readCustomCharConfig() });
+  });
+
+  app.post('/api/custom-character', requireAdmin, (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const modelUrl = sanitizeModelUrl(body.modelUrl);
+    if (!modelUrl) {
+      res.status(400).json({
+        error: 'URL model karakter harus hasil unggahan server atau tautan HTTPS .glb yang valid.',
+      });
+      return;
+    }
+    const prev = readCustomCharConfig();
+    const rawRot = Number(body.rotDeg ?? prev?.rotDeg ?? 0);
+    const rotDeg: 0 | 90 | 180 | 270 =
+      rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
+    const rawH = Number(body.targetHeight ?? prev?.targetHeight ?? 1.65);
+    const targetHeight = Number.isFinite(rawH)
+      ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
+      : 1.65;
+    const toStrList = (arr: unknown, fallback: string[], max: number) =>
+      Array.isArray(arr)
+        ? Array.from(
+            new Set(
+              arr
+                .filter((x): x is string => typeof x === 'string')
+                .map((s) => s.trim().slice(0, 64))
+                .filter(Boolean)
+            )
+          ).slice(0, max)
+        : fallback;
+
+    const next: StoredCustomCharConfig = {
+      modelUrl,
+      label:
+        String(body.label ?? prev?.label ?? '').trim().slice(0, 40) || 'Model Upload',
+      fileName:
+        String(body.fileName ?? prev?.fileName ?? 'karakter.glb').trim().slice(0, 80) ||
+        'karakter.glb',
+      sizeBytes: Math.max(0, Math.floor(Number(body.sizeBytes ?? prev?.sizeBytes ?? 0) || 0)),
+      rotDeg,
+      targetHeight,
+      updatedAt: Date.now(),
+      clipNames: toStrList(body.clipNames, prev?.clipNames ?? [], 24),
+      nodeNames: toStrList(body.nodeNames, prev?.nodeNames ?? [], 64),
+      materialNames: toStrList(body.materialNames, prev?.materialNames ?? [], 32),
+    };
+    writeJsonFile(CUSTOM_CHAR_FILE, next);
+    if (prev && prev.modelUrl !== next.modelUrl) {
+      removeLocalUploadedGlbIfSafe(prev.modelUrl);
+    }
+    res.json({ ok: true, config: next });
+  });
+
+  app.delete('/api/custom-character', requireAdmin, (_req, res) => {
+    const prev = readCustomCharConfig();
+    writeJsonFile(CUSTOM_CHAR_FILE, null);
+    if (prev) {
+      removeLocalUploadedGlbIfSafe(prev.modelUrl);
+    }
+    res.json({ ok: true, config: null });
+  });
+
   // Multi-slot Ads & Videotron CRUD
   type ServerAdSlot = {
     id: string;

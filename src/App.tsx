@@ -5742,6 +5742,7 @@ export default function App() {
             onOpenCreateLocation={() => setCreateLocationOpen(true)}
             onRequestDeleteRoom={(rm) => setDeleteTargetRoom(rm)}
             isAdmin={adminStatus.authenticated}
+            adminToken={adminStatus.authenticated ? adminToken : null}
             pendingRoomDeleteCount={
               roomDeleteRequests.filter((r) => r.status === 'pending').length
             }

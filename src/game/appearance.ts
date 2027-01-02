@@ -4,6 +4,7 @@ import {
   CharacterAppearance,
   CharacterGender,
   CharacterPresetId,
+  CustomGlbPartsConfig,
   HairStyleId,
   HijabStyleId,
   RoleCostume,
@@ -157,6 +158,7 @@ const VALID_MODEL_PRESETS = new Set<CharacterPresetId>([
   'pemudi_asia',
   'anak_laki_rb',
   'anak_perempuan_rb',
+  'custom_glb',
 ]);
 
 export function getDefaultAppearanceForRole(role: RoleId): CharacterAppearance {
@@ -238,10 +240,44 @@ export function sanitizeAppearance(
     typeof src.modelPreset === 'string' && VALID_MODEL_PRESETS.has(src.modelPreset as CharacterPresetId)
       ? (src.modelPreset as CharacterPresetId)
       : undefined;
+  const rawRev = Number(src.customGlbRev);
+  const customGlbRev =
+    modelPreset === 'custom_glb' && Number.isFinite(rawRev) && rawRev > 0
+      ? Math.floor(rawRev)
+      : undefined;
+
+  let customParts: CustomGlbPartsConfig | undefined;
+  if (src.customParts && typeof src.customParts === 'object') {
+    const cp = src.customParts as Record<string, unknown>;
+    const cleanNode = (v: unknown) =>
+      typeof v === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.trim()) ? v.trim() : undefined;
+    const cleanHex = (v: unknown) =>
+      typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toLowerCase() : undefined;
+    const nextParts: CustomGlbPartsConfig = {};
+    const hair = cleanNode(cp.hair);
+    const top = cleanNode(cp.top);
+    const bottom = cleanNode(cp.bottom);
+    const hairColor = cleanHex(cp.hairColor);
+    const shirtColor = cleanHex(cp.shirtColor);
+    const pantsColor = cleanHex(cp.pantsColor);
+    const shoeColor = cleanHex(cp.shoeColor);
+    if (hair) nextParts.hair = hair;
+    if (top) nextParts.top = top;
+    if (bottom) nextParts.bottom = bottom;
+    if (hairColor) nextParts.hairColor = hairColor;
+    if (shirtColor) nextParts.shirtColor = shirtColor;
+    if (pantsColor) nextParts.pantsColor = pantsColor;
+    if (shoeColor) nextParts.shoeColor = shoeColor;
+    if (Object.keys(nextParts).length > 0) {
+      customParts = nextParts;
+    }
+  }
 
   return {
     gender,
     ...(modelPreset ? { modelPreset } : {}),
+    ...(customGlbRev ? { customGlbRev } : {}),
+    ...(customParts ? { customParts } : {}),
     skin: clampColor(src.skin, base.skin),
     topStyle,
     shirtColor: clampColor(src.shirtColor, base.shirtColor),
@@ -297,8 +333,22 @@ export function applyAppearanceToCostume(
 
 export function appearanceSignature(a?: CharacterAppearance): string {
   if (!a) return '';
+  const cpSig =
+    a.modelPreset === 'custom_glb' && a.customParts
+      ? [
+          a.customParts.hair ?? '',
+          a.customParts.top ?? '',
+          a.customParts.bottom ?? '',
+          a.customParts.hairColor ?? '',
+          a.customParts.shirtColor ?? '',
+          a.customParts.pantsColor ?? '',
+          a.customParts.shoeColor ?? '',
+        ].join(':')
+      : '';
   return [
     a.modelPreset ?? '',
+    a.modelPreset === 'custom_glb' ? a.customGlbRev ?? '' : '',
+    cpSig,
     a.gender,
     a.skin,
     a.topStyle,

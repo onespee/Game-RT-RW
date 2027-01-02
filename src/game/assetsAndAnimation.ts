@@ -24,7 +24,7 @@ import type { CharacterRig } from './models';
 import type { ProceduralTextures } from './textures';
 import type { getCatalogModel } from './modelCatalog';
 import type { FootstepSurface } from './audio';
-import type { CharacterPresetId } from './types';
+import type { CharacterPresetId, CustomGlbPartsConfig } from './types';
 
 export interface SteamParticle {
   sprite: THREE.Sprite;
@@ -311,11 +311,13 @@ export class AssetsAndAnimationController {
   public attachPlayerPreset(
     rig: CharacterRig,
     activePreset: CharacterPresetId | undefined,
-    isAlive: () => boolean
+    isAlive: () => boolean,
+    customParts?: CustomGlbPartsConfig
   ): void {
     if (activePreset) {
       attachPresetAvatarToRig(rig, activePreset, 0xffffff, isAlive, {
         isNpc: false,
+        customParts,
         maxTexOverride: this.host.isLowRamMobile ? LOW_RAM_PLAYER_MAX_TEX_SIZE : undefined,
         onStatus: (status) => {
           if (isAlive()) {
@@ -331,11 +333,13 @@ export class AssetsAndAnimationController {
   public attachPeerPreset(
     rig: CharacterRig,
     peerPreset: CharacterPresetId | undefined,
-    isAlive: () => boolean
+    isAlive: () => boolean,
+    customParts?: CustomGlbPartsConfig
   ): void {
     if (!peerPreset) return;
     attachPresetAvatarToRig(rig, peerPreset, 0xffffff, isAlive, {
       isNpc: true,
+      customParts,
       maxTexOverride: this.host.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined,
     });
   }

@@ -4,8 +4,17 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import type { CharacterGender, CharacterPresetId, RoleId } from './types';
+import type { CharacterGender, CharacterPresetId, CustomGlbPartsConfig, RoleId } from './types';
 import type { CharacterRig } from './models';
+import {
+  CUSTOM_CHAR_DEFAULTS,
+  CUSTOM_GLB_DEFAULT_HEIGHT,
+  CUSTOM_GLB_PRESET_ID,
+  computeCustomCharTintRgb,
+  getCustomNodeOptions,
+  loadCustomGlbMeta,
+  type CustomGlbMeta,
+} from './customCharacterStore';
 
 export interface CharacterPresetSpec {
   id: CharacterPresetId;
@@ -198,13 +207,28 @@ export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
   ...NEW_CHILD_CHAR_OPTIONS,
 ];
 
+export const CUSTOM_GLB_URL_PREFIX = 'server://custom_glb';
+
+export const CUSTOM_GLB_PRESET_SPEC: CharacterPresetSpec = {
+  id: CUSTOM_GLB_PRESET_ID,
+  label: 'Model Upload (.glb)',
+  shortLabel: 'Upload',
+  subtitle: 'Model 3D unggahan admin',
+  url: CUSTOM_GLB_URL_PREFIX,
+  format: 'glb',
+  gender: 'pria',
+  targetHeight: CUSTOM_GLB_DEFAULT_HEIGHT,
+  clothMaterials: [],
+  credit: 'Model kustom yang diunggah admin',
+};
+
 export const CHARACTER_PRESETS_BY_ID: Record<CharacterPresetId, CharacterPresetSpec> =
   CHARACTER_PRESET_OPTIONS.reduce(
     (acc, item) => {
       acc[item.id] = item;
       return acc;
     },
-    {} as Record<CharacterPresetId, CharacterPresetSpec>
+    { [CUSTOM_GLB_PRESET_ID]: CUSTOM_GLB_PRESET_SPEC } as Record<CharacterPresetId, CharacterPresetSpec>
   );
 
 export function getDefaultPresetForRole(role: RoleId): CharacterPresetId {
@@ -595,6 +619,19 @@ export function disposeUnusedPresetAssets(forceAll = false): void {
   }
 }
 
+export function clearCustomGlbCache(): void {
+  for (const key of Array.from(assetCache.keys())) {
+    if (key.startsWith(CUSTOM_GLB_URL_PREFIX)) {
+      const resolved = resolvedAssets.get(key);
+      if (resolved && resolved.refs <= 0) {
+        disposeCachedAsset(resolved);
+      } else {
+        assetCache.delete(key);
+      }
+    }
+  }
+}
+
 function buildCacheKey(url: string, maxTexSize: number): string {
   return `${url}::${maxTexSize}`;
 }
@@ -857,10 +894,77 @@ async function loadRocketboxChildAsset(
   return { scene: modelGroup, animations };
 }
 
+function stripHorizontalRootMotion(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const track of clip.tracks) {
+    if (track.name.endsWith('.position') && track instanceof THREE.VectorKeyframeTrack) {
+      const vals = Float32Array.from(track.values);
+      if (vals.length >= 3) {
+        const baseX = vals[0];
+        const baseZ = vals[2];
+        for (let i = 0; i < vals.length; i += 3) {
+          vals[i] = baseX;
+          vals[i + 2] = baseZ;
+        }
+      }
+      tracks.push(new THREE.VectorKeyframeTrack(track.name, Float32Array.from(track.times), vals));
+    } else {
+      tracks.push(track);
+    }
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
+async function loadCustomGlbAsset(
+  maxTexSize: number
+): Promise<CachedPresetAsset | null> {
+  const meta = await loadCustomGlbMeta();
+  if (!meta?.modelUrl) return null;
+
+  const versionUrl = `${CUSTOM_GLB_URL_PREFIX}@${meta.modelUrl}`;
+  const key = buildCacheKey(versionUrl, maxTexSize);
+  const existing = assetCache.get(key);
+  if (existing) {
+    const resolved = resolvedAssets.get(key);
+    if (resolved) resolved.lastUsedAt = Date.now();
+    return existing;
+  }
+
+  // Drop older custom GLB revisions from cache if unreferenced
+  for (const oldKey of Array.from(resolvedAssets.keys())) {
+    if (oldKey.startsWith(CUSTOM_GLB_URL_PREFIX) && oldKey !== key) {
+      const oldEntry = resolvedAssets.get(oldKey);
+      if (oldEntry && oldEntry.refs <= 0) {
+        disposeCachedAsset(oldEntry);
+      }
+    }
+  }
+
+  const promise = (async () => {
+    try {
+      await MeshoptDecoder.ready;
+      const gltf = await gltfLoader.loadAsync(meta.modelUrl);
+      const rawClips = Array.isArray(gltf.animations) ? gltf.animations : [];
+      const clips = rawClips.map(stripHorizontalRootMotion);
+      return buildAssetEntry(key, versionUrl, maxTexSize, gltf.scene, clips, false);
+    } catch (err) {
+      console.error(`[Karakter 3D] Gagal memuat model upload dari ${meta.modelUrl}:`, err);
+      assetCache.delete(key);
+      return null;
+    }
+  })();
+
+  assetCache.set(key, promise);
+  return promise;
+}
+
 function loadPresetAsset(
   spec: CharacterPresetSpec,
   maxTexSize: number
 ): Promise<CachedPresetAsset | null> {
+  if (spec.id === CUSTOM_GLB_PRESET_ID) {
+    return loadCustomGlbAsset(maxTexSize);
+  }
   const key = buildCacheKey(spec.url, maxTexSize);
   const existing = assetCache.get(key);
   if (existing) {
@@ -903,10 +1007,18 @@ function loadPresetAsset(
 
 function pickAction(
   actions: Record<string, THREE.AnimationAction>,
-  names: string[]
+  names: string[],
+  fuzzy = false
 ): THREE.AnimationAction | null {
   for (const n of names) {
     if (actions[n]) return actions[n];
+  }
+  if (fuzzy) {
+    const entries = Object.entries(actions);
+    for (const n of names) {
+      const found = entries.find(([k]) => k.includes(n));
+      if (found) return found[1];
+    }
   }
   return null;
 }
@@ -927,6 +1039,7 @@ export function attachPresetAvatarToRig(
   options?: {
     isNpc?: boolean;
     maxTexOverride?: number;
+    customParts?: CustomGlbPartsConfig;
     onStatus?: (status: AvatarLoadStatus) => void;
   }
 ): void {
@@ -979,7 +1092,11 @@ export function attachPresetAvatarToRig(
     }
   };
 
-  loadPresetAsset(spec, maxTexSize).then((asset) => {
+  const isCustomGlb = spec.id === CUSTOM_GLB_PRESET_ID;
+  Promise.all([
+    loadPresetAsset(spec, maxTexSize),
+    isCustomGlb ? loadCustomGlbMeta() : Promise.resolve<CustomGlbMeta | null>(null),
+  ]).then(([asset, customMeta]) => {
     if (disposed || !isAlive()) {
       if (asset) {
         asset.lastUsedAt = Date.now();
@@ -1004,6 +1121,58 @@ export function attachPresetAvatarToRig(
     const applyTint =
       clothSet.size > 0 && Number.isFinite(shirtColor) && shirtColor >= 0 && shirtColor < 0xffffff;
 
+    // Resolve modular node visibility for buat_karakter_kustom_64da1b7c.py assets.
+    // Multi-primitive nodes (e.g. Baju_Kaos, Celana_Pendek) become a Group with
+    // child meshes named Baju_Kaos_1 / Baju_Kaos_2 in GLTFLoader — only toggle the
+    // top-level part node so child primitive meshes are never hidden accidentally.
+    const customParts = options?.customParts;
+    const isModularPartName = (name: string) =>
+      name.startsWith('Rambut_') || name.startsWith('Baju_') || name.startsWith('Celana_');
+    const partNodes: THREE.Object3D[] = [];
+    if (isCustomGlb) {
+      const collectPartNodes = (node: THREE.Object3D) => {
+        for (const child of node.children) {
+          if (child.name && isModularPartName(child.name)) {
+            partNodes.push(child);
+          } else {
+            collectPartNodes(child);
+          }
+        }
+      };
+      collectPartNodes(cloned);
+    }
+    const availableNodes = partNodes.map((n) => n.name);
+    const hairNodes = getCustomNodeOptions(availableNodes, 'Rambut_');
+    const topNodes = getCustomNodeOptions(availableNodes, 'Baju_');
+    const bottomNodes = getCustomNodeOptions(availableNodes, 'Celana_');
+    const chosenHair =
+      customParts?.hair && hairNodes.includes(customParts.hair) ? customParts.hair : hairNodes[0];
+    const chosenTop =
+      customParts?.top && topNodes.includes(customParts.top) ? customParts.top : topNodes[0];
+    const chosenBottom =
+      customParts?.bottom && bottomNodes.includes(customParts.bottom)
+        ? customParts.bottom
+        : bottomNodes[0];
+
+    for (const partObj of partNodes) {
+      if (partObj.name.startsWith('Rambut_') && chosenHair) {
+        partObj.visible = partObj.name === chosenHair;
+      } else if (partObj.name.startsWith('Baju_') && chosenTop) {
+        partObj.visible = partObj.name === chosenTop;
+      } else if (partObj.name.startsWith('Celana_') && chosenBottom) {
+        partObj.visible = partObj.name === chosenBottom;
+      }
+    }
+
+    const customMatHex: Record<string, string> = isCustomGlb
+      ? {
+          rambut: customParts?.hairColor || CUSTOM_CHAR_DEFAULTS.hair,
+          baju: customParts?.shirtColor || CUSTOM_CHAR_DEFAULTS.shirt,
+          celana: customParts?.pantsColor || CUSTOM_CHAR_DEFAULTS.pants,
+          sepatu: customParts?.shoeColor || CUSTOM_CHAR_DEFAULTS.shoe,
+        }
+      : {};
+
     cloned.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.castShadow = true;
@@ -1026,14 +1195,22 @@ export function attachPresetAvatarToRig(
           m.transparent = false;
           m.depthWrite = true;
         }
-        // Apply shirt/cloth tint only to designated clothing materials
-        if (applyTint && (clothSet.has(mName) || Array.from(clothSet).some((k) => mName.startsWith(k)))) {
+        // Apply exact linear tinting matching buat_karakter_kustom_64da1b7c.py (BASE = 235)
+        if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
+          const [lr, lg, lb] = computeCustomCharTintRgb(customMatHex[mName]);
+          m.color.setRGB(lr, lg, lb);
+        } else if (applyTint && (clothSet.has(mName) || Array.from(clothSet).some((k) => mName.startsWith(k)))) {
+          // Apply shirt/cloth tint only to designated clothing materials
           m.color.setHex(shirtColor);
         }
         return m;
       });
       obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
     });
+
+    if (isCustomGlb && customMeta?.rotDeg) {
+      cloned.rotation.y = THREE.MathUtils.degToRad(customMeta.rotDeg);
+    }
 
     wrapper = new THREE.Group();
     wrapper.add(cloned);
@@ -1043,16 +1220,29 @@ export function attachPresetAvatarToRig(
       mixer = new THREE.AnimationMixer(cloned);
       const actions: Record<string, THREE.AnimationAction> = {};
       for (const clip of clips) {
-        const key = clip.name.toLowerCase();
+        const key = (clip.name || 'anim').toLowerCase();
         actions[key] = mixer.clipAction(clip);
       }
 
-      const idleAct = pickAction(actions, ['idle', 'idle_breathe']);
-      const walkAct = pickAction(actions, ['walk', 'stroll']);
-      const runAct = pickAction(actions, ['run']) ?? walkAct;
+      const idleAct = pickAction(
+        actions,
+        isCustomGlb ? ['idle', 'idle_breathe', 'stand', 'breath', 'diam'] : ['idle', 'idle_breathe'],
+        isCustomGlb
+      );
+      const walkAct = pickAction(
+        actions,
+        isCustomGlb ? ['walk', 'stroll', 'jalan'] : ['walk', 'stroll'],
+        isCustomGlb
+      );
+      const runAct =
+        pickAction(
+          actions,
+          isCustomGlb ? ['run', 'sprint', 'jog', 'lari'] : ['run'],
+          isCustomGlb
+        ) ?? walkAct;
 
       let activeMode: 'idle' | 'walk' | 'run' = 'idle';
-      let currentAct: THREE.AnimationAction | null = idleAct ?? walkAct;
+      let currentAct: THREE.AnimationAction | null = idleAct ?? walkAct ?? Object.values(actions)[0] ?? null;
       let currentTimeScale = 1.0;
       if (currentAct) {
         currentAct.reset().play();
@@ -1097,8 +1287,12 @@ export function attachPresetAvatarToRig(
 
     // Cancel parent rig.root.scale so asset presets always render at their balanced world targetHeight
     const parentScale = Math.max(0.01, rig.root.scale.y || 1);
-    if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > 0.1) {
-      const s = spec.targetHeight / parentScale / size.y;
+    const desiredHeight = isCustomGlb
+      ? customMeta?.targetHeight ?? spec.targetHeight
+      : spec.targetHeight;
+    const minValidHeight = isCustomGlb ? 0.01 : 0.1;
+    if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > minValidHeight) {
+      const s = desiredHeight / parentScale / size.y;
       cloned.scale.multiplyScalar(s);
       cloned.updateMatrixWorld(true);
       box.setFromObject(cloned);

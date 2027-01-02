@@ -543,11 +543,24 @@ export type CharacterPresetId =
   | 'pemuda_asia'
   | 'pemudi_asia'
   | 'anak_laki_rb'
-  | 'anak_perempuan_rb';
+  | 'anak_perempuan_rb'
+  | 'custom_glb';
+
+export interface CustomGlbPartsConfig {
+  hair?: string;
+  top?: string;
+  bottom?: string;
+  hairColor?: string;
+  shirtColor?: string;
+  pantsColor?: string;
+  shoeColor?: string;
+}
 
 export interface CharacterAppearance {
   gender: CharacterGender;
   modelPreset?: CharacterPresetId;
+  customGlbRev?: number;
+  customParts?: CustomGlbPartsConfig;
   skin: number;
   topStyle: TopStyleId;
   shirtColor: number;
