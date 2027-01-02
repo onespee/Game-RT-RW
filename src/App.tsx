@@ -5818,7 +5818,7 @@ export default function App() {
         {screen === 'playing' && (
           <>
             {!(filmingOpen && filmingHudHidden) && (
-            <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2.5 pl-safe pr-safe pt-safe px-3 pt-2.5 landscape-short:pt-1.5 lg:px-5 lg:pt-4">
+            <header className={`pointer-events-none absolute inset-x-0 top-0 ${hudMenuOpen ? 'z-40' : 'z-20'} flex items-start justify-between gap-2.5 pl-safe pr-safe pt-safe px-3 pt-2.5 landscape-short:pt-1.5 lg:px-5 lg:pt-4`}>
               <RadarMiniMap
                 map={mapData}
                 playerX={telemetry.x}
@@ -6346,7 +6346,7 @@ export default function App() {
                                     onClick={() => {
                                       audio.playTap();
                                       setGraphicsQuality(opt.id);
-                                      engineRef.current?.setGraphicsQuality(opt.id);
+                                      engineRef.current?.setGraphicsQuality(opt.id, true);
                                       try {
                                         localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, opt.id);
                                       } catch {

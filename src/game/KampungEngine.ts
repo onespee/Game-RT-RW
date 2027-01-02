@@ -98,7 +98,7 @@ import {
   LOW_RAM_PLAYER_MAX_TEX_SIZE,
   setLowMemoryCharCache,
 } from './charPresets';
-import { detectDeviceGraphicsProfile } from './deviceProfile';
+import { detectDeviceGraphicsProfile, getSavedGraphicsQuality } from './deviceProfile';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
 import {
@@ -1065,6 +1065,7 @@ export class KampungEngine {
       isMobileDevice: this.isMobileDevice,
       isLowRamMobile: this.isLowRamMobile,
       initialQuality,
+      manualQualityLocked: getSavedGraphicsQuality() !== null,
       initialShadowMapRes: initShadowMapRes,
       initialShadowFrustumHalf: initShadowFrustumHalf,
       container: this.container,
@@ -1232,8 +1233,8 @@ export class KampungEngine {
     this.graphics.resizePostProcessing(w, h, clampedPr);
   };
 
-  public setGraphicsQuality(quality: GraphicsQuality) {
-    this.graphics.setGraphicsQuality(quality);
+  public setGraphicsQuality(quality: GraphicsQuality, isManual = false) {
+    this.graphics.setGraphicsQuality(quality, isManual);
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {

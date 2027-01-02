@@ -33,6 +33,7 @@ export interface GraphicsQualityHost {
   isMobileDevice: boolean;
   isLowRamMobile: boolean;
   initialQuality: GraphicsQuality;
+  manualQualityLocked?: boolean;
   initialShadowMapRes: number;
   initialShadowFrustumHalf: number;
   container: HTMLElement;
@@ -90,6 +91,7 @@ export class GraphicsQualityController {
   private perfDebugAccumFrames = 0;
   private lowFpsDowngradeAccum = 0;
   private lowFpsDowngradeCooldown = 6.0;
+  private manualQualityLocked: boolean;
   private composer: EffectComposer | null = null;
   private bokehPass: BokehPass | null = null;
   private dofFocusCurrent = 11.5;
@@ -99,6 +101,7 @@ export class GraphicsQualityController {
   constructor(host: GraphicsQualityHost) {
     this.host = host;
     this.graphicsQuality = host.initialQuality;
+    this.manualQualityLocked = Boolean(host.manualQualityLocked);
     this.shadowMapRes = host.initialShadowMapRes;
     this.shadowFrustumHalf = host.initialShadowFrustumHalf;
   }
@@ -181,7 +184,13 @@ export class GraphicsQualityController {
     }
   }
 
-  public setGraphicsQuality(quality: GraphicsQuality): void {
+  public setGraphicsQuality(quality: GraphicsQuality, isManual = false): void {
+    if (isManual) {
+      this.manualQualityLocked = true;
+      this.emaFrameMs = 16.6;
+      this.lowFpsDowngradeAccum = 0;
+      this.lowFpsDowngradeCooldown = 6.0;
+    }
     if (this.graphicsQuality === quality) return;
     this.graphicsQuality = quality;
     this.pixelRatioScale = 1.0;
@@ -368,7 +377,7 @@ export class GraphicsQualityController {
       if (this.lowFpsDowngradeCooldown > 0) {
         this.lowFpsDowngradeCooldown -= rawDt;
         this.lowFpsDowngradeAccum = 0;
-      } else if (this.graphicsQuality !== 'rendah') {
+      } else if (!this.manualQualityLocked && this.graphicsQuality !== 'rendah') {
         if (this.emaFrameMs > 40) {
           this.lowFpsDowngradeAccum += rawDt;
           if (this.lowFpsDowngradeAccum >= 3.5) {
