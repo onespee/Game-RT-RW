@@ -8,7 +8,12 @@ import {
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_GLB_DEFAULT_HEIGHT,
   CUSTOM_GLB_PRESET_ID,
+  MBAH_KUNG_ATLAS_PETAK,
+  MBAH_KUNG_ATLAS_SIZE,
+  MBAH_KUNG_COLOR_SLOTS,
+  MBAH_KUNG_TILE_SIZE,
   computeCustomCharTintRgb,
+  isMbahKungAtlasCharacter,
   loadCustomGlbMetaById,
   matchPasangWarnaSlot,
   resolveCustomPartsForGlb,
@@ -610,6 +615,7 @@ export function attachPresetAvatarToRig(
   let wrapper: THREE.Group | null = null;
   let retainedAsset: CachedPresetAsset | null = null;
   const clonedMaterials: THREE.Material[] = [];
+  const clonedTextures: THREE.Texture[] = [];
 
   rig.disposeExternal = () => {
     disposed = true;
@@ -626,6 +632,10 @@ export function attachPresetAvatarToRig(
       wrapper = null;
     }
     clonedRoot = null;
+    for (const tex of clonedTextures) {
+      releaseTextureImageMemory(tex);
+    }
+    clonedTextures.length = 0;
     for (const m of clonedMaterials) {
       m.dispose();
     }
@@ -718,6 +728,21 @@ export function attachPresetAvatarToRig(
         }
       : {};
 
+    const isMbahKungAtlas =
+      isCustomGlb &&
+      Boolean(customMeta) &&
+      isMbahKungAtlasCharacter({
+        label: customMeta!.label,
+        fileName: customMeta!.fileName,
+        nodeNames: customMeta!.nodeNames,
+        materialNames: customMeta!.materialNames,
+      });
+
+    const activeAtlasOverrides = isMbahKungAtlas
+      ? MBAH_KUNG_COLOR_SLOTS.filter(({ field }) => Boolean(customParts?.[field]))
+      : [];
+    let atlasApplied = false;
+
     cloned.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.castShadow = true;
@@ -740,12 +765,81 @@ export function attachPresetAvatarToRig(
           m.transparent = false;
           m.depthWrite = true;
         }
-        // Apply exact linear tinting matching buat_karakter_kustom_64da1b7c.py (BASE = 235)
-        if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
+        // Apply Mbah Kung 1024x1024 texture atlas tile recoloring (kakek-warna_e310deb9.js)
+        // Keeps 1 single draw call and preserves pattern contrast + original tiles when null.
+        if (
+          isMbahKungAtlas &&
+          !atlasApplied &&
+          activeAtlasOverrides.length > 0 &&
+          obj instanceof THREE.SkinnedMesh &&
+          m.map?.image
+        ) {
+          const origTex = m.map;
+          const kanvas = document.createElement('canvas');
+          kanvas.width = MBAH_KUNG_ATLAS_SIZE;
+          kanvas.height = MBAH_KUNG_ATLAS_SIZE;
+          const ctx = kanvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            try {
+              ctx.drawImage(
+                origTex.image as CanvasImageSource,
+                0,
+                0,
+                MBAH_KUNG_ATLAS_SIZE,
+                MBAH_KUNG_ATLAS_SIZE
+              );
+              const terang = (d: Uint8ClampedArray, i: number) =>
+                0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              const pixelCount = MBAH_KUNG_TILE_SIZE * MBAH_KUNG_TILE_SIZE;
+              for (const { slot, field } of activeAtlasOverrides) {
+                const hex = customParts?.[field];
+                if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) continue;
+                const [tx, ty] = MBAH_KUNG_ATLAS_PETAK[slot];
+                const x = tx * MBAH_KUNG_TILE_SIZE;
+                const y = ty * MBAH_KUNG_TILE_SIZE;
+                const src = ctx.getImageData(x, y, MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
+                const s = src.data;
+                const n = parseInt(hex.slice(1), 16);
+                const c0 = (n >> 16) & 255;
+                const c1 = (n >> 8) & 255;
+                const c2 = n & 255;
+                let rata = 0;
+                for (let i = 0; i < s.length; i += 4) rata += terang(s, i);
+                rata /= pixelCount;
+                const out = ctx.createImageData(MBAH_KUNG_TILE_SIZE, MBAH_KUNG_TILE_SIZE);
+                for (let i = 0; i < s.length; i += 4) {
+                  const beda = (terang(s, i) - rata) * 0.9;
+                  out.data[i] = c0 + beda;
+                  out.data[i + 1] = c1 + beda;
+                  out.data[i + 2] = c2 + beda;
+                  out.data[i + 3] = 255;
+                }
+                ctx.putImageData(out, x, y);
+              }
+              const tex = new THREE.CanvasTexture(kanvas);
+              tex.flipY = false;
+              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.wrapS = origTex.wrapS;
+              tex.wrapT = origTex.wrapT;
+              tex.minFilter = origTex.minFilter;
+              tex.magFilter = origTex.magFilter;
+              tex.anisotropy = Math.min(origTex.anisotropy || 1, 4);
+              tex.needsUpdate = true;
+              m.map = tex;
+              m.needsUpdate = true;
+              clonedTextures.push(tex);
+              atlasApplied = true;
+            } catch {
+              kanvas.width = 0;
+              kanvas.height = 0;
+            }
+          }
+        } else if (isCustomGlb && mName !== 'tetap' && customMatHex[mName]) {
+          // Apply exact linear tinting matching buat_karakter_kustom_64da1b7c.py (BASE = 235)
           const [lr, lg, lb] = computeCustomCharTintRgb(customMatHex[mName]);
           m.color.setRGB(lr, lg, lb);
-        } else if (isCustomGlb && mName !== 'tetap') {
-          // Mbah Kung pasangWarna: only tint when an explicit hex is set; null/unset keeps original color
+        } else if (isCustomGlb && !isMbahKungAtlas && mName !== 'tetap') {
+          // Multi-material fallback: only tint when an explicit hex is set; null/unset keeps original color
           const slotMatch = matchPasangWarnaSlot(
             m.name || '',
             obj.name || '',

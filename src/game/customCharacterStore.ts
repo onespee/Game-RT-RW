@@ -161,10 +161,45 @@ export const MBAH_KUNG_COLOR_SLOTS: ReadonlyArray<{
   },
 ];
 
+// Exact 256x256 tile grid inside the 1024x1024 atlas (from kakek-warna_e310deb9.js)
+export const MBAH_KUNG_ATLAS_SIZE = 1024;
+export const MBAH_KUNG_TILE_SIZE = 256;
+export const MBAH_KUNG_ATLAS_PETAK: Record<PasangWarnaSlotKey, readonly [number, number]> = {
+  surjan: [1, 0],
+  sarung: [2, 0],
+  blangkon: [3, 0],
+  janggut: [0, 1],
+  tongkat: [1, 1],
+};
+
+export function isMbahKungAtlasCharacter(meta: {
+  label?: string;
+  fileName?: string;
+  nodeNames: string[];
+  materialNames: string[];
+}): boolean {
+  const hasModularParts = meta.nodeNames.some(
+    (n) =>
+      n.startsWith('Rambut_') ||
+      n.startsWith('Hijab_') ||
+      n.startsWith('Baju_') ||
+      n.startsWith('Celana_')
+  );
+  if (hasModularParts) return false;
+  const labelLow = (meta.label || '').toLowerCase();
+  const fileLow = (meta.fileName || '').toLowerCase();
+  return /mbah\s*kung|kakek/i.test(labelLow) || /mbah[_\s-]*kung|kakek/i.test(fileLow);
+}
+
 export function getAvailablePasangWarnaSlots(
   materialNames: string[],
-  nodeNames: string[]
+  nodeNames: string[],
+  label?: string,
+  fileName?: string
 ) {
+  if (isMbahKungAtlasCharacter({ label, fileName, nodeNames, materialNames })) {
+    return MBAH_KUNG_COLOR_SLOTS;
+  }
   const matLower = materialNames.map((m) => m.toLowerCase());
   const nodeLower = nodeNames.map((n) => n.toLowerCase());
   return MBAH_KUNG_COLOR_SLOTS.filter(

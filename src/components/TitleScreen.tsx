@@ -1410,7 +1410,9 @@ export function TitleScreen({
                         const hasShoeMat = matSet.has('sepatu');
                         const pasangWarnaSlots = getAvailablePasangWarnaSlots(
                           selectedCustomGlb.materialNames,
-                          selectedCustomGlb.nodeNames
+                          selectedCustomGlb.nodeNames,
+                          selectedCustomGlb.label,
+                          selectedCustomGlb.fileName
                         );
                         const hasAny =
                           headOpts.length > 0 ||
