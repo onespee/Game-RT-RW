@@ -5860,7 +5860,7 @@ export default function App() {
                       }}
                       className={`relative flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-bold transition active:scale-95 ${
                         hudMenuOpen
-                          ? 'bg-[#fcd34d] text-[#12161c]'
+                          ? 'z-50 bg-[#fcd34d] text-[#12161c]'
                           : 'bg-white/10 text-white/90 hover:bg-white/20'
                       }`}
                       aria-label={hudMenuOpen ? 'Tutup Menu' : 'Buka Menu'}
@@ -5888,7 +5888,6 @@ export default function App() {
                           className="fixed inset-0 z-40"
                           onPointerDown={(e) => {
                             e.stopPropagation();
-                            setHudMenuOpen(false);
                           }}
                           onClick={(e) => {
                             e.stopPropagation();
