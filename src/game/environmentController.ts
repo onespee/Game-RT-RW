@@ -315,6 +315,9 @@ export class EnvironmentController {
     this.riverWaterMat = null;
     this.floodMesh = null;
     this.floodMat = null;
+    this.floodLevel = 0;
+    this.floodActive = false;
+    this.lastFloodEmitKey = '';
   }
 
   public registerWetRoad(
