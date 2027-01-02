@@ -774,12 +774,28 @@ export class EntitiesController {
           t.rig.rightArm.rotation.z = 0.24 + c * 0.08;
           if (t.rig.rightForearm) t.rig.rightForearm.rotation.x = -0.58 - s2 * 0.06;
         } else {
-          t.walkTime += dt * 12;
-          const sw = Math.sin(t.walkTime) * 0.55;
+          // Sneaking tiptoe & celingak-celinguk inspired by buat_maling_51938141.py
+          t.walkTime += dt * (isMoving ? (isSprinting ? 13 : 8.5) : 2.0);
+          const s = Math.sin(t.walkTime);
+          const sw = s * (isMoving ? (isSprinting ? 0.68 : 0.48) : 0.04);
+          t.rig.bodyPivot.rotation.x = isSprinting ? 0.34 : 0.24;
+          t.rig.bodyPivot.rotation.z = s * (isMoving ? 0.05 : 0.01);
+          if (t.rig.headGroup) {
+            t.rig.headGroup.rotation.x = isSprinting ? -0.14 : -0.06;
+            t.rig.headGroup.rotation.y = isSprinting
+              ? 0
+              : Math.tanh(2.4 * Math.sin(elapsed * 2.1)) * 0.42;
+          }
           t.rig.leftLeg.rotation.x = sw;
           t.rig.rightLeg.rotation.x = -sw;
-          t.rig.leftArm.rotation.x = -sw * 0.8;
-          t.rig.rightArm.rotation.x = sw * 0.8;
+          // Left arm sneaking forward/swinging
+          t.rig.leftArm.rotation.x = -0.35 - sw * 0.72;
+          t.rig.leftArm.rotation.z = -0.12;
+          if (t.rig.leftForearm) t.rig.leftForearm.rotation.x = -0.45;
+          // Right arm raised gripping the loot sack neck over right shoulder
+          t.rig.rightArm.rotation.x = -1.18 + s * 0.05;
+          t.rig.rightArm.rotation.z = 0.14;
+          if (t.rig.rightForearm) t.rig.rightForearm.rotation.x = -0.95;
         }
       }
     }

@@ -3978,6 +3978,24 @@ let _premanBandanaTex: THREE.CanvasTexture | null = null;
 let _premanTattooTex: THREE.CanvasTexture | null = null;
 let _premanSingletTex: THREE.CanvasTexture | null = null;
 let _premanJeansTex: THREE.CanvasTexture | null = null;
+let _malingStripeTex: THREE.CanvasTexture | null = null;
+
+function getMalingStripeTexture(): THREE.CanvasTexture {
+  if (_malingStripeTex) return _malingStripeTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  for (let y = 0; y < 256; y += 24) {
+    ctx.fillStyle = Math.floor(y / 24) % 2 === 1 ? '#dfdacc' : '#282a34';
+    ctx.fillRect(0, y, 256, 24);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  _malingStripeTex = tex;
+  return tex;
+}
 
 function getPremanBandanaTexture(): THREE.CanvasTexture {
   if (_premanBandanaTex) return _premanBandanaTex;
@@ -4102,14 +4120,14 @@ export function buildTroublemakerRig(
   const isMaling = kind === 'maling';
   const rig = buildCharacterRig(
     {
-      skin: isMaling ? 0xbd8a66 : 0xa06a4a,
-      shirt: isMaling ? 0x181c22 : 0xc4beb0,
-      lower: isMaling ? 0x262b33 : 0x384c68,
-      accent: isMaling ? 0x4b5563 : 0xd8a836,
-      hair: isMaling ? 0x111111 : 0x161210,
-      footwear: isMaling ? 0x111317 : 0x30221a,
-      scale: isMaling ? 0.98 : 1.08,
-      hasBackpack: isMaling,
+      skin: isMaling ? 0xcd9670 : 0xa06a4a,
+      shirt: isMaling ? 0x282a34 : 0xc4beb0,
+      lower: isMaling ? 0x313746 : 0x384c68,
+      accent: isMaling ? 0xc4aa60 : 0xd8a836,
+      hair: isMaling ? 0x1a1a1f : 0x161210,
+      footwear: isMaling ? 0x242122 : 0x30221a,
+      scale: isMaling ? 0.96 : 1.08,
+      hasBackpack: false,
       hasMustache: !isMaling,
       moveSpeed: isMaling ? 4.4 : 3.2,
       sprintMultiplier: 1.2,
@@ -4119,21 +4137,228 @@ export function buildTroublemakerRig(
   );
 
   if (isMaling) {
-    // Dark beanie/mask + loot sack on back
-    const mask = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.165, 0.165, 0.14, 14),
-      new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 })
-    );
-    mask.position.set(0, 0.04, 0.01);
-    rig.headGroup?.add(mask);
+    // Maling (matching buat_maling_51938141.py):
+    // kaus & lengan garis-garis hitam-krem, topeng mata hitam + lirikan mata & alis miring,
+    // kupluk abu gelap berpinggiran hitam, berewok tipis & senyum miring, sabuk cokelat + gesper emas,
+    // sarung tangan gelap, tambalan lutut, sepatu bersol krem, dan karung hasil curian bertali di bahu kanan.
+    const stripeMat = new THREE.MeshStandardMaterial({
+      map: getMalingStripeTexture(),
+      roughness: 0.86,
+    });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1f, roughness: 0.78 });
+    const beanieMat = new THREE.MeshStandardMaterial({ color: 0x2a2832, roughness: 0.9 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x26252c, roughness: 0.8 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0x5c3a22, roughness: 0.65 });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0xc4aa60,
+      roughness: 0.35,
+      metalness: 0.75,
+    });
+    const soleMat = new THREE.MeshStandardMaterial({ color: 0xded8cc, roughness: 0.82 });
+    const patchMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3c, roughness: 0.92 });
+    const sackMat = new THREE.MeshStandardMaterial({ color: 0xa88454, roughness: 0.92 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0x654a2d, roughness: 0.92 });
+    const stubbleMat = new THREE.MeshStandardMaterial({ color: 0x96705c, roughness: 0.92 });
+    const lipMat = new THREE.MeshStandardMaterial({ color: 0x7e463e, roughness: 0.7 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf5f4ee, roughness: 0.35 });
 
-    const sack = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0x92744a, roughness: 0.95 })
-    );
-    sack.scale.set(0.95, 1.25, 0.82);
-    sack.position.set(0, 0.18, -0.27);
-    rig.bodyPivot.add(sack);
+    // Striped torso shirt & collar
+    rig.bodyPivot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (
+        (obj.geometry instanceof THREE.LatheGeometry ||
+          obj.geometry instanceof THREE.TorusGeometry) &&
+        obj.parent === rig.bodyPivot
+      ) {
+        obj.material = stripeMat;
+      }
+    });
+
+    // Long striped sleeves + dark gloves on both arms
+    for (const [arm, forearm] of [
+      [rig.leftArm, rig.leftForearm],
+      [rig.rightArm, rig.rightForearm],
+    ] as const) {
+      for (const child of arm.children) {
+        if (child instanceof THREE.Mesh) {
+          child.material = stripeMat;
+        }
+      }
+      if (forearm) {
+        let fIdx = 0;
+        for (const child of forearm.children) {
+          if (child instanceof THREE.Mesh) {
+            // 0 = elbow, 1 = forearmMesh, 2 = hand
+            if (fIdx === 0 || fIdx === 1) child.material = stripeMat;
+            if (fIdx === 2) child.material = gloveMat;
+            fIdx++;
+          }
+        }
+        const cuff = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.043, 0.041, 0.055, 10),
+          gloveMat
+        );
+        cuff.position.set(0, -0.22, 0.002);
+        cuff.castShadow = true;
+        forearm.add(cuff);
+      }
+    }
+
+    // Brown leather belt + brass buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.193, 0.196, 0.046, 18), beltMat);
+    belt.scale.set(1.06, 1, 0.78);
+    belt.position.set(0, 0.91, 0.004);
+    rig.bodyPivot.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.044, 0.022), metalMat);
+    buckle.position.set(0, 0.91, 0.155);
+    rig.bodyPivot.add(buckle);
+
+    // Knee patches + black socks + cream sneaker soles
+    for (const lower of [rig.leftLowerLeg, rig.rightLowerLeg]) {
+      if (!lower) continue;
+      const patch = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), patchMat);
+      patch.scale.set(0.95, 1.1, 0.35);
+      patch.position.set(0, 0.0, 0.072);
+      lower.add(patch);
+
+      const sock = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.058, 0.056, 0.07, 10),
+        blackMat
+      );
+      sock.position.set(0, -0.37, 0.002);
+      lower.add(sock);
+
+      // Recolor sneaker sole to cream off-white
+      for (const child of lower.children) {
+        if (child instanceof THREE.Group && child.position.y === -0.435) {
+          for (const part of child.children) {
+            if (part instanceof THREE.Mesh && part.geometry instanceof THREE.CylinderGeometry) {
+              part.material = soleMat;
+            }
+          }
+        }
+      }
+    }
+
+    // Head: domino eye mask, side-glancing eyes, angled brows, stubble, smirk, knit beanie & brim
+    if (rig.headGroup) {
+      const toRemove: THREE.Object3D[] = [];
+      for (const child of rig.headGroup.children) {
+        if (
+          child instanceof THREE.Mesh &&
+          (child.position.y > 0.05 || child.position.z < -0.05) &&
+          child.geometry instanceof THREE.SphereGeometry
+        ) {
+          toRemove.push(child);
+        }
+      }
+      for (const r of toRemove) rig.headGroup.remove(r);
+
+      // Domino eye mask band wrapping across eyes
+      const maskBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.148, 0.146, 0.068, 22),
+        blackMat
+      );
+      maskBand.scale.set(0.95, 1, 1.07);
+      maskBand.position.set(0, 0.02, 0.01);
+      rig.headGroup.add(maskBand);
+
+      // Mask side knot ties
+      for (const side of [-1, 1]) {
+        const tie = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), blackMat);
+        tie.scale.set(0.75, 1.25, 0.65);
+        tie.position.set(side * 0.142, 0.025, -0.016);
+        rig.headGroup.add(tie);
+
+        // Cartoon sclera + side-glancing pupil
+        const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), whiteMat);
+        sclera.scale.set(1.05, 0.78, 0.45);
+        sclera.position.set(side * 0.048, 0.022, 0.152);
+        rig.headGroup.add(sclera);
+
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), blackMat);
+        pupil.scale.set(1, 1.1, 0.5);
+        pupil.position.set(side * 0.048 + 0.008, 0.021, 0.163);
+        rig.headGroup.add(pupil);
+
+        // Mischievous angled eyebrow
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.011, 0.014), blackMat);
+        brow.position.set(side * 0.052, 0.055, 0.149);
+        brow.rotation.z = side * -0.26;
+        rig.headGroup.add(brow);
+      }
+
+      // Chin stubble
+      const stubble = new THREE.Mesh(
+        new THREE.SphereGeometry(0.095, 12, 8, 0, Math.PI, Math.PI * 0.52, Math.PI * 0.36),
+        stubbleMat
+      );
+      stubble.scale.set(0.95, 0.88, 0.84);
+      stubble.position.set(0, -0.068, 0.085);
+      rig.headGroup.add(stubble);
+
+      // Smirking crooked lip
+      const smirk = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.011, 0.014), lipMat);
+      smirk.position.set(0.016, -0.068, 0.152);
+      smirk.rotation.z = 0.2;
+      rig.headGroup.add(smirk);
+
+      // Dark charcoal knit beanie (kupluk) + black rolled brim cuff
+      const beanie = new THREE.Mesh(
+        new THREE.SphereGeometry(0.166, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
+        beanieMat
+      );
+      beanie.scale.set(0.94, 1.08, 1.02);
+      beanie.position.set(0, 0.045, -0.006);
+      beanie.castShadow = true;
+      rig.headGroup.add(beanie);
+
+      const brim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.152, 0.025, 10, 22),
+        blackMat
+      );
+      brim.rotation.x = Math.PI / 2;
+      brim.scale.set(0.97, 1.08, 1);
+      brim.position.set(0, 0.072, -0.006);
+      brim.castShadow = true;
+      rig.headGroup.add(brim);
+    }
+
+    // Loot sack slung over right shoulder (+X in buildCharacterRig) with patch, twisted neck, rope tie & tuft
+    const sackGroup = new THREE.Group();
+    const sackBody = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), sackMat);
+    sackBody.scale.set(0.9, 1.15, 0.78);
+    sackBody.position.set(0.10, 1.16, -0.27);
+    sackBody.rotation.z = -0.28;
+    sackBody.castShadow = true;
+    sackGroup.add(sackBody);
+
+    const sackPatch = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), patchMat);
+    sackPatch.scale.set(1, 1.08, 0.28);
+    sackPatch.position.set(0.11, 1.16, -0.432);
+    sackGroup.add(sackPatch);
+
+    const neckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.13, 1.32, -0.23),
+      new THREE.Vector3(0.19, 1.41, -0.13),
+      new THREE.Vector3(0.22, 1.43, -0.01),
+      new THREE.Vector3(0.22, 1.36, 0.11),
+    ]);
+    const sackNeck = new THREE.Mesh(new THREE.TubeGeometry(neckCurve, 12, 0.042, 8, false), sackMat);
+    sackNeck.castShadow = true;
+    sackGroup.add(sackNeck);
+
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 6, 12), ropeMat);
+    rope.position.set(0.22, 1.355, 0.112);
+    rope.rotation.x = Math.PI * 0.4;
+    sackGroup.add(rope);
+
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.085, 8), sackMat);
+    tuft.position.set(0.215, 1.295, 0.145);
+    tuft.rotation.x = Math.PI * 0.85;
+    sackGroup.add(tuft);
+
+    rig.bodyPivot.add(sackGroup);
   } else {
     // Preman mabuk (matching buat_preman_788ad300.py):
     // bandana polkadot merah + ekor, rambut gondrong, bekas luka, berewok tipis,
