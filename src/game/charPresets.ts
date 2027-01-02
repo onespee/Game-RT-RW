@@ -765,7 +765,7 @@ export function attachPresetAvatarToRig(
           m.transparent = false;
           m.depthWrite = true;
         }
-        // Apply Mbah Kung 1024x1024 texture atlas tile recoloring (kakek-warna_e310deb9.js)
+        // Apply Mbah Kung / Nenek 1024x1024 texture atlas tile recoloring (kakek-warna_ad4d78d1.js)
         // Keeps 1 single draw call and preserves pattern contrast + original tiles when null.
         if (
           isMbahKungAtlas &&

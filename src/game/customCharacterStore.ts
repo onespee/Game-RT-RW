@@ -161,7 +161,47 @@ export const MBAH_KUNG_COLOR_SLOTS: ReadonlyArray<{
   },
 ];
 
-// Exact 256x256 tile grid inside the 1024x1024 atlas (from kakek-warna_e310deb9.js)
+export const NENEK_COLOR_SLOTS: ReadonlyArray<{
+  slot: PasangWarnaSlotKey;
+  field: PasangWarnaFieldKey;
+  label: string;
+  swatches: readonly string[];
+}> = [
+  {
+    slot: 'blangkon',
+    field: 'blangkonColor',
+    label: 'Warna selendang',
+    swatches: ['#d4a017', '#7b2d5e', '#7b2d26', '#2d6a4f', '#1d3557', '#f1f5f9', '#1f2937'],
+  },
+  {
+    slot: 'surjan',
+    field: 'surjanColor',
+    label: 'Warna kebaya',
+    swatches: ['#7b2d5e', '#2d6a4f', '#1d3557', '#7b2d26', '#92400e', '#1f2937', '#6d28d9'],
+  },
+  {
+    slot: 'sarung',
+    field: 'sarungColor',
+    label: 'Warna jarik',
+    swatches: ['#3b4a6b', '#7b2d26', '#2d6a4f', '#3b2820', '#1f2937', '#92400e', '#4c1d95'],
+  },
+  {
+    slot: 'janggut',
+    field: 'janggutColor',
+    label: 'Warna rambut',
+    swatches: ['#222222', '#e5e7eb', '#9ca3af', '#5c4033', '#3b2820', '#cbd5e1'],
+  },
+  {
+    slot: 'tongkat',
+    field: 'tongkatColor',
+    label: 'Warna tongkat',
+    swatches: ['#c08a4a', '#5c4033', '#3b2820', '#7c2d12', '#1f2937', '#9ca3af'],
+  },
+];
+
+// Exact 256x256 tile grid inside the 1024x1024 atlas (from kakek-warna_ad4d78d1.js)
+// Shared by Mbah Kung (surjan/sarung/blangkon/janggut/tongkat) and
+// Nenek/Mbah Putri (kebaya/jarik/selendang/rambut/tongkat)
 export const MBAH_KUNG_ATLAS_SIZE = 1024;
 export const MBAH_KUNG_TILE_SIZE = 256;
 export const MBAH_KUNG_ATLAS_PETAK: Record<PasangWarnaSlotKey, readonly [number, number]> = {
@@ -172,12 +212,12 @@ export const MBAH_KUNG_ATLAS_PETAK: Record<PasangWarnaSlotKey, readonly [number,
   tongkat: [1, 1],
 };
 
-export function isMbahKungAtlasCharacter(meta: {
+export function getAtlasCharacterKind(meta: {
   label?: string;
   fileName?: string;
   nodeNames: string[];
   materialNames: string[];
-}): boolean {
+}): 'kakek' | 'nenek' | null {
   const hasModularParts = meta.nodeNames.some(
     (n) =>
       n.startsWith('Rambut_') ||
@@ -185,10 +225,38 @@ export function isMbahKungAtlasCharacter(meta: {
       n.startsWith('Baju_') ||
       n.startsWith('Celana_')
   );
-  if (hasModularParts) return false;
+  if (hasModularParts) return null;
   const labelLow = (meta.label || '').toLowerCase();
   const fileLow = (meta.fileName || '').toLowerCase();
-  return /mbah\s*kung|kakek/i.test(labelLow) || /mbah[_\s-]*kung|kakek/i.test(fileLow);
+  const matLow = meta.materialNames.map((m) => m.toLowerCase());
+  const nodeLow = meta.nodeNames.map((n) => n.toLowerCase());
+
+  if (
+    /nenek|(mbah|eyang|simbah)\s*(putri|uti)/i.test(labelLow) ||
+    /nenek|(mbah|eyang|simbah)[_\s-]*(putri|uti)/i.test(fileLow) ||
+    matLow.includes('nenekmat') ||
+    nodeLow.includes('nenek')
+  ) {
+    return 'nenek';
+  }
+  if (
+    /kakek|(mbah|eyang|simbah)\s*(kung|kakung)/i.test(labelLow) ||
+    /kakek|(mbah|eyang|simbah)[_\s-]*(kung|kakung)/i.test(fileLow) ||
+    matLow.includes('kakekmat') ||
+    nodeLow.includes('kakek')
+  ) {
+    return 'kakek';
+  }
+  return null;
+}
+
+export function isMbahKungAtlasCharacter(meta: {
+  label?: string;
+  fileName?: string;
+  nodeNames: string[];
+  materialNames: string[];
+}): boolean {
+  return getAtlasCharacterKind(meta) !== null;
 }
 
 export function getAvailablePasangWarnaSlots(
@@ -197,9 +265,9 @@ export function getAvailablePasangWarnaSlots(
   label?: string,
   fileName?: string
 ) {
-  if (isMbahKungAtlasCharacter({ label, fileName, nodeNames, materialNames })) {
-    return MBAH_KUNG_COLOR_SLOTS;
-  }
+  const kind = getAtlasCharacterKind({ label, fileName, nodeNames, materialNames });
+  if (kind === 'nenek') return NENEK_COLOR_SLOTS;
+  if (kind === 'kakek') return MBAH_KUNG_COLOR_SLOTS;
   const matLower = materialNames.map((m) => m.toLowerCase());
   const nodeLower = nodeNames.map((n) => n.toLowerCase());
   return MBAH_KUNG_COLOR_SLOTS.filter(
