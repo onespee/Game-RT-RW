@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { TGALoader } from 'three/addons/loaders/TGALoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import type { CharacterGender, CharacterPresetId, CustomGlbPartsConfig, RoleId } from './types';
+import type { CharacterGender, CharacterPresetId, CustomGlbPartsConfig } from './types';
 import type { CharacterRig } from './models';
 import {
   CUSTOM_CHAR_DEFAULTS,
@@ -22,190 +20,13 @@ export interface CharacterPresetSpec {
   shortLabel: string;
   subtitle: string;
   url: string;
-  format?: 'glb' | 'fbx_rocketbox';
-  bodyTexUrl?: string;
-  headTexUrl?: string;
-  animUrls?: {
-    idle: string;
-    walk: string;
-    run: string;
-  };
+  format?: 'glb';
   gender: CharacterGender;
   targetHeight: number;
   preserveOriginalScale?: boolean;
   clothMaterials: string[];
   credit: string;
 }
-
-export const ASIA_CHAR_BASE_URL =
-  'https://raw.githubusercontent.com/PandhuWibowo/asia-3d-assets/main/assets/characters/';
-
-export const ROCKETBOX_BASE_URL =
-  'https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/Assets/';
-
-export const ASIA_CHAR_CREDIT =
-  'Asia 3D Assets oleh PandhuWibowo (CC BY 4.0), berbasis Microsoft Rocketbox (MIT)';
-
-export const NEW_ADULT_CHAR_OPTIONS: CharacterPresetSpec[] = [
-  {
-    id: 'kakek_asia',
-    label: 'Kakek',
-    shortLabel: 'Kakek',
-    subtitle: 'Pak tani bertopi caping',
-    url: '/models/chars/kakek_asia.glb',
-    gender: 'pria',
-    targetHeight: 1.74,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'nenek_asia',
-    label: 'Nenek',
-    shortLabel: 'Nenek',
-    subtitle: 'Ibu warga desa',
-    url: '/models/chars/nenek_asia.glb',
-    gender: 'wanita',
-    targetHeight: 1.6,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'bapak_asia',
-    label: 'Bapak',
-    shortLabel: 'Bapak',
-    subtitle: 'Bapak warga desa',
-    url: '/models/chars/bapak_asia.glb',
-    gender: 'pria',
-    targetHeight: 1.73,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'ibu_asia',
-    label: 'Ibu',
-    shortLabel: 'Ibu',
-    subtitle: 'Pegawai negeri wanita',
-    url: '/models/chars/ibu_asia.glb',
-    gender: 'wanita',
-    targetHeight: 1.65,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'pemuda_asia',
-    label: 'Pemuda',
-    shortLabel: 'Pemuda',
-    subtitle: 'Driver ojol berjaket',
-    url: '/models/chars/pemuda_asia.glb?v=2',
-    gender: 'pria',
-    targetHeight: 1.75,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'pemudi_asia',
-    label: 'Pemudi',
-    shortLabel: 'Pemudi',
-    subtitle: 'Penjaga warung ramah',
-    url: '/models/chars/pemudi_asia.glb',
-    gender: 'wanita',
-    targetHeight: 1.64,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-];
-
-export const NEW_CHILD_CHAR_OPTIONS: CharacterPresetSpec[] = [
-  {
-    id: 'anak_laki_rb',
-    label: 'Anak Laki-laki',
-    shortLabel: 'Anak Lk',
-    subtitle: 'Bocah ceria (1,3 m)',
-    format: 'fbx_rocketbox',
-    url: '/models/chars/children/Male_Child_01.fbx',
-    bodyTexUrl: '/models/chars/children/cm001_body_color.webp',
-    headTexUrl: '/models/chars/children/cm001_head_color.webp',
-    animUrls: {
-      idle: '/models/chars/children/m_idle.fbx',
-      walk: '/models/chars/children/m_walk.fbx',
-      run: '/models/chars/children/m_run.fbx',
-    },
-    gender: 'pria',
-    targetHeight: 1.3,
-    preserveOriginalScale: false,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'anak_perempuan_rb',
-    label: 'Anak Perempuan',
-    shortLabel: 'Anak Pr',
-    subtitle: 'Gadis kecil ceria (1,3 m)',
-    format: 'fbx_rocketbox',
-    url: '/models/chars/children/Female_Child_01.fbx',
-    bodyTexUrl: '/models/chars/children/cf001_body_color.webp',
-    headTexUrl: '/models/chars/children/cf001_head_color.webp',
-    animUrls: {
-      idle: '/models/chars/children/f_idle.fbx',
-      walk: '/models/chars/children/f_walk.fbx',
-      run: '/models/chars/children/f_run.fbx',
-    },
-    gender: 'wanita',
-    targetHeight: 1.3,
-    preserveOriginalScale: false,
-    clothMaterials: [],
-    credit: ASIA_CHAR_CREDIT,
-  },
-];
-
-export const CHARACTER_PRESET_OPTIONS: CharacterPresetSpec[] = [
-  {
-    id: 'bapak_warga',
-    label: 'Bapak-bapak',
-    shortLabel: 'Bapak',
-    subtitle: 'Lurik, sarung & songkok',
-    url: '/models/chars/bapak_warga.glb',
-    gender: 'pria',
-    targetHeight: 1.74,
-    clothMaterials: ['body_main', 'cloth_1'],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'ibu_warga',
-    label: 'Ibu-ibu',
-    shortLabel: 'Ibu',
-    subtitle: 'Kebaya & selendang',
-    url: '/models/chars/ibu_warga.glb',
-    gender: 'wanita',
-    targetHeight: 1.65,
-    clothMaterials: ['body_main', 'cloth_1', 'shoulder_cloth'],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'pemuda_warga',
-    label: 'Pemuda',
-    shortLabel: 'Pemuda',
-    subtitle: 'Kemeja rapi harian',
-    url: '/models/chars/pemuda_warga.glb',
-    gender: 'pria',
-    targetHeight: 1.75,
-    clothMaterials: ['body_main'],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  {
-    id: 'pemudi_warga',
-    label: 'Pemudi',
-    shortLabel: 'Pemudi',
-    subtitle: 'Berhijab rapi harian',
-    url: '/models/chars/pemudi_warga.glb',
-    gender: 'wanita',
-    targetHeight: 1.65,
-    clothMaterials: ['body_main'],
-    credit: ASIA_CHAR_CREDIT,
-  },
-  ...NEW_ADULT_CHAR_OPTIONS,
-  ...NEW_CHILD_CHAR_OPTIONS,
-];
 
 export const CUSTOM_GLB_URL_PREFIX = 'server://custom_glb';
 
@@ -222,49 +43,9 @@ export const CUSTOM_GLB_PRESET_SPEC: CharacterPresetSpec = {
   credit: 'Model kustom yang diunggah admin',
 };
 
-export const CHARACTER_PRESETS_BY_ID: Record<CharacterPresetId, CharacterPresetSpec> =
-  CHARACTER_PRESET_OPTIONS.reduce(
-    (acc, item) => {
-      acc[item.id] = item;
-      return acc;
-    },
-    { [CUSTOM_GLB_PRESET_ID]: CUSTOM_GLB_PRESET_SPEC } as Record<CharacterPresetId, CharacterPresetSpec>
-  );
-
-export function getDefaultPresetForRole(role: RoleId): CharacterPresetId {
-  switch (role) {
-    case 'ibu':
-      return 'ibu_warga';
-    case 'mbak':
-      return 'pemudi_warga';
-    case 'pemuda':
-    case 'kurir':
-    case 'mahasiswa':
-    case 'anak':
-      return 'pemuda_warga';
-    case 'bapak':
-    case 'pak_rt':
-    case 'marbot':
-    case 'hansip':
-    default:
-      return 'bapak_warga';
-  }
-}
-
-export const PRESET_CLOTH_TINT_OPTIONS: Array<{ label: string; hex: number; css: string }> = [
-  { label: 'Asli', hex: 0xffffff, css: '#e2e8f0' },
-  { label: 'Krem', hex: 0xf6ebd4, css: '#f6ebd4' },
-  { label: 'Biru Langit', hex: 0x93c5fd, css: '#93c5fd' },
-  { label: 'Biru Tua', hex: 0x6085b8, css: '#6085b8' },
-  { label: 'Sage', hex: 0x9cc5a8, css: '#9cc5a8' },
-  { label: 'Hijau', hex: 0x6ee7a0, css: '#6ee7a0' },
-  { label: 'Kuning', hex: 0xfde047, css: '#fde047' },
-  { label: 'Oranye', hex: 0xfdba74, css: '#fdba74' },
-  { label: 'Merah Muda', hex: 0xf9a8d4, css: '#f9a8d4' },
-  { label: 'Marun', hex: 0xc47b82, css: '#c47b82' },
-  { label: 'Ungu', hex: 0xc4b5fd, css: '#c4b5fd' },
-  { label: 'Abu', hex: 0x94a3b8, css: '#94a3b8' },
-];
+export const CHARACTER_PRESETS_BY_ID: Record<CharacterPresetId, CharacterPresetSpec> = {
+  [CUSTOM_GLB_PRESET_ID]: CUSTOM_GLB_PRESET_SPEC,
+};
 
 export const PLAYER_MAX_TEX_SIZE = 1024;
 export const NPC_MAX_TEX_SIZE = 512;
@@ -301,37 +82,9 @@ interface CachedPresetAsset {
   textures: Set<THREE.Texture>;
 }
 
-const TRANSPARENT_1PX_PNG =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 gltfLoader.setCrossOrigin('anonymous');
-
-// Redirect embedded relative texture paths inside Rocketbox FBXs to a harmless 1x1 PNG
-// so the browser does not emit 404 console errors before we attach the TGA textures manually.
-const fbxLoadingManager = new THREE.LoadingManager();
-fbxLoadingManager.setURLModifier((url) => {
-  if (/\.(tga|png|jpe?g|bmp|tiff?|dds|psd)(\?|$)/i.test(url)) {
-    return TRANSPARENT_1PX_PNG;
-  }
-  return url;
-});
-const fbxLoader = new FBXLoader(fbxLoadingManager);
-fbxLoader.setCrossOrigin('anonymous');
-
-const tgaLoader = new TGALoader();
-tgaLoader.setCrossOrigin('anonymous');
-
-const texLoader = new THREE.TextureLoader();
-texLoader.setCrossOrigin('anonymous');
-
-function loadCharacterTexture(url: string): Promise<THREE.Texture> {
-  if (/\.tga(\?|$)/i.test(url)) {
-    return tgaLoader.loadAsync(url);
-  }
-  return texLoader.loadAsync(url);
-}
 
 const assetCache = new Map<string, Promise<CachedPresetAsset | null>>();
 const resolvedAssets = new Map<string, CachedPresetAsset>();
@@ -697,203 +450,6 @@ function buildAssetEntry(
   return entry;
 }
 
-function disposeTempObjectResources(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.geometry) {
-      obj.geometry.dispose();
-    }
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
-      if (!mat) continue;
-      const record = mat as unknown as Record<string, unknown>;
-      for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
-        const tex = record[slot];
-        if (tex instanceof THREE.Texture) {
-          releaseTextureImageMemory(tex);
-        }
-      }
-      mat.dispose();
-    }
-  });
-}
-
-function retargetRocketboxClip(
-  sourceClip: THREE.AnimationClip,
-  clipName: 'idle' | 'walk' | 'run',
-  childNodeNames: Set<string>,
-  rootBoneName: string,
-  childBindPos: THREE.Vector3
-): THREE.AnimationClip {
-  const tracks: THREE.KeyframeTrack[] = [];
-
-  for (const track of sourceClip.tracks) {
-    const dotIdx = track.name.lastIndexOf('.');
-    if (dotIdx <= 0) continue;
-
-    const rawNodeName = track.name.slice(0, dotIdx);
-    const prop = track.name.slice(dotIdx + 1);
-
-    // Skip Footsteps helper and scale tracks
-    if (rawNodeName.toLowerCase().includes('footsteps') || prop === 'scale') continue;
-
-    // Remap adult animation skeleton prefix (Bip01) to child skeleton prefix (Bip02)
-    let targetNode = rawNodeName.replace(/^Bip01(?=\.|_| |$)/, rootBoneName);
-    if (!childNodeNames.has(targetNode)) {
-      const altUnderscore = targetNode.replace(/ /g, '_');
-      const altSpace = targetNode.replace(/_/g, ' ');
-      if (childNodeNames.has(altUnderscore)) {
-        targetNode = altUnderscore;
-      } else if (childNodeNames.has(altSpace)) {
-        targetNode = altSpace;
-      } else {
-        continue;
-      }
-    }
-
-    if (prop === 'quaternion') {
-      tracks.push(
-        new THREE.QuaternionKeyframeTrack(
-          `${targetNode}.quaternion`,
-          Float32Array.from(track.times),
-          Float32Array.from(track.values)
-        )
-      );
-    } else if (prop === 'position' && targetNode === rootBoneName) {
-      // Strip horizontal (X/Z) root displacement so walk/run stays in-place and scale Y bobbing to child hip height
-      const values = Float32Array.from(track.values);
-      const count = Math.floor(values.length / 3);
-      if (count <= 0) continue;
-
-      let sumY = 0;
-      for (let i = 0; i < count; i++) {
-        sumY += values[i * 3 + 1];
-      }
-      const animAvgY = sumY / count;
-      const hipRatio =
-        animAvgY > 1 && childBindPos.y > 1
-          ? THREE.MathUtils.clamp(childBindPos.y / animAvgY, 0.4, 1.2)
-          : 1.0;
-
-      for (let i = 0; i < count; i++) {
-        values[i * 3] = childBindPos.x;
-        values[i * 3 + 1] = childBindPos.y + (values[i * 3 + 1] - animAvgY) * hipRatio;
-        values[i * 3 + 2] = childBindPos.z;
-      }
-
-      tracks.push(
-        new THREE.VectorKeyframeTrack(
-          `${targetNode}.position`,
-          Float32Array.from(track.times),
-          values
-        )
-      );
-    }
-    // Non-root .position tracks are dropped to preserve child limb proportions
-  }
-
-  return new THREE.AnimationClip(clipName, sourceClip.duration, tracks);
-}
-
-async function loadRocketboxChildAsset(
-  spec: CharacterPresetSpec
-): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
-  if (!spec.bodyTexUrl || !spec.headTexUrl || !spec.animUrls) {
-    throw new Error(`Spesifikasi FBX Rocketbox tidak lengkap untuk ${spec.id}`);
-  }
-
-  const [modelGroup, bodyTex, headTex, idleGroup, walkGroup, runGroup] = await Promise.all([
-    fbxLoader.loadAsync(spec.url),
-    loadCharacterTexture(spec.bodyTexUrl),
-    loadCharacterTexture(spec.headTexUrl),
-    fbxLoader.loadAsync(spec.animUrls.idle),
-    fbxLoader.loadAsync(spec.animUrls.walk),
-    fbxLoader.loadAsync(spec.animUrls.run),
-  ]);
-
-  bodyTex.colorSpace = THREE.SRGBColorSpace;
-  bodyTex.needsUpdate = true;
-  headTex.colorSpace = THREE.SRGBColorSpace;
-  headTex.needsUpdate = true;
-
-  const bodyMat = new THREE.MeshStandardMaterial({
-    name: `${spec.id}_body`,
-    map: bodyTex,
-    roughness: 0.78,
-    metalness: 0.0,
-    side: THREE.FrontSide,
-  });
-  const headMat = new THREE.MeshStandardMaterial({
-    name: `${spec.id}_head`,
-    map: headTex,
-    roughness: 0.78,
-    metalness: 0.0,
-    side: THREE.FrontSide,
-  });
-
-  const childNodeNames = new Set<string>();
-  let rootBone: THREE.Object3D | null = null;
-  const dummyMaterialsToDispose = new Set<THREE.Material>();
-
-  modelGroup.traverse((obj) => {
-    if (obj.name) {
-      childNodeNames.add(obj.name);
-      if (!rootBone && (obj.name === 'Bip02' || obj.name === 'Bip01')) {
-        rootBone = obj;
-      }
-    }
-    if (!(obj instanceof THREE.Mesh)) return;
-    const meshName = (obj.name || '').toLowerCase();
-    const mapMat = (origMat: THREE.Material): THREE.Material => {
-      dummyMaterialsToDispose.add(origMat);
-      const mName = (origMat.name || '').toLowerCase();
-      if (mName.includes('head') || (!mName.includes('body') && meshName.includes('head'))) {
-        return headMat;
-      }
-      return bodyMat;
-    };
-    if (Array.isArray(obj.material)) {
-      obj.material = obj.material.map(mapMat);
-    } else if (obj.material) {
-      obj.material = mapMat(obj.material);
-    }
-  });
-
-  for (const mat of dummyMaterialsToDispose) {
-    const record = mat as unknown as Record<string, unknown>;
-    for (const slot of [...COLOR_TEX_SLOTS, ...DATA_TEX_SLOTS]) {
-      const tex = record[slot];
-      if (tex instanceof THREE.Texture && tex !== bodyTex && tex !== headTex) {
-        releaseTextureImageMemory(tex);
-      }
-    }
-    mat.dispose();
-  }
-
-  const rootBoneObj = rootBone as THREE.Object3D | null;
-  const rootBoneName = rootBoneObj?.name || 'Bip02';
-  const childBindPos = rootBoneObj ? rootBoneObj.position.clone() : new THREE.Vector3(0, 72, 0);
-
-  const animations: THREE.AnimationClip[] = [];
-  const animSources: Array<{ name: 'idle' | 'walk' | 'run'; group: THREE.Group }> = [
-    { name: 'idle', group: idleGroup },
-    { name: 'walk', group: walkGroup },
-    { name: 'run', group: runGroup },
-  ];
-
-  for (const src of animSources) {
-    const rawClip = src.group.animations[0];
-    if (rawClip) {
-      animations.push(
-        retargetRocketboxClip(rawClip, src.name, childNodeNames, rootBoneName, childBindPos)
-      );
-    }
-    disposeTempObjectResources(src.group);
-  }
-
-  return { scene: modelGroup, animations };
-}
-
 function stripHorizontalRootMotion(clip: THREE.AnimationClip): THREE.AnimationClip {
   const tracks: THREE.KeyframeTrack[] = [];
   for (const track of clip.tracks) {
@@ -979,10 +535,6 @@ function loadPresetAsset(
 
   const promise = (async () => {
     try {
-      if (spec.format === 'fbx_rocketbox') {
-        const loaded = await loadRocketboxChildAsset(spec);
-        return buildAssetEntry(key, spec.url, maxTexSize, loaded.scene, loaded.animations, false);
-      }
       await MeshoptDecoder.ready;
       const gltf = await gltfLoader.loadAsync(spec.url);
       return buildAssetEntry(key, spec.url, maxTexSize, gltf.scene, gltf.animations, false);
@@ -1018,7 +570,7 @@ function pickAction(
 export type AvatarLoadStatus = 'loading' | 'ready' | 'error';
 
 /**
- * Loads an Asia 3D Assets character GLB lazily on selection and attaches a
+ * Loads a custom admin-uploaded character GLB lazily on selection and attaches a
  * `SkeletonUtils.clone()` instance to a CharacterRig anchor.
  * Textures are downscaled via canvas (1024px player / 512px NPC) with original
  * high-res textures disposed immediately from memory.

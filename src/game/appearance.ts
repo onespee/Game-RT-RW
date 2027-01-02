@@ -11,6 +11,7 @@ import {
   RoleId,
   TopStyleId,
 } from './types';
+import { getCachedPemudaKampungMeta } from './customCharacterStore';
 import { ROLES_BY_ID } from './roles';
 
 const APPEARANCE_STORAGE_KEY = 'warga_dinoyo_appearance_v1';
@@ -145,7 +146,8 @@ const VALID_ACCESSORIES = new Set<AccessoryId>([
   'tote_bag',
   'tas_belanja',
 ]);
-const VALID_MODEL_PRESETS = new Set<CharacterPresetId>([
+const VALID_MODEL_PRESETS = new Set<CharacterPresetId>(['custom_glb']);
+export const LEGACY_REMOVED_MODEL_PRESETS = new Set<string>([
   'bapak_warga',
   'ibu_warga',
   'pemuda_warga',
@@ -158,7 +160,6 @@ const VALID_MODEL_PRESETS = new Set<CharacterPresetId>([
   'pemudi_asia',
   'anak_laki_rb',
   'anak_perempuan_rb',
-  'custom_glb',
 ]);
 
 export function getDefaultAppearanceForRole(role: RoleId): CharacterAppearance {
@@ -236,19 +237,26 @@ export function sanitizeAppearance(
     )
   ).slice(0, 6);
 
-  const modelPreset =
-    typeof src.modelPreset === 'string' && VALID_MODEL_PRESETS.has(src.modelPreset as CharacterPresetId)
-      ? (src.modelPreset as CharacterPresetId)
+  const rawPreset = typeof src.modelPreset === 'string' ? src.modelPreset.trim() : '';
+  const migratedFromLegacy = LEGACY_REMOVED_MODEL_PRESETS.has(rawPreset);
+  const modelPreset: CharacterPresetId | undefined =
+    migratedFromLegacy || VALID_MODEL_PRESETS.has(rawPreset as CharacterPresetId)
+      ? 'custom_glb'
       : undefined;
+  const fallbackMeta = migratedFromLegacy ? getCachedPemudaKampungMeta() : null;
   const rawRev = Number(src.customGlbRev);
   const customGlbRev =
-    modelPreset === 'custom_glb' && Number.isFinite(rawRev) && rawRev > 0
-      ? Math.floor(rawRev)
+    modelPreset === 'custom_glb'
+      ? Number.isFinite(rawRev) && rawRev > 0
+        ? Math.floor(rawRev)
+        : fallbackMeta?.updatedAt
       : undefined;
   const rawGlbId = typeof src.customGlbId === 'string' ? src.customGlbId.trim() : '';
   const customGlbId =
-    modelPreset === 'custom_glb' && /^[a-zA-Z0-9_-]{2,48}$/.test(rawGlbId)
-      ? rawGlbId
+    modelPreset === 'custom_glb'
+      ? /^[a-zA-Z0-9_-]{2,48}$/.test(rawGlbId)
+        ? rawGlbId
+        : fallbackMeta?.id
       : undefined;
 
   let customParts: CustomGlbPartsConfig | undefined;

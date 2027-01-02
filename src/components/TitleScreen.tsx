@@ -49,12 +49,7 @@ import {
   getRoomDisplayName,
   randomizeAppearance,
 } from '../game/appearance';
-import {
-  ASIA_CHAR_CREDIT,
-  NEW_ADULT_CHAR_OPTIONS,
-  NEW_CHILD_CHAR_OPTIONS,
-  clearCustomGlbCache,
-} from '../game/charPresets';
+import { clearCustomGlbCache } from '../game/charPresets';
 import {
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_CHAR_HAIR_SWATCHES,
@@ -64,6 +59,7 @@ import {
   CUSTOM_GLB_PRESET_ID,
   addCustomGlbAsAdmin,
   deleteCustomGlbAsAdmin,
+  findPemudaKampungOrFirst,
   formatCustomPartLabel,
   formatGlbSize,
   getCustomNodeOptions,
@@ -201,6 +197,7 @@ export function TitleScreen({
   const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [gisRetryTick, setGisRetryTick] = useState(0);
   const [customGlbList, setCustomGlbList] = useState<CustomGlbMeta[]>([]);
+  const [customGlbLoaded, setCustomGlbLoaded] = useState(false);
   const [customGlbLabelDraft, setCustomGlbLabelDraft] = useState('');
   const [newGlbLabelDraft, setNewGlbLabelDraft] = useState('');
   const [customGlbBusy, setCustomGlbBusy] = useState<'add' | 'replace' | null>(null);
@@ -214,27 +211,66 @@ export function TitleScreen({
   const selectedCustomGlb: CustomGlbMeta | null =
     appearance.modelPreset === CUSTOM_GLB_PRESET_ID
       ? (appearance.customGlbId
-          ? customGlbList.find((c) => c.id === appearance.customGlbId) ?? null
-          : customGlbList[0] ?? null)
+          ? customGlbList.find((c) => c.id === appearance.customGlbId) ??
+            findPemudaKampungOrFirst(customGlbList)
+          : findPemudaKampungOrFirst(customGlbList))
       : null;
 
   useEffect(() => {
     let active = true;
     loadCustomGlbList()
       .then((list) => {
-        if (active) setCustomGlbList(list);
+        if (!active) return;
+        setCustomGlbList(list);
+        setCustomGlbLoaded(true);
       })
       .catch(() => {
-        // ignore storage read error on mount
+        if (active) setCustomGlbLoaded(true);
       });
     const unsubscribe = subscribeCustomGlbList((list) => {
-      if (active) setCustomGlbList(list);
+      if (!active) return;
+      setCustomGlbList(list);
+      setCustomGlbLoaded(true);
     });
     return () => {
       active = false;
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!customGlbLoaded || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return;
+    if (customGlbList.length === 0) {
+      const {
+        modelPreset: _drop,
+        customGlbId: _dropId,
+        customGlbRev: _dropRev,
+        customParts: _dropParts,
+        ...rest
+      } = appearance;
+      void _drop;
+      void _dropId;
+      void _dropRev;
+      void _dropParts;
+      onAppearanceChange(rest);
+      return;
+    }
+    const hasMatch =
+      Boolean(appearance.customGlbId) &&
+      customGlbList.some((c) => c.id === appearance.customGlbId);
+    if (!hasMatch) {
+      const target = findPemudaKampungOrFirst(customGlbList);
+      if (target) {
+        onAppearanceChange({
+          ...appearance,
+          modelPreset: CUSTOM_GLB_PRESET_ID,
+          customGlbId: target.id,
+          customGlbRev: target.updatedAt,
+          customParts: appearance.customParts ?? buildDefaultCustomParts(target),
+        });
+      }
+    }
+  }, [customGlbLoaded, customGlbList, appearance.modelPreset, appearance.customGlbId]);
 
   useEffect(() => {
     setCustomGlbLabelDraft(selectedCustomGlb?.label ?? '');
@@ -387,7 +423,7 @@ export function TitleScreen({
       clearCustomGlbCache();
       setCustomGlbList(nextList);
       if (nextList.length > 0) {
-        const fallback = nextList[0];
+        const fallback = findPemudaKampungOrFirst(nextList) ?? nextList[0];
         onAppearanceChange({
           ...appearance,
           modelPreset: CUSTOM_GLB_PRESET_ID,
@@ -1288,44 +1324,10 @@ export function TitleScreen({
                           </span>
                         </button>
 
-                        {[...NEW_ADULT_CHAR_OPTIONS, ...NEW_CHILD_CHAR_OPTIONS].map((preset) => {
-                          const active = appearance.modelPreset === preset.id;
-                          return (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              onClick={() =>
-                                onAppearanceChange({
-                                  ...appearance,
-                                  gender: preset.gender,
-                                  modelPreset: preset.id,
-                                })
-                              }
-                              className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
-                                active
-                                  ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
-                                  : 'border-white/15 bg-[#1e2733] text-white/85 hover:bg-[#263140]'
-                              }`}
-                            >
-                              <span className="block text-[11px] font-bold leading-tight">
-                                {preset.label}
-                              </span>
-                              <span
-                                className={`mt-0.5 block truncate text-[9px] leading-tight ${
-                                  active ? 'text-[#12161c]/80' : 'text-white/55'
-                                }`}
-                              >
-                                {preset.subtitle}
-                              </span>
-                            </button>
-                          );
-                        })}
-                        {customGlbList.map((item, idx) => {
+                        {customGlbList.map((item) => {
                           const active =
                             appearance.modelPreset === CUSTOM_GLB_PRESET_ID &&
-                            (appearance.customGlbId
-                              ? appearance.customGlbId === item.id
-                              : idx === 0);
+                            selectedCustomGlb?.id === item.id;
                           return (
                             <button
                               key={item.id}
@@ -1727,15 +1729,9 @@ export function TitleScreen({
 
                       {avatarLoadState?.status === 'error' && !isCustomAvatar && (
                         <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2.5 py-1.5 text-[10px] font-medium text-rose-200">
-                          {appearance.modelPreset === CUSTOM_GLB_PRESET_ID
-                            ? 'File .glb gagal dimuat atau belum diunggah admin. Sementara memakai karakter standar.'
-                            : 'Gagal memuat model 3D baru. Sementara memakai karakter lama (detail error ada di console).'}
+                          File .glb gagal dimuat atau belum diunggah admin. Sementara memakai avatar standar.
                         </p>
                       )}
-
-                      <p className="text-[9.5px] leading-snug text-white/50">
-                        Kredit: {ASIA_CHAR_CREDIT}
-                      </p>
                     </div>
                   )}
 

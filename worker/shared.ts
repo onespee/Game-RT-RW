@@ -272,6 +272,17 @@ export type StoredAppearance = {
   accentColor: number;
   footwearColor: number;
   modelPreset?: string;
+  customGlbId?: string;
+  customGlbRev?: number;
+  customParts?: {
+    hair?: string;
+    top?: string;
+    bottom?: string;
+    hairColor?: string;
+    shirtColor?: string;
+    pantsColor?: string;
+    shoeColor?: string;
+  };
 };
 
 export type PeerPlayer = {
@@ -551,7 +562,8 @@ const ALLOWED_ACCESSORIES = new Set([
   'tote_bag',
   'tas_belanja',
 ]);
-const ALLOWED_MODEL_PRESETS = new Set([
+const ALLOWED_MODEL_PRESETS = new Set(['custom_glb']);
+const LEGACY_REMOVED_MODEL_PRESETS = new Set([
   'bapak_warga',
   'ibu_warga',
   'pemuda_warga',
@@ -594,6 +606,45 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     )
   ).slice(0, 6);
 
+  const rawPreset = typeof src.modelPreset === 'string' ? src.modelPreset.trim() : '';
+  const migratedFromLegacy = LEGACY_REMOVED_MODEL_PRESETS.has(rawPreset);
+  const modelPreset =
+    migratedFromLegacy || ALLOWED_MODEL_PRESETS.has(rawPreset) ? 'custom_glb' : undefined;
+  const rawGlbId = typeof src.customGlbId === 'string' ? src.customGlbId.trim() : '';
+  const customGlbId =
+    modelPreset === 'custom_glb' && /^[a-zA-Z0-9_-]{2,48}$/.test(rawGlbId) ? rawGlbId : undefined;
+  const rawRev = Number(src.customGlbRev);
+  const customGlbRev =
+    modelPreset === 'custom_glb' && Number.isFinite(rawRev) && rawRev > 0
+      ? Math.floor(rawRev)
+      : undefined;
+  let customParts: StoredAppearance['customParts'];
+  if (modelPreset === 'custom_glb' && src.customParts && typeof src.customParts === 'object') {
+    const cp = src.customParts as Record<string, unknown>;
+    const cleanNode = (v: unknown) =>
+      typeof v === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.trim()) ? v.trim() : undefined;
+    const cleanHex = (v: unknown) =>
+      typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toLowerCase() : undefined;
+    const nextParts: NonNullable<StoredAppearance['customParts']> = {};
+    const hair = cleanNode(cp.hair);
+    const top = cleanNode(cp.top);
+    const bottom = cleanNode(cp.bottom);
+    const hairColor = cleanHex(cp.hairColor);
+    const shirtColor = cleanHex(cp.shirtColor);
+    const pantsColor = cleanHex(cp.pantsColor);
+    const shoeColor = cleanHex(cp.shoeColor);
+    if (hair) nextParts.hair = hair;
+    if (top) nextParts.top = top;
+    if (bottom) nextParts.bottom = bottom;
+    if (hairColor) nextParts.hairColor = hairColor;
+    if (shirtColor) nextParts.shirtColor = shirtColor;
+    if (pantsColor) nextParts.pantsColor = pantsColor;
+    if (shoeColor) nextParts.shoeColor = shoeColor;
+    if (Object.keys(nextParts).length > 0) {
+      customParts = nextParts;
+    }
+  }
+
   return {
     gender,
     skin: clampHexColor(src.skin, 0xd9a679),
@@ -608,9 +659,10 @@ export function sanitizeAppearance(raw: unknown): StoredAppearance | undefined {
     accessories,
     accentColor: clampHexColor(src.accentColor, 0xf2b705),
     footwearColor: clampHexColor(src.footwearColor, 0x3b2f2f),
-    ...(typeof src.modelPreset === 'string' && ALLOWED_MODEL_PRESETS.has(src.modelPreset)
-      ? { modelPreset: src.modelPreset }
-      : {}),
+    ...(modelPreset ? { modelPreset } : {}),
+    ...(customGlbId ? { customGlbId } : {}),
+    ...(customGlbRev ? { customGlbRev } : {}),
+    ...(customParts ? { customParts } : {}),
   };
 }
 

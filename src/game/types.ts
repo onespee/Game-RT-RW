@@ -531,20 +531,7 @@ export type AccessoryId =
   | 'tote_bag'
   | 'tas_belanja';
 
-export type CharacterPresetId =
-  | 'bapak_warga'
-  | 'ibu_warga'
-  | 'pemuda_warga'
-  | 'pemudi_warga'
-  | 'kakek_asia'
-  | 'nenek_asia'
-  | 'bapak_asia'
-  | 'ibu_asia'
-  | 'pemuda_asia'
-  | 'pemudi_asia'
-  | 'anak_laki_rb'
-  | 'anak_perempuan_rb'
-  | 'custom_glb';
+export type CharacterPresetId = 'custom_glb';
 
 export interface CustomGlbPartsConfig {
   hair?: string;

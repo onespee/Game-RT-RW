@@ -328,6 +328,20 @@ export async function loadCustomGlbList(forceRefresh = false): Promise<CustomGlb
   return inflightFetch;
 }
 
+export function findPemudaKampungOrFirst(list: CustomGlbMeta[]): CustomGlbMeta | null {
+  if (list.length === 0) return null;
+  const exact = list.find((c) => c.label.trim().toLowerCase() === 'pemuda kampung');
+  if (exact) return exact;
+  const partial = list.find((c) => c.label.trim().toLowerCase().includes('pemuda kampung'));
+  if (partial) return partial;
+  return list[0];
+}
+
+export function getCachedPemudaKampungMeta(): CustomGlbMeta | null {
+  if (!cachedList || cachedList.length === 0) return null;
+  return findPemudaKampungOrFirst(cachedList);
+}
+
 export async function loadCustomGlbMetaById(
   id?: string,
   forceRefresh = false
@@ -338,7 +352,8 @@ export async function loadCustomGlbMetaById(
     const found = list.find((c) => c.id === id);
     if (found) return { ...found };
   }
-  return { ...list[0] };
+  const fallback = findPemudaKampungOrFirst(list);
+  return fallback ? { ...fallback } : null;
 }
 
 export async function addCustomGlbAsAdmin(
