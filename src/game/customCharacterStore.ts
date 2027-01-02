@@ -429,12 +429,101 @@ export function resolveIbuParts(requested?: {
   return { hijab, rambut, baju, celana, sepatu, aksesori, tertutup };
 }
 
+export const ANAK_ATLAS_PETAK = {
+  polos: [1, 0],
+  motif: [0, 3],
+  bawah: [1, 3],
+  sepatu: [2, 1],
+  rambut: [0, 1],
+} as const;
+
+export const ANAK_HAIR_OPTIONS = [
+  { id: 'kuncirdua', label: 'Kuncir Dua' },
+  { id: 'bob', label: 'Bob' },
+  { id: 'kepang', label: 'Kepang' },
+  { id: 'ekorkuda', label: 'Ekor Kuda' },
+] as const;
+
+export const ANAK_TOP_OPTIONS = [
+  { id: 'kaos', label: 'Kaos' },
+  { id: 'kemeja', label: 'Kemeja' },
+  { id: 'terusan', label: 'Terusan' },
+] as const;
+
+export const ANAK_BOTTOM_OPTIONS = [
+  { id: 'rok', label: 'Rok' },
+  { id: 'panjang', label: 'Panjang' },
+  { id: 'pendek', label: 'Pendek' },
+] as const;
+
+export const ANAK_SHOES_OPTIONS = [
+  { id: 'kets', label: 'Kets' },
+  { id: 'pantofel', label: 'Pantofel' },
+  { id: 'sandal', label: 'Sandal' },
+] as const;
+
+export const ANAK_COLOR_SLOTS = [
+  {
+    field: 'shirtColor' as const,
+    label: 'Warna baju',
+    swatches: ['#4caf93', '#f2be4c', '#ee8096', '#2f6f8f', '#7b4fa0', '#bc2a30', '#1d3557'],
+  },
+  {
+    field: 'pantsColor' as const,
+    label: 'Warna bawah',
+    swatches: ['#7b4fa0', '#4660a0', '#1f3d5c', '#ee8096', '#2d6a4f', '#3e3e44', '#92400e'],
+    hideWhenTop: 'terusan' as const,
+  },
+  {
+    field: 'hairColor' as const,
+    label: 'Warna rambut',
+    swatches: ['#281c18', '#3a2a22', '#5c4033', '#7c2d12', '#1f1d1c'],
+  },
+  {
+    field: 'shoeColor' as const,
+    label: 'Warna sepatu',
+    swatches: ['#c4343e', '#30343c', '#5c4033', '#1d3557', '#f1f5f9', '#d4a017'],
+  },
+] as const;
+
+export function resolveAnakParts(requested?: {
+  hair?: string;
+  top?: string;
+  bottom?: string;
+  shoes?: string;
+}) {
+  const rambut =
+    requested?.hair === 'kuncirdua' ||
+    requested?.hair === 'bob' ||
+    requested?.hair === 'kepang' ||
+    requested?.hair === 'ekorkuda'
+      ? requested.hair
+      : 'kuncirdua';
+  const baju =
+    requested?.top === 'kaos' || requested?.top === 'kemeja' || requested?.top === 'terusan'
+      ? requested.top
+      : 'kaos';
+  const bawah =
+    requested?.bottom === 'rok' ||
+    requested?.bottom === 'panjang' ||
+    requested?.bottom === 'pendek'
+      ? requested.bottom
+      : 'rok';
+  const sepatu =
+    requested?.shoes === 'kets' ||
+    requested?.shoes === 'pantofel' ||
+    requested?.shoes === 'sandal'
+      ? requested.shoes
+      : 'kets';
+  return { rambut, baju, bawah, sepatu };
+}
+
 export function getAtlasCharacterKind(meta: {
   label?: string;
   fileName?: string;
   nodeNames: string[];
   materialNames: string[];
-}): 'kakek' | 'nenek' | 'bapak' | 'ibu' | null {
+}): 'kakek' | 'nenek' | 'bapak' | 'ibu' | 'anak' | null {
   const hasModularParts = meta.nodeNames.some(
     (n) =>
       n.startsWith('Rambut_') ||
@@ -448,6 +537,18 @@ export function getAtlasCharacterKind(meta: {
   const matLow = meta.materialNames.map((m) => m.toLowerCase());
   const nodeLow = meta.nodeNames.map((n) => n.toLowerCase());
 
+  if (
+    nodeLow.includes('rambut_kuncirdua') ||
+    nodeLow.includes('rambut_kepang') ||
+    nodeLow.includes('rambut_ekorkuda') ||
+    nodeLow.includes('baju_terusan') ||
+    nodeLow.includes('bawah_rok') ||
+    nodeLow.includes('sepatu_kets') ||
+    /\banak\b/i.test(labelLow) ||
+    /\banak\b/i.test(fileLow)
+  ) {
+    return 'anak';
+  }
   if (
     nodeLow.includes('baju_daster') ||
     nodeLow.includes('baju_tunik') ||
@@ -506,7 +607,7 @@ export function getAvailablePasangWarnaSlots(
   fileName?: string
 ) {
   const kind = getAtlasCharacterKind({ label, fileName, nodeNames, materialNames });
-  if (kind === 'bapak' || kind === 'ibu') return [];
+  if (kind === 'bapak' || kind === 'ibu' || kind === 'anak') return [];
   if (kind === 'nenek') return NENEK_COLOR_SLOTS;
   if (kind === 'kakek') return MBAH_KUNG_COLOR_SLOTS;
   const matLower = materialNames.map((m) => m.toLowerCase());

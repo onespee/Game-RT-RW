@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { CharacterGender, CharacterPresetId, CustomGlbPartsConfig } from './types';
 import type { CharacterRig } from './models';
 import {
+  ANAK_ATLAS_PETAK,
   BAPAK_ATLAS_PETAK,
   CUSTOM_CHAR_DEFAULTS,
   CUSTOM_GLB_DEFAULT_HEIGHT,
@@ -18,6 +19,7 @@ import {
   getAtlasCharacterKind,
   loadCustomGlbMetaById,
   matchPasangWarnaSlot,
+  resolveAnakParts,
   resolveBapakParts,
   resolveCustomPartsForGlb,
   resolveIbuParts,
@@ -775,6 +777,22 @@ export function attachPresetAvatarToRig(
             ip.aksesori.includes(nama) &&
             !(ip.tertutup && (nama === 'rol' || nama === 'kalung')));
       });
+    } else if (atlasKind === 'anak') {
+      const ap = resolveAnakParts(customParts);
+      const pilihMap: Record<string, string> = {
+        rambut: ap.rambut,
+        baju: ap.baju,
+        bawah: ap.bawah,
+        sepatu: ap.sepatu,
+      };
+      cloned.traverse((obj) => {
+        if (!(obj instanceof THREE.SkinnedMesh)) return;
+        const [jenis, nama] = obj.name.split('_');
+        obj.frustumCulled = false;
+        obj.visible =
+          jenis === 'badan' ||
+          (pilihMap[jenis] === nama && !(jenis === 'bawah' && ap.baju === 'terusan'));
+      });
     }
 
     const atlasTileOverrides: Array<{ tile: readonly [number, number]; hex: string }> = [];
@@ -813,6 +831,20 @@ export function attachPresetAvatarToRig(
       }
       if (customParts?.shoeColor) {
         atlasTileOverrides.push({ tile: IBU_ATLAS_PETAK.sepatu, hex: customParts.shoeColor });
+      }
+    } else if (atlasKind === 'anak') {
+      if (customParts?.shirtColor) {
+        atlasTileOverrides.push({ tile: ANAK_ATLAS_PETAK.polos, hex: customParts.shirtColor });
+        atlasTileOverrides.push({ tile: ANAK_ATLAS_PETAK.motif, hex: customParts.shirtColor });
+      }
+      if (customParts?.pantsColor) {
+        atlasTileOverrides.push({ tile: ANAK_ATLAS_PETAK.bawah, hex: customParts.pantsColor });
+      }
+      if (customParts?.hairColor) {
+        atlasTileOverrides.push({ tile: ANAK_ATLAS_PETAK.rambut, hex: customParts.hairColor });
+      }
+      if (customParts?.shoeColor) {
+        atlasTileOverrides.push({ tile: ANAK_ATLAS_PETAK.sepatu, hex: customParts.shoeColor });
       }
     } else if (atlasKind === 'kakek' || atlasKind === 'nenek') {
       for (const { slot, field } of MBAH_KUNG_COLOR_SLOTS) {
