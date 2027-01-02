@@ -1,19 +1,14 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as SunCalc from 'suncalc';
 import {
   AtmosphereParticlesHandle,
   buildSkyEnvironmentTexture,
-  ColorGradeShader,
   createAtmosphereParticles,
   createSkyDome,
   SkyDomeHandle,
 } from './atmosphere';
+import { GraphicsQualityController, PerfDebugStats } from './graphicsQuality';
+export type { PerfDebugStats };
 import {
   createHorizonMountains,
   HorizonDebugFrame,
@@ -205,17 +200,6 @@ export interface EngineCallbacks {
   onHorizonDebugFrame?: (frame: HorizonDebugFrame | null) => void;
 }
 
-export interface PerfDebugStats {
-  fps: number;
-  frameMs: number;
-  calls: number;
-  triangles: number;
-  geometries: number;
-  textures: number;
-  pixelRatio: number;
-  usingComposer: boolean;
-}
-
 export interface EngineStateSync {
   screen: 'title' | 'playing' | 'summary';
   role: RoleId;
@@ -379,14 +363,6 @@ const _sunEvening = new THREE.Color('#ffad66');
 const _sunNight = new THREE.Color('#a4c4f5');
 const _sunTmp = new THREE.Color();
 
-const _gradeTintDay = new THREE.Color('#fffdf8');
-const _gradeTintEvening = new THREE.Color('#ffe8cf');
-const _gradeTintRain = new THREE.Color('#e2ebf5');
-const _gradeTintNight = new THREE.Color('#e4eeff');
-const _gradeTintTmp = new THREE.Color();
-const _gradeShadowDay = new THREE.Color('#132234');
-const _gradeShadowNight = new THREE.Color('#142c47');
-const _gradeShadowTmp = new THREE.Color();
 
 const _hemiSkyDay = new THREE.Color('#87ceeb');
 const _hemiSkyRain = new THREE.Color('#8ba3ba');
@@ -438,17 +414,7 @@ export class KampungEngine {
   private cachedMoonPhase = 0.5;
   private horizonDebugTimer = 0;
   private prevHorizonDebug = false;
-  private prevPerfDebug = false;
-  private perfDebugTimer = 0;
-  private perfDebugAccumTime = 0;
-  private perfDebugAccumFrames = 0;
-  private lowFpsDowngradeAccum = 0;
-  private lowFpsDowngradeCooldown = 6.0;
-  private composer: EffectComposer | null = null;
-  private bokehPass: BokehPass | null = null;
-  private dofFocusCurrent = 11.5;
-  private bloomPass: UnrealBloomPass | null = null;
-  private gradePass: ShaderPass | null = null;
+  private graphics!: GraphicsQualityController;
   private steamGroup = new THREE.Group();
   private damageSmokeGroup = new THREE.Group();
   private steamParticles: Array<{
@@ -486,18 +452,7 @@ export class KampungEngine {
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
   private isLowRamMobile: boolean;
-  private graphicsQuality: GraphicsQuality = 'sedang';
-  private lodDistance = 145;
-  private shadowFrustumHalf = 38;
-  private shadowMapRes = 1024;
   private basePixelRatio = 1;
-  private pixelRatioScale = 1;
-  private emaFrameMs = 16.6;
-  private perfBadAccum = 0;
-  private perfGoodAccum = 0;
-  private perfCooldown = 2.0;
-  private fpsAccumTime = 0;
-  private fpsAccumFrames = 0;
   private lodTimer = 0;
   private baseFov = 54;
   private currentFovOffset = 0;
@@ -962,7 +917,7 @@ export class KampungEngine {
     setLowMemoryCharCache(this.isLowRamMobile);
 
     // Apply initial graphics quality preset early so renderer/composer match from frame 0
-    this.graphicsQuality =
+    const initialQuality: GraphicsQuality =
       initialState.graphicsQuality ??
       (this.isLowRamMobile ? 'rendah' : this.isMobileDevice ? 'sedang' : 'tinggi');
     const skipHeavyInit = this.isSoftwareGl || this.isLowRamMobile;
@@ -977,14 +932,14 @@ export class KampungEngine {
     this.renderer.toneMappingExposure = 1.05;
     const maxPixelRatio = this.isSoftwareGl
       ? 1
-      : this.isLowRamMobile && this.graphicsQuality === 'rendah'
+      : this.isLowRamMobile && initialQuality === 'rendah'
         ? 0.85
-        : this.graphicsQuality === 'rendah'
+        : initialQuality === 'rendah'
           ? 1
           : 2;
     this.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
     this.renderer.setPixelRatio(this.basePixelRatio);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.graphicsQuality !== 'rendah';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialQuality !== 'rendah';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || 390, container.clientHeight || 720);
     container.appendChild(this.renderer.domElement);
@@ -1041,7 +996,7 @@ export class KampungEngine {
     this.treeSystem.setLodConfig({
       nearDist: this.isLowRamMobile ? 20 : 48,
       farDist: this.isLowRamMobile ? 72 : 175,
-      castShadow: !this.isSoftwareGl && this.graphicsQuality !== 'rendah',
+      castShadow: !this.isSoftwareGl && initialQuality !== 'rendah',
     });
     this.scene.add(this.treeSystem.group);
     this.scene.add(this.treeSystem.proxyGroup);
@@ -1073,12 +1028,12 @@ export class KampungEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xfff4e0, 2.55);
     this.sunLight.position.set(28, 34, 22);
-    this.shadowMapRes = this.isMobileDevice ? 1024 : 2048;
-    this.shadowFrustumHalf = this.isMobileDevice ? 42 : 56;
-    this.sunLight.shadow.mapSize.width = this.shadowMapRes;
-    this.sunLight.shadow.mapSize.height = this.shadowMapRes;
+    const initShadowMapRes = this.isMobileDevice ? 1024 : 2048;
+    const initShadowFrustumHalf = this.isMobileDevice ? 42 : 56;
+    this.sunLight.shadow.mapSize.width = initShadowMapRes;
+    this.sunLight.shadow.mapSize.height = initShadowMapRes;
     this.sunLight.shadow.radius = this.isMobileDevice ? 1.8 : 2.6;
-    const d = this.shadowFrustumHalf;
+    const d = initShadowFrustumHalf;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -1087,7 +1042,7 @@ export class KampungEngine {
     this.sunLight.shadow.camera.far = 140;
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.03;
-    if (!this.isSoftwareGl && this.graphicsQuality !== 'rendah') {
+    if (!this.isSoftwareGl && initialQuality !== 'rendah') {
       this.sunLight.castShadow = true;
     }
     this.scene.add(this.sunLight);
@@ -1105,9 +1060,41 @@ export class KampungEngine {
 
     this.initExteriorLightResources();
 
+    this.graphics = new GraphicsQualityController({
+      isSoftwareGl: this.isSoftwareGl,
+      isMobileDevice: this.isMobileDevice,
+      isLowRamMobile: this.isLowRamMobile,
+      initialQuality,
+      initialShadowMapRes: initShadowMapRes,
+      initialShadowFrustumHalf: initShadowFrustumHalf,
+      container: this.container,
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      sunLight: this.sunLight,
+      getTreeSystem: () => this.treeSystem,
+      getGardenSystem: () => this.gardenSystem,
+      getLitterSystem: () => this.litterSystem,
+      getGrassTuftState: () => ({
+        maxCount: this.grassTuftMaxCount,
+        instA: this.grassTuftInstA,
+        instB: this.grassTuftInstB,
+      }),
+      getRainState: () => ({
+        lines: this.rainLines,
+        totalCount: this.rainTotalCount,
+      }),
+      isDofEnabled: () => Boolean(this.state.dofEnabled),
+      isCharPreview: () => Boolean(this.state.charPreview),
+      onResize: () => this.handleResize(),
+      onFpsUpdate: this.callbacks.onFpsUpdate,
+      onPerfStats: this.callbacks.onPerfStats,
+      onGraphicsQualityAutoChange: this.callbacks.onGraphicsQualityAutoChange,
+    });
+
     // Allocate GPU post-processing pipeline only when active (skips FBO VRAM on low-RAM/Rendah)
-    if (this.shouldUsePostProcessing(this.graphicsQuality)) {
-      this.ensurePostProcessing();
+    if (this.graphics.shouldUsePostProcessing(this.graphics.graphicsQuality)) {
+      this.graphics.ensurePostProcessing();
     }
 
     this.scene.add(this.worldGroup);
@@ -1194,9 +1181,9 @@ export class KampungEngine {
 
     this.buildWorld();
     this.rebuildPlayer(this.playerRole);
-    this.applyGraphicsQuality(this.graphicsQuality);
+    this.graphics.applyGraphicsQuality(this.graphics.graphicsQuality);
 
-    if (!this.isSoftwareGl && !(this.isLowRamMobile && this.graphicsQuality === 'rendah')) {
+    if (!this.isSoftwareGl && !(this.isLowRamMobile && this.graphics.graphicsQuality === 'rendah')) {
       this.renderer.compile(this.scene, this.camera);
     }
 
@@ -1239,159 +1226,14 @@ export class KampungEngine {
     this.baseFov = this.computeCameraFov(w, h);
     this.camera.fov = this.baseFov + this.currentFovOffset;
     this.camera.updateProjectionMatrix();
-    const clampedPr = this.getTargetPixelRatio();
+    const clampedPr = this.graphics.getTargetPixelRatio();
     this.renderer.setPixelRatio(clampedPr);
     this.renderer.setSize(w, h);
-    if (this.composer) {
-      this.composer.setPixelRatio(clampedPr);
-      this.composer.setSize(w, h);
-    }
-    if (this.bloomPass) {
-      this.bloomPass.resolution.set(
-        Math.max(96, Math.floor(w * 0.35)),
-        Math.max(96, Math.floor(h * 0.35))
-      );
-    }
+    this.graphics.resizePostProcessing(w, h, clampedPr);
   };
 
-  private shouldUsePostProcessing(quality: GraphicsQuality): boolean {
-    if (this.isSoftwareGl) return false;
-    if (this.state.dofEnabled) return true;
-    return quality !== 'rendah' && (quality === 'tinggi' || !this.isMobileDevice);
-  }
-
-  private ensurePostProcessing(): void {
-    if (this.composer || this.isSoftwareGl) return;
-    const cw = this.container.clientWidth || window.innerWidth || 390;
-    const ch = this.container.clientHeight || window.innerHeight || 720;
-    const composer = new EffectComposer(this.renderer);
-    composer.setPixelRatio(this.getTargetPixelRatio());
-    composer.setSize(cw, ch);
-    composer.addPass(new RenderPass(this.scene, this.camera));
-
-    // Optional Depth of Field (disabled by default to keep mobile FPS smooth)
-    const bokehPass = new BokehPass(this.scene, this.camera, {
-      focus: 11.5,
-      aperture: 0.00018,
-      maxblur: 0.006,
-    });
-    bokehPass.enabled = Boolean(this.state.dofEnabled);
-    composer.addPass(bokehPass);
-
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(96, Math.floor(cw * 0.35)), Math.max(96, Math.floor(ch * 0.35))),
-      0.16,
-      0.42,
-      0.88
-    );
-    composer.addPass(bloomPass);
-
-    const gradePass = new ShaderPass(ColorGradeShader);
-    composer.addPass(gradePass);
-    composer.addPass(new OutputPass());
-
-    this.composer = composer;
-    this.bokehPass = bokehPass;
-    this.bloomPass = bloomPass;
-    this.gradePass = gradePass;
-  }
-
-  private getTargetPixelRatio(): number {
-    if (this.isSoftwareGl) return 1;
-    const dpr = window.devicePixelRatio || 1;
-    const cap =
-      this.graphicsQuality === 'rendah'
-        ? this.isLowRamMobile
-          ? 0.85
-          : 1.0
-        : this.graphicsQuality === 'sedang'
-          ? 1.5
-          : 2.0;
-    return Math.min(2.0, Math.max(0.75, Math.min(dpr, cap) * this.pixelRatioScale));
-  }
-
   public setGraphicsQuality(quality: GraphicsQuality) {
-    if (this.graphicsQuality === quality) return;
-    this.graphicsQuality = quality;
-    this.pixelRatioScale = 1.0;
-    this.lowFpsDowngradeAccum = 0;
-    this.lowFpsDowngradeCooldown = 6.0;
-    this.applyGraphicsQuality(quality);
-  }
-
-  private applyGraphicsQuality(quality: GraphicsQuality) {
-    const useShadows = !this.isSoftwareGl && quality !== 'rendah';
-    this.renderer.shadowMap.enabled = useShadows;
-    this.sunLight.castShadow = useShadows;
-    if (useShadows) {
-      const nextRes =
-        quality === 'tinggi'
-          ? this.isMobileDevice
-            ? 1536
-            : 2048
-          : 1024;
-      const nextHalf =
-        quality === 'tinggi'
-          ? this.isMobileDevice
-            ? 46
-            : 58
-          : 38;
-      if (nextRes !== this.shadowMapRes || nextHalf !== this.shadowFrustumHalf) {
-        this.shadowMapRes = nextRes;
-        this.shadowFrustumHalf = nextHalf;
-        this.sunLight.shadow.mapSize.set(nextRes, nextRes);
-        this.sunLight.shadow.camera.left = -nextHalf;
-        this.sunLight.shadow.camera.right = nextHalf;
-        this.sunLight.shadow.camera.top = nextHalf;
-        this.sunLight.shadow.camera.bottom = -nextHalf;
-        this.sunLight.shadow.camera.updateProjectionMatrix();
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-      }
-    }
-    this.renderer.shadowMap.needsUpdate = true;
-    const ultraLight = this.isLowRamMobile && quality === 'rendah';
-    this.lodDistance = ultraLight ? 72 : quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 220;
-
-    if (this.shouldUsePostProcessing(quality)) {
-      this.ensurePostProcessing();
-    }
-
-    // Sync Tree, Garden (<= 30m), and Litter (<= 40m) LOD, density, distance, and shadow casting
-    this.treeSystem.setLodConfig({
-      nearDist: ultraLight ? 20 : quality === 'rendah' ? 28 : quality === 'sedang' ? 40 : 56,
-      farDist: ultraLight ? 72 : quality === 'rendah' ? 95 : quality === 'sedang' ? 145 : 185,
-      castShadow: useShadows,
-    });
-    this.gardenSystem.setConfig({
-      maxDist: ultraLight ? 14 : quality === 'rendah' ? 20 : quality === 'sedang' ? 26 : 30,
-      densityRatio: ultraLight ? 0.25 : quality === 'rendah' ? 0.45 : quality === 'sedang' ? 0.75 : 1.0,
-    });
-    this.litterSystem.setConfig({
-      maxDist: ultraLight ? 18 : quality === 'rendah' ? 25 : quality === 'sedang' ? 32 : 40,
-      densityRatio: ultraLight ? 0.25 : quality === 'rendah' ? 0.5 : quality === 'sedang' ? 0.8 : 1.0,
-    });
-
-    // Scale instanced grass tufts count smoothly with zero rebuild (legacy fallback if present)
-    if (this.grassTuftMaxCount > 0) {
-      const ratio = quality === 'rendah' ? 0.3 : quality === 'sedang' ? 0.65 : 1.0;
-      const nextCount = Math.max(0, Math.round(this.grassTuftMaxCount * ratio));
-      if (this.grassTuftInstA) this.grassTuftInstA.count = nextCount;
-      if (this.grassTuftInstB) this.grassTuftInstB.count = nextCount;
-    }
-
-    // Scale rain streak draw count
-    if (this.rainLines && this.rainTotalCount > 0) {
-      const ratio = quality === 'rendah' ? 0.42 : quality === 'sedang' ? 0.72 : 1.0;
-      this.rainLines.geometry.setDrawRange(0, Math.max(20, Math.round(this.rainTotalCount * ratio)) * 2);
-    }
-
-    const pr = this.getTargetPixelRatio();
-    this.renderer.setPixelRatio(pr);
-    if (this.composer) {
-      this.composer.setPixelRatio(pr);
-    }
-    this.handleResize();
+    this.graphics.setGraphicsQuality(quality);
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -2890,15 +2732,10 @@ export class KampungEngine {
       this.charPreviewIdleTimer = 1.6;
     }
     this.state = { ...next };
-    if (next.graphicsQuality && next.graphicsQuality !== this.graphicsQuality) {
+    if (next.graphicsQuality && next.graphicsQuality !== this.graphics.graphicsQuality) {
       this.setGraphicsQuality(next.graphicsQuality);
     }
-    if (next.dofEnabled && !this.isSoftwareGl) {
-      this.ensurePostProcessing();
-    }
-    if (this.bokehPass) {
-      this.bokehPass.enabled = Boolean(next.dofEnabled);
-    }
+    this.graphics.setDofEnabled(Boolean(next.dofEnabled));
     if (roleChanged || appChanged) {
       this.playerRole = next.role;
       this.playerAppearance = next.appearance;
@@ -3177,7 +3014,7 @@ export class KampungEngine {
     this.nightPoolTimer = 0.22;
 
     const poolLimit =
-      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 4 : 6;
+      this.graphics.graphicsQuality === 'rendah' ? 2 : this.graphics.graphicsQuality === 'sedang' ? 4 : 6;
     const anchors = this.nightLightAnchors;
     const picked = this.poolPickedIdx;
     const pickedDist = this.poolPickedDist;
@@ -3533,7 +3370,7 @@ export class KampungEngine {
     this.extPoolTimer = 0.25;
 
     const poolLimit =
-      this.graphicsQuality === 'rendah' ? 2 : this.graphicsQuality === 'sedang' ? 3 : 4;
+      this.graphics.graphicsQuality === 'rendah' ? 2 : this.graphics.graphicsQuality === 'sedang' ? 3 : 4;
     const anchors = this.extLightAnchors;
     const picked = this.poolPickedIdx;
     const pickedDist = this.poolPickedDist;
@@ -7294,7 +7131,7 @@ export class KampungEngine {
     this.rainLines.frustumCulled = false;
     this.rainTotalCount = count;
     const rainRatio =
-      this.graphicsQuality === 'rendah' ? 0.42 : this.graphicsQuality === 'sedang' ? 0.72 : 1.0;
+      this.graphics.graphicsQuality === 'rendah' ? 0.42 : this.graphics.graphicsQuality === 'sedang' ? 0.72 : 1.0;
     geo.setDrawRange(0, Math.max(20, Math.round(count * rainRatio)) * 2);
     this.rainPositions = positions;
     this.scene.add(this.rainLines);
@@ -7690,7 +7527,7 @@ export class KampungEngine {
       if (!pv.handle.group.parent) continue;
       const dx = camX - pv.x;
       const dz = camZ - pv.z;
-      if (dx * dx + dz * dz <= this.lodDistance * this.lodDistance) {
+      if (dx * dx + dz * dz <= this.graphics.lodDistance * this.graphics.lodDistance) {
         pv.handle.update(Math.hypot(dx, camY, dz));
       }
     }
@@ -7745,7 +7582,7 @@ export class KampungEngine {
       v.z = pz;
       const dxLod = px - this.playerX;
       const dzLod = pz - this.playerZ;
-      const inLod = dxLod * dxLod + dzLod * dzLod <= this.lodDistance * this.lodDistance;
+      const inLod = dxLod * dxLod + dzLod * dzLod <= this.graphics.lodDistance * this.graphics.lodDistance;
       v.group.visible = inLod;
       if (!inLod) continue;
       v.group.position.set(px, 0, pz);
@@ -8850,7 +8687,7 @@ export class KampungEngine {
     // Soften directional shadow penumbra at dawn/dusk/night for natural daylight feel
     if (this.sunLight.castShadow) {
       const targetShadowRadius =
-        this.graphicsQuality === 'tinggi'
+        this.graphics.graphicsQuality === 'tinggi'
           ? THREE.MathUtils.lerp(2.4 + eveningFactor * 1.3, 4.2, nightFactor)
           : THREE.MathUtils.lerp(1.9 + eveningFactor * 0.9, 3.0, nightFactor);
       this.sunLight.shadow.radius = THREE.MathUtils.damp(
@@ -8862,7 +8699,7 @@ export class KampungEngine {
     }
 
     // Move sun shadow frustum in exact shadow-texel increments to eliminate shadow swimming
-    const texelSize = (this.shadowFrustumHalf * 2) / Math.max(1, this.shadowMapRes);
+    const texelSize = (this.graphics.shadowFrustumHalf * 2) / Math.max(1, this.graphics.shadowMapRes);
     const sx = Math.round(this.playerX / texelSize) * texelSize;
     const sz = Math.round(this.playerZ / texelSize) * texelSize;
     this.sunLight.target.position.set(sx, 0, sz);
@@ -9016,44 +8853,15 @@ export class KampungEngine {
     // Instanced litter strict 40m distance culling
     this.litterSystem.update(this.playerX, this.playerZ, dt);
 
-    // Sync subtle bloom & cinematic color grading
-    if (this.bloomPass) {
-      const targetStrength = isRain
-        ? 0.28 + nightFactor * 0.12
-        : 0.14 + nightFactor * 0.22 + eveningFactor * 0.08;
-      this.bloomPass.strength = THREE.MathUtils.lerp(
-        this.bloomPass.strength,
-        targetStrength,
-        Math.min(1, dt * 2.5)
-      );
-    }
-    if (this.gradePass) {
-      const gu = this.gradePass.uniforms;
-      _gradeTintTmp.copy(_gradeTintDay);
-      if (isRain) {
-        _gradeTintTmp.lerp(_gradeTintRain, 0.85);
-      } else if (nightFactor > 0.35) {
-        _gradeTintTmp.lerp(_gradeTintNight, nightFactor * 0.7);
-      } else if (eveningFactor > 0.1) {
-        _gradeTintTmp.lerp(_gradeTintEvening, eveningFactor * 0.8);
-      }
-      _gradeShadowTmp.copy(_gradeShadowDay).lerp(_gradeShadowNight, nightFactor);
-      (gu.uTint.value as THREE.Color).lerp(_gradeTintTmp, Math.min(1, dt * 2.5));
-      (gu.uShadowTint.value as THREE.Color).lerp(_gradeShadowTmp, Math.min(1, dt * 2.5));
-      gu.uShadowStrength.value = THREE.MathUtils.lerp(0.04, 0.11, nightFactor);
-      gu.uSaturation.value = THREE.MathUtils.lerp(
-        gu.uSaturation.value,
-        isRain ? 0.94 : isOvercast ? 1.0 : 1.13 + eveningFactor * 0.06,
-        Math.min(1, dt * 2.0)
-      );
-      gu.uContrast.value = THREE.MathUtils.lerp(
-        gu.uContrast.value,
-        isRain ? 1.08 : 1.06 + nightFactor * 0.04,
-        Math.min(1, dt * 2.0)
-      );
-      gu.uVignette.value = THREE.MathUtils.lerp(0.19, 0.3, Math.max(nightFactor, targetRain * 0.6));
-      gu.uTime.value = elapsed;
-    }
+    this.graphics.updateGradingAndBloom(
+      dt,
+      elapsed,
+      isRain,
+      isOvercast,
+      nightFactor,
+      eveningFactor,
+      targetRain
+    );
 
     // Street lights strictly follow Open-Meteo sunrise/sunset schedule (+ slight boost during rain)
     const kasBonus = THREE.MathUtils.clamp(this.state.kasRT01 / 120000, 0.65, 1.35);
@@ -9102,71 +8910,7 @@ export class KampungEngine {
       const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.getElapsedTime();
 
-      // Lightweight FPS emitter (~2x/sec) for graphics settings / performance readout
-      this.fpsAccumTime += rawDt;
-      this.fpsAccumFrames += 1;
-      if (this.fpsAccumTime >= 0.5) {
-        const fps = Math.max(1, Math.min(144, Math.round(this.fpsAccumFrames / this.fpsAccumTime)));
-        this.fpsAccumTime = 0;
-        this.fpsAccumFrames = 0;
-        this.callbacks.onFpsUpdate?.(fps);
-      }
-
-      // Quiet adaptive pixel-ratio governor for smooth FPS on lower-end phones
-      if (!this.isSoftwareGl && document.visibilityState === 'visible' && rawDt > 0.002 && rawDt < 0.25) {
-        const frameMs = rawDt * 1000;
-        this.emaFrameMs = this.emaFrameMs * 0.92 + frameMs * 0.08;
-        if (this.perfCooldown > 0) {
-          this.perfCooldown -= rawDt;
-        } else {
-          if (this.emaFrameMs > 29) {
-            this.perfBadAccum += rawDt;
-            this.perfGoodAccum = 0;
-          } else if (this.emaFrameMs < 18.5) {
-            this.perfGoodAccum += rawDt;
-            this.perfBadAccum = 0;
-          } else {
-            this.perfBadAccum = Math.max(0, this.perfBadAccum - rawDt * 0.5);
-            this.perfGoodAccum = Math.max(0, this.perfGoodAccum - rawDt * 0.5);
-          }
-
-          const minScale = this.graphicsQuality === 'rendah' ? 0.72 : this.isMobileDevice ? 0.76 : 0.82;
-          let nextScale = this.pixelRatioScale;
-          if (this.perfBadAccum >= 2.0 && this.pixelRatioScale > minScale) {
-            nextScale = Math.max(minScale, this.pixelRatioScale - 0.12);
-            this.perfBadAccum = 0;
-            this.perfCooldown = 3.5;
-          } else if (this.perfGoodAccum >= 4.5 && this.pixelRatioScale < 1.0) {
-            nextScale = Math.min(1.0, this.pixelRatioScale + 0.1);
-            this.perfGoodAccum = 0;
-            this.perfCooldown = 4.0;
-          }
-          if (Math.abs(nextScale - this.pixelRatioScale) > 0.01) {
-            this.pixelRatioScale = nextScale;
-            const pr = this.getTargetPixelRatio();
-            this.renderer.setPixelRatio(pr);
-            if (this.composer) this.composer.setPixelRatio(pr);
-          }
-        }
-
-        // Auto-downgrade graphics preset if sustained FPS stays below 25 (frameMs > 40ms)
-        if (this.lowFpsDowngradeCooldown > 0) {
-          this.lowFpsDowngradeCooldown -= rawDt;
-          this.lowFpsDowngradeAccum = 0;
-        } else if (this.graphicsQuality !== 'rendah') {
-          if (this.emaFrameMs > 40) {
-            this.lowFpsDowngradeAccum += rawDt;
-            if (this.lowFpsDowngradeAccum >= 3.5) {
-              const nextQuality: GraphicsQuality =
-                this.graphicsQuality === 'tinggi' ? 'sedang' : 'rendah';
-              this.setGraphicsQuality(nextQuality);
-              this.callbacks.onGraphicsQualityAutoChange?.(nextQuality);
-            }
-          } else {
-            this.lowFpsDowngradeAccum = Math.max(0, this.lowFpsDowngradeAccum - rawDt * 0.6);
-          }
-        }
-      }
+      this.graphics.updateFrameMetrics(rawDt);
 
       if (!Number.isFinite(this.playerX) || !Number.isFinite(this.playerZ)) {
         this.playerX = 0;
@@ -9957,19 +9701,9 @@ export class KampungEngine {
       }
     }
 
-      if (this.bokehPass && this.bokehPass.enabled) {
-        const rawFocus = Math.max(1.8, this.camera.position.distanceTo(_vCamTarget));
-        this.dofFocusCurrent = THREE.MathUtils.damp(this.dofFocusCurrent, rawFocus, 9, dt);
-        const bu = this.bokehPass.uniforms as Record<string, THREE.IUniform>;
-        if (bu.focus) bu.focus.value = this.dofFocusCurrent;
-        if (bu.aperture) bu.aperture.value = this.state.charPreview ? 0.00032 : 0.00018;
-      }
+      this.graphics.updateDofFocus(dt, _vCamTarget);
 
-      const useComposer =
-        this.composer &&
-        !this.isSoftwareGl &&
-        this.graphicsQuality !== 'rendah' &&
-        (this.graphicsQuality === 'tinggi' || !this.isMobileDevice || Boolean(this.bokehPass?.enabled));
+      const useComposer = this.graphics.shouldRenderWithComposer();
       if (this.state.horizonDebug) {
         this.prevHorizonDebug = true;
         this.horizonDebugTimer += dt;
@@ -9993,26 +9727,8 @@ export class KampungEngine {
         this.callbacks.onHorizonDebugFrame?.(null);
       }
 
-      if (this.state.perfDebug) {
-        if (!this.prevPerfDebug) {
-          this.prevPerfDebug = true;
-          this.perfDebugTimer = 0.35;
-          this.perfDebugAccumTime = 0;
-          this.perfDebugAccumFrames = 0;
-          this.renderer.info.autoReset = false;
-        }
-        this.renderer.info.reset();
-      } else if (this.prevPerfDebug) {
-        this.prevPerfDebug = false;
-        this.renderer.info.autoReset = true;
-        this.callbacks.onPerfStats?.(null);
-      }
-
-      if (useComposer && this.composer) {
-        this.composer.render();
-      } else {
-        this.renderer.render(this.scene, this.camera);
-      }
+      this.graphics.beginPerfDebugFrame(Boolean(this.state.perfDebug));
+      this.graphics.render(useComposer);
 
       if (this.frameCaptureCb) {
         try {
@@ -10040,28 +9756,7 @@ export class KampungEngine {
         }
       }
 
-      if (this.state.perfDebug) {
-        this.perfDebugTimer += rawDt;
-        this.perfDebugAccumTime += rawDt;
-        this.perfDebugAccumFrames += 1;
-        if (this.perfDebugTimer >= 0.35) {
-          const avgDt = this.perfDebugAccumTime / Math.max(1, this.perfDebugAccumFrames);
-          const fps = Math.max(1, Math.min(144, Math.round(1 / Math.max(avgDt, 1e-4))));
-          this.perfDebugTimer = 0;
-          this.perfDebugAccumTime = 0;
-          this.perfDebugAccumFrames = 0;
-          this.callbacks.onPerfStats?.({
-            fps,
-            frameMs: Math.round(avgDt * 10000) / 10,
-            calls: this.renderer.info.render.calls,
-            triangles: this.renderer.info.render.triangles,
-            geometries: this.renderer.info.memory.geometries,
-            textures: this.renderer.info.memory.textures,
-            pixelRatio: this.renderer.getPixelRatio(),
-            usingComposer: Boolean(useComposer && this.composer),
-          });
-        }
-      }
+      this.graphics.endPerfDebugFrame(Boolean(this.state.perfDebug), rawDt, useComposer);
     } catch (err) {
       console.error('[KampungEngine] tick error:', err);
     } finally {
@@ -10313,7 +10008,7 @@ export class KampungEngine {
     this.lodTimer += dt;
     if (this.lodTimer >= 0.25) {
       this.lodTimer = 0;
-      const maxDistSq = Math.pow(this.lodDistance * 0.65, 2);
+      const maxDistSq = Math.pow(this.graphics.lodDistance * 0.65, 2);
       for (const p of this.steamParticles) {
         const dx = p.ox - this.playerX;
         const dz = p.oz - this.playerZ;
@@ -10362,9 +10057,7 @@ export class KampungEngine {
     this.scene.remove(this.litterSystem.group);
     this.litterSystem.dispose();
     this.envTarget?.dispose();
-    this.bokehPass?.dispose();
-    this.bloomPass?.dispose();
-    this.composer?.dispose();
+    this.graphics.dispose();
     this.textures.dispose();
     this.indoMatPool.dispose();
     this.hexPaving.dispose();
