@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AssetsAndAnimationController } from './assetsAndAnimation';
 import { EnvironmentController } from './environmentController';
 import { GraphicsQualityController, PerfDebugStats } from './graphicsQuality';
 export type { PerfDebugStats };
@@ -28,20 +29,14 @@ import {
   ASIA_MODEL_URLS,
   CatalogInstanceEntry,
   createAsiaPropGroup,
-  createCatalogModelGroup,
-  createInstancedCatalogBatch,
   disposeNonSharedResources,
   getCachedCatalogBaseSize,
   InstancedBuildingMeta,
 } from './asiaAssets';
 import {
-  ALLEY_NON_CAR_MODELS,
-  CAR_VEHICLE_MODELS,
   createAsiaVehicleSlot,
-  createCustomVehicleSlot,
   type CustomTrafficVehicleSpec,
   inferStandardVehicleDimensions,
-  MAIN_ROAD_NON_CAR_MODELS,
   MAX_ACTIVE_VEHICLES,
   type VehicleAssetHandle,
   type VehicleModelName,
@@ -79,14 +74,7 @@ import {
   subtractCutIntervals,
 } from './pavingAndApron';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
-import {
-  attachPresetAvatarToRig,
-  AvatarLoadStatus,
-  disposeUnusedPresetAssets,
-  LOW_RAM_NPC_MAX_TEX_SIZE,
-  LOW_RAM_PLAYER_MAX_TEX_SIZE,
-  setLowMemoryCharCache,
-} from './charPresets';
+import { AvatarLoadStatus, setLowMemoryCharCache } from './charPresets';
 import { detectDeviceGraphicsProfile, getSavedGraphicsQuality } from './deviceProfile';
 import { audio, FootstepSurface } from './audio';
 import { AdSlotInstance, attachVehicleAdWrap, buildAdSlotInstance } from './adRenderer';
@@ -329,45 +317,11 @@ export class KampungEngine {
   private horizonDebugTimer = 0;
   private prevHorizonDebug = false;
   private graphics!: GraphicsQualityController;
-  private steamGroup = new THREE.Group();
-  private damageSmokeGroup = new THREE.Group();
-  private steamParticles: Array<{
-    sprite: THREE.Sprite;
-    mat: THREE.SpriteMaterial;
-    ox: number;
-    oy: number;
-    oz: number;
-    age: number;
-    life: number;
-    riseSpeed: number;
-    driftX: number;
-    driftZ: number;
-    swayPhase: number;
-    baseScale: number;
-    maxOpacity: number;
-    frameIdx: number;
-  }> = [];
-  private damageSmokeParticles: Array<{
-    sprite: THREE.Sprite;
-    mat: THREE.SpriteMaterial;
-    ox: number;
-    oy: number;
-    oz: number;
-    age: number;
-    life: number;
-    riseSpeed: number;
-    driftX: number;
-    driftZ: number;
-    swayPhase: number;
-    baseScale: number;
-    maxOpacity: number;
-    frameIdx: number;
-  }> = [];
+  private assets!: AssetsAndAnimationController;
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
   private isLowRamMobile: boolean;
   private basePixelRatio = 1;
-  private lodTimer = 0;
   private baseFov = 54;
   private currentFovOffset = 0;
   private playerMoveSpeedCurrent = 0;
@@ -734,9 +688,6 @@ export class KampungEngine {
     hornCooldown: number;
     passSoundCooldown: number;
   }> = [];
-  private parkedVehicleAssets: Array<{ handle: VehicleAssetHandle; x: number; z: number }> = [];
-  private customTrafficVehicles: CustomTrafficVehicleSpec[] = [];
-  private lastCustomTrafficSig = '';
   private playerHitCooldown = 0;
   private playerStaggerTimer = 0;
   private knockVx = 0;
@@ -898,7 +849,7 @@ export class KampungEngine {
       getRiverSegments: () => this.riverSegments,
       distPointToSegment: (px, pz, ax, az, bx, bz) =>
         this.distPointToSegment(px, pz, ax, az, bx, bz),
-      onUpdateSteamParticles: (dt, elapsed) => this.updateSteamParticles(dt, elapsed),
+      onUpdateSteamParticles: (dt, elapsed) => this.assets.updateSteamParticles(dt, elapsed),
       onUpdateGradingAndBloom: (dt, elapsed, isRain, isOvercast, nightFactor, eveningFactor, targetRain) =>
         this.graphics.updateGradingAndBloom(
           dt,
@@ -936,6 +887,17 @@ export class KampungEngine {
     });
 
     this.textures = createProceduralTextures(texAniso, { lowMem: this.isLowRamMobile });
+    this.assets = new AssetsAndAnimationController({
+      scene: this.scene,
+      isLowRamMobile: this.isLowRamMobile,
+      getSteamFrames: () => this.textures.steamFrames,
+      getPlayerPosition: () => ({ x: this.playerX, z: this.playerZ }),
+      getLodDistance: () => this.graphics.lodDistance,
+      isDisposed: () => this.disposed,
+      onAvatarLoadState: this.callbacks.onAvatarLoadState,
+      onPlayFootstep: (surface, isSprinting, isRain) =>
+        audio.playFootstep(surface, isSprinting, isRain),
+    });
     this.indoMatPool = new IndoMaterialPool(this.textures, texAniso);
     this.hexPaving = createHexPavingMaterial(this.isLowRamMobile ? Math.min(2, maxAniso) : Math.min(8, maxAniso), {
       lowMem: this.isLowRamMobile,
@@ -991,8 +953,6 @@ export class KampungEngine {
     this.scene.add(this.threatGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.damageGroup);
-    this.scene.add(this.steamGroup);
-    this.scene.add(this.damageSmokeGroup);
     this.scene.add(this.adGroup);
     this.env.initRainSystem();
 
@@ -3381,10 +3341,9 @@ export class KampungEngine {
     this.motor1Mesh = null;
     this.motor2Mesh = null;
     this.baksoPos = null;
-    for (const pv of this.parkedVehicleAssets) pv.handle.dispose();
-    this.parkedVehicleAssets = [];
+    this.assets.clearParkedVehicleAssets();
     this.swimmingFish = [];
-    this.clearSteamParticles();
+    this.assets.clearSteamParticles();
 
     // Ground plane extending beyond playable zone to horizon fog (full PBR maps)
     const ground = new THREE.Mesh(
@@ -4918,9 +4877,9 @@ export class KampungEngine {
           13,
           1.8
         );
-        this.spawnSteamEmitter(
-          this.steamGroup,
-          this.steamParticles,
+        this.assets.spawnSteamEmitter(
+          this.assets.steamGroup,
+          this.assets.steamParticles,
           b.cx + Math.cos(buildingRotY) * 0.9,
           2.05,
           b.cz - Math.sin(buildingRotY) * 0.9,
@@ -6023,10 +5982,10 @@ export class KampungEngine {
           this.worldGroup.add(bakso);
           this.buildingObjects.push(bakso);
           this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
-          this.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
-          this.spawnSteamEmitter(
-            this.steamGroup,
-            this.steamParticles,
+          this.assets.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
+          this.assets.spawnSteamEmitter(
+            this.assets.steamGroup,
+            this.assets.steamParticles,
             bakso.position.x,
             1.62,
             bakso.position.z,
@@ -6323,9 +6282,9 @@ export class KampungEngine {
         13,
         1.8
       );
-      this.spawnSteamEmitter(
-        this.steamGroup,
-        this.steamParticles,
+      this.assets.spawnSteamEmitter(
+        this.assets.steamGroup,
+        this.assets.steamParticles,
         A.warung_sri.x + Math.cos(A.warung_sri.rotY) * 0.9,
         2.05,
         A.warung_sri.z - Math.sin(A.warung_sri.rotY) * 0.9,
@@ -6520,7 +6479,7 @@ export class KampungEngine {
       };
       this.worldGroup.add(angkot);
       this.buildingObjects.push(angkot);
-      this.parkedVehicleAssets.push({ handle: pv, x: angkot.position.x, z: angkot.position.z });
+      this.assets.parkedVehicleAssets.push({ handle: pv, x: angkot.position.x, z: angkot.position.z });
     }
 
     if (!this.overrides.prop_becak?.demolished) {
@@ -6539,7 +6498,7 @@ export class KampungEngine {
       };
       this.worldGroup.add(becak);
       this.buildingObjects.push(becak);
-      this.parkedVehicleAssets.push({ handle: pv, x: becak.position.x, z: becak.position.z });
+      this.assets.parkedVehicleAssets.push({ handle: pv, x: becak.position.x, z: becak.position.z });
     }
 
     if (!this.overrides.prop_bakso_cart?.demolished) {
@@ -6559,10 +6518,10 @@ export class KampungEngine {
       this.worldGroup.add(bakso);
       this.buildingObjects.push(bakso);
       this.baksoPos = { x: bakso.position.x, z: bakso.position.z };
-      this.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
-      this.spawnSteamEmitter(
-        this.steamGroup,
-        this.steamParticles,
+      this.assets.parkedVehicleAssets.push({ handle: pv, x: bakso.position.x, z: bakso.position.z });
+      this.assets.spawnSteamEmitter(
+        this.assets.steamGroup,
+        this.assets.steamParticles,
         bakso.position.x,
         1.62,
         bakso.position.z,
@@ -6866,49 +6825,15 @@ export class KampungEngine {
     // Emit GPU-instanced catalog batches (1 draw call per sub-mesh for repeated models)
     for (const batch of catalogBatchMap.values()) {
       const { spec, entries } = batch;
-      const fallbackHex = Number.parseInt(spec.color.replace('#', ''), 16) || 0x94a3b8;
       const refitList = catalogColliderRefits.get(spec.url);
-      const shouldWalkOnCampus = Boolean(
-        spec.walkable ||
-          spec.custom ||
-          spec.category === 'gedung' ||
-          spec.label.toLowerCase().includes('unisma')
+      this.assets.emitCatalogBatchOrSingle(
+        this.worldGroup,
+        this.buildingObjects,
+        spec,
+        entries,
+        refitList,
+        (readyGroup, baseY) => this.registerCampusWalkableMeshes(readyGroup, baseY)
       );
-      const onModelReady = (readyGroup: THREE.Group) => {
-        if (this.disposed) return;
-        if (refitList) {
-          for (const fn of refitList) fn();
-        }
-        if (shouldWalkOnCampus) {
-          this.registerCampusWalkableMeshes(readyGroup, spec.walkable ? 0.03 : 0);
-        }
-      };
-      if (entries.length >= 2) {
-        const instGroup = createInstancedCatalogBatch(spec.url, entries, {
-          fallbackColor: fallbackHex,
-          walkable: spec.walkable,
-          onReady: onModelReady,
-        });
-        this.worldGroup.add(instGroup);
-        this.buildingObjects.push(instGroup);
-      } else if (entries.length === 1) {
-        const e = entries[0];
-        const single = createCatalogModelGroup(spec.url, e.width, e.depth, e.height, {
-          fallbackColor: fallbackHex,
-          fitMode: e.fitMode ?? 'contain',
-          walkable: spec.walkable,
-          onReady: onModelReady,
-        });
-        single.position.set(e.x, e.y, e.z);
-        single.rotation.y = e.rotY;
-        single.userData.buildingId = e.buildingId;
-        single.userData.targetLabel = e.targetLabel;
-        single.userData.targetKind = e.targetKind;
-        single.matrixAutoUpdate = false;
-        single.updateMatrix();
-        this.worldGroup.add(single);
-        this.buildingObjects.push(single);
-      }
     }
 
     this.flushExteriorLightInstances();
@@ -6957,17 +6882,7 @@ export class KampungEngine {
 
 
   public setCustomTrafficVehicles(list: CustomTrafficVehicleSpec[]) {
-    const sig = list
-      .map(
-        (m) =>
-          `${m.id}|${m.label}|${m.url}|${m.width ?? ''}|${m.depth ?? ''}|${m.height ?? ''}|${
-            m.ad ? JSON.stringify(m.ad) : ''
-          }`
-      )
-      .join(';;');
-    if (sig === this.lastCustomTrafficSig) return;
-    this.lastCustomTrafficSig = sig;
-    this.customTrafficVehicles = list;
+    if (!this.assets.setCustomTrafficVehicles(list)) return;
     if (this.trafficSegments.length > 0 || this.map.roads.length > 0) {
       this.rebuildTraffic();
     }
@@ -7052,7 +6967,7 @@ export class KampungEngine {
     }
 
     candidates.sort((u, v) => v.score - u.score);
-    const hasCustomVehicles = this.customTrafficVehicles.length > 0;
+    const hasCustomVehicles = this.assets.customTrafficVehicles.length > 0;
     const picked = candidates.slice(0, 14);
     if (hasCustomVehicles) {
       // Ensure the closest main-road (or fallback vehicle) segments to the player are included
@@ -7108,17 +7023,15 @@ export class KampungEngine {
     // Guarantee at least 2 appearances of uploaded custom vehicles (when <= 2 models) while staying capped at 10
     const customQuota = hasCustomVehicles
       ? Math.min(
-          Math.max(2, this.customTrafficVehicles.length),
+          Math.max(2, this.assets.customTrafficVehicles.length),
           Math.max(2, MAX_ACTIVE_VEHICLES - 2)
         )
       : 0;
     // Larger pool capped at MAX_ACTIVE_VEHICLES (10)
     const basePool = Math.max(this.trafficSegments.length * 2, mainSegIndices.length > 0 ? 18 : 10);
     const vehicleCount = Math.min(MAX_ACTIVE_VEHICLES, basePool);
-    let carModelIdx = 0;
+    const trafficAssetIdx = { carModelIdx: 0, mainNonCarIdx: 0, alleyNonCarIdx: 0 };
     let customCarIdx = 0;
-    let mainNonCarIdx = 0;
-    let alleyNonCarIdx = 0;
 
     for (let i = 0; i < vehicleCount; i++) {
       const needCustom = customCarIdx < customQuota && customSegOrder.length > 0;
@@ -7131,7 +7044,7 @@ export class KampungEngine {
           : i % this.trafficSegments.length;
       const seg = this.trafficSegments[segIdx];
       const customSlotSpec = needCustom
-        ? this.customTrafficVehicles[customCarIdx % this.customTrafficVehicles.length]
+        ? this.assets.customTrafficVehicles[customCarIdx % this.assets.customTrafficVehicles.length]
         : null;
       const customInferred = customSlotSpec
         ? inferStandardVehicleDimensions(customSlotSpec.label)
@@ -7144,21 +7057,13 @@ export class KampungEngine {
       const built = buildVehicleMesh(kind, color);
       const vScale = isCar ? 0.95 + (i % 5) * 0.025 : 0.94 + (i % 4) * 0.035;
       built.group.scale.setScalar(vScale);
-      const asset: VehicleAssetHandle = customSlotSpec
-        ? createCustomVehicleSlot(customSlotSpec, {
-            fallback: built.group,
-            loadImmediately: true,
-          })
-        : createAsiaVehicleSlot(
-            isCar
-              ? CAR_VEHICLE_MODELS[carModelIdx++ % CAR_VEHICLE_MODELS.length]
-              : seg.allowCars
-                ? MAIN_ROAD_NON_CAR_MODELS[mainNonCarIdx++ % MAIN_ROAD_NON_CAR_MODELS.length]
-                : ALLEY_NON_CAR_MODELS[alleyNonCarIdx++ % ALLEY_NON_CAR_MODELS.length],
-            {
-              fallback: built.group,
-            }
-          );
+      const asset: VehicleAssetHandle = this.assets.createTrafficVehicleAsset(
+        customSlotSpec,
+        isCar,
+        seg.allowCars,
+        built.group,
+        trafficAssetIdx
+      );
       if (needCustom) customCarIdx += 1;
       const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
       let t = (i * 0.381966) % 1;
@@ -7208,15 +7113,7 @@ export class KampungEngine {
     const camX = this.camera.position.x;
     const camY = this.camera.position.y;
     const camZ = this.camera.position.z;
-    for (let pi = 0; pi < this.parkedVehicleAssets.length; pi++) {
-      const pv = this.parkedVehicleAssets[pi];
-      if (!pv.handle.group.parent) continue;
-      const dx = camX - pv.x;
-      const dz = camZ - pv.z;
-      if (dx * dx + dz * dz <= this.graphics.lodDistance * this.graphics.lodDistance) {
-        pv.handle.update(Math.hypot(dx, camY, dz));
-      }
-    }
+    this.assets.updateParkedVehicleAssets(camX, camY, camZ, this.graphics.lodDistance);
 
     if (this.vehicles.length === 0 || this.trafficSegments.length === 0) return;
     if (this.playerHitCooldown > 0) this.playerHitCooldown = Math.max(0, this.playerHitCooldown - dt);
@@ -7391,7 +7288,7 @@ export class KampungEngine {
     if (sig !== this.lastDamageSig) {
       this.lastDamageSig = sig;
       this.clearGroup(this.damageGroup);
-      this.clearDamageSmokeParticles();
+      this.assets.clearDamageSmokeParticles();
       this.damageSprites = [];
       const A = this.map.anchors;
       for (const d of list) {
@@ -7402,9 +7299,9 @@ export class KampungEngine {
         sprite.visible = !this.state.hideBuildingLabels;
         this.damageGroup.add(sprite);
         this.damageSprites.push(sprite);
-        this.spawnSteamEmitter(
-          this.damageSmokeGroup,
-          this.damageSmokeParticles,
+        this.assets.spawnSteamEmitter(
+          this.assets.damageSmokeGroup,
+          this.assets.damageSmokeParticles,
           a.x,
           d.id === 'got_1' ? 0.55 : 2.1,
           a.z,
@@ -7520,26 +7417,11 @@ export class KampungEngine {
     const effectiveCostume = applyAppearanceToCostume(profile.costume, this.playerAppearance);
     const rig = buildCharacterRig(effectiveCostume, this.textures, true);
     this.playerRig = rig;
-    const activePreset = this.playerAppearance?.modelPreset;
-    if (activePreset) {
-      attachPresetAvatarToRig(
-        rig,
-        activePreset,
-        0xffffff,
-        () => !this.disposed && this.playerRig === rig,
-        {
-          isNpc: false,
-          maxTexOverride: this.isLowRamMobile ? LOW_RAM_PLAYER_MAX_TEX_SIZE : undefined,
-          onStatus: (status) => {
-            if (!this.disposed && this.playerRig === rig) {
-              this.callbacks.onAvatarLoadState?.({ status, presetId: activePreset });
-            }
-          },
-        }
-      );
-    } else {
-      this.callbacks.onAvatarLoadState?.({ status: 'idle', presetId: null });
-    }
+    this.assets.attachPlayerPreset(
+      rig,
+      this.playerAppearance?.modelPreset,
+      () => !this.disposed && this.playerRig === rig
+    );
     // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.56, 28),
@@ -7598,19 +7480,11 @@ export class KampungEngine {
         const profile = ROLES_BY_ID[roleId];
         const peerCostume = applyAppearanceToCostume(profile.costume, p.appearance);
         const rig = buildCharacterRig(peerCostume, this.textures, false);
-        const peerPreset = p.appearance?.modelPreset;
-        if (peerPreset) {
-          attachPresetAvatarToRig(
-            rig,
-            peerPreset,
-            0xffffff,
-            () => !this.disposed && this.peerMeshes.get(p.id)?.rig === rig,
-            {
-              isNpc: true,
-              maxTexOverride: this.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined,
-            }
-          );
-        }
+        this.assets.attachPeerPreset(
+          rig,
+          p.appearance?.modelPreset,
+          () => !this.disposed && this.peerMeshes.get(p.id)?.rig === rig
+        );
 
         // Gold halo for Pendiri, sky-blue subtle ring for other citizens
         const halo = new THREE.Mesh(
@@ -8262,16 +8136,19 @@ export class KampungEngine {
       }
       n.y = THREE.MathUtils.damp(n.y, n.targetY, 12, dt);
       n.rig.root.position.y = n.y;
-      n.rig.bodyPivot.position.y = Math.sin(elapsed * 2.4 + i) * 0.03;
-      n.marker.position.y = n.rig.headHeight + 0.56 + Math.sin(elapsed * 3.1 + i * 1.4) * 0.12;
-      n.marker.rotation.y += dt * 1.5;
-      // Face player gently when chatting
-      if (isChatting) {
-        const targetRot = Math.atan2(this.playerX - n.x, this.playerZ - n.z);
-        n.rig.root.rotation.y = THREE.MathUtils.lerp(n.rig.root.rotation.y, targetRot, dt * 6);
-      } else {
-        n.rig.root.rotation.y = THREE.MathUtils.lerp(n.rig.root.rotation.y, n.baseRotY, dt * 2);
-      }
+      this.assets.animateNpcIdle(
+        n.rig,
+        n.marker,
+        i,
+        dt,
+        elapsed,
+        isChatting,
+        this.playerX,
+        this.playerZ,
+        n.x,
+        n.z,
+        n.baseRotY
+      );
     }
 
     // Smoothly interpolate remote multiplayer avatars
@@ -8300,77 +8177,20 @@ export class KampungEngine {
       entry.rig.root.rotation.y = entry.curYaw;
 
       const isMoving = entry.moving || dist > 0.14;
-      if (entry.rig.updateExternalAnim) {
-        entry.rig.updateExternalAnim(dt, isMoving, false);
-      } else if (isMoving) {
-        entry.walkTime += dt * 10;
-        const swing = Math.sin(entry.walkTime) * 0.55;
-        entry.rig.leftLeg.rotation.x = swing;
-        entry.rig.rightLeg.rotation.x = -swing;
-        if (entry.rig.leftLowerLeg) {
-          entry.rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(entry.walkTime + 0.5)) * 0.72;
-        }
-        if (entry.rig.rightLowerLeg) {
-          entry.rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(entry.walkTime + 0.5)) * 0.72;
-        }
-        entry.rig.leftArm.rotation.x = -swing * 0.75;
-        entry.rig.rightArm.rotation.x = swing * 0.75;
-        if (entry.rig.leftForearm) entry.rig.leftForearm.rotation.x = -0.35 - Math.max(0, swing) * 0.35;
-        if (entry.rig.rightForearm) entry.rig.rightForearm.rotation.x = -0.35 - Math.max(0, -swing) * 0.35;
-        entry.rig.bodyPivot.position.y = Math.abs(Math.cos(entry.walkTime)) * 0.055;
-        entry.rig.bodyPivot.rotation.y = swing * 0.14;
-      } else {
-        entry.rig.leftLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.leftLeg.rotation.x, 0, dt * 8);
-        entry.rig.rightLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.rightLeg.rotation.x, 0, dt * 8);
-        if (entry.rig.leftLowerLeg) entry.rig.leftLowerLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.leftLowerLeg.rotation.x, 0, dt * 8);
-        if (entry.rig.rightLowerLeg) entry.rig.rightLowerLeg.rotation.x = THREE.MathUtils.lerp(entry.rig.rightLowerLeg.rotation.x, 0, dt * 8);
-        entry.rig.leftArm.rotation.x = THREE.MathUtils.lerp(entry.rig.leftArm.rotation.x, 0, dt * 8);
-        entry.rig.rightArm.rotation.x = THREE.MathUtils.lerp(entry.rig.rightArm.rotation.x, 0, dt * 8);
-        if (entry.rig.leftForearm) entry.rig.leftForearm.rotation.x = THREE.MathUtils.lerp(entry.rig.leftForearm.rotation.x, -0.22, dt * 8);
-        if (entry.rig.rightForearm) entry.rig.rightForearm.rotation.x = THREE.MathUtils.lerp(entry.rig.rightForearm.rotation.x, -0.22, dt * 8);
-        entry.rig.bodyPivot.position.y = THREE.MathUtils.lerp(entry.rig.bodyPivot.position.y, 0, dt * 8);
-        entry.rig.bodyPivot.rotation.y = THREE.MathUtils.lerp(entry.rig.bodyPivot.rotation.y, 0, dt * 8);
-      }
+      this.assets.animatePeerRig(entry, dt, isMoving);
     }
 
-    // Wandering orange cat around lapangan & warung
-    this.catPhase += dt * 0.35;
-    const cx = -3.5 + Math.cos(this.catPhase) * 6.5;
-    const cz = 7.5 + Math.sin(this.catPhase * 1.3) * 3.2;
-    this.catGroup.rotation.y = Math.atan2(
-      -Math.sin(this.catPhase) * 6.5,
-      Math.cos(this.catPhase * 1.3) * 3.2 * 1.3
-    );
-    this.catGroup.position.set(cx, 0, cz);
-
-    // Animate flowing river water texture + normal-mapped ripples
-    if (this.riverTex) {
-      this.riverTex.offset.y -= dt * 0.38;
-    }
-    this.textures.riverNormal.offset.y -= dt * 0.46;
-    this.textures.riverNormal.offset.x += Math.sin(elapsed * 0.55) * dt * 0.04;
-
-    // Animate swimming fish inside keramba ikan
-    for (const f of this.swimmingFish) {
-      const ang = elapsed * f.speed + f.phase;
-      const fx = Math.cos(ang) * f.rx;
-      const fz = Math.sin(ang) * f.rz;
-      const vx = -Math.sin(ang) * f.rx * f.speed;
-      const vz = Math.cos(ang) * f.rz * f.speed;
-      f.mesh.position.x = fx;
-      f.mesh.position.z = fz;
-      f.mesh.rotation.y = Math.atan2(vx, vz);
-    }
-
-    // Kentongan swing feedback
-    if (this.kentonganMesh) {
-      if (this.kentonganSwing > 0.01) {
-        this.kentonganMesh.rotation.z = Math.sin(elapsed * 42) * this.kentonganSwing * 0.38;
-        this.kentonganSwing = THREE.MathUtils.damp(this.kentonganSwing, 0, 5, dt);
-      } else {
-        this.kentonganMesh.rotation.z = 0;
-      }
-    }
+    const ambientResult = this.assets.animateAmbientWorld(dt, elapsed, {
+      catGroup: this.catGroup,
+      catPhase: this.catPhase,
+      riverTex: this.riverTex,
+      textures: this.textures,
+      swimmingFish: this.swimmingFish,
+      kentonganMesh: this.kentonganMesh,
+      kentonganSwing: this.kentonganSwing,
+    });
+    this.catPhase = ambientResult.catPhase;
+    this.kentonganSwing = ambientResult.kentonganSwing;
 
     // Active mission beacon + player GPS directional arrow (hidden during cinematic filming or no-label mode)
     const hideBeaconForClean =
@@ -8629,103 +8449,23 @@ export class KampungEngine {
       rig.root.position.set(this.playerX, this.playerY, this.playerZ);
       rig.root.rotation.y = this.playerYaw;
 
-      if (rig.updateExternalAnim) {
-        const isWalking = moving && this.slideTimer <= 0.05 && this.playerStaggerTimer <= 0.08;
-        if (isWalking) {
-          this.walkTime += dt * (isSprinting ? 14 : 9.5);
-          const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
-          if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
-            this.lastWalkStepIdx = stepIdx;
-            audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
-          }
-        }
-        rig.updateExternalAnim(dt, isWalking, isSprinting);
-      } else {
-        if (this.playerStaggerTimer > 0.08) {
-          // Knocked back by passing car/motorbike!
-          rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.25, 16, dt);
-          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.82, 16, dt);
-          rig.leftArm.rotation.x = -1.1;
-          rig.rightArm.rotation.x = -0.9;
-        } else if (this.slideTimer > 0.05) {
-          // Low sliding tackle pose!
-          rig.bodyPivot.position.y = THREE.MathUtils.damp(rig.bodyPivot.position.y, -0.34, 18, dt);
-          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, -0.95, 18, dt);
-          rig.rightLeg.rotation.x = -1.2;
-          rig.leftLeg.rotation.x = -0.35;
-          if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = 0.85;
-          if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = 0.1;
-          rig.leftArm.rotation.x = 0.5;
-          rig.rightArm.rotation.x = -0.4;
-        } else if (moving) {
-          this.walkTime += dt * (isSprinting ? 14 : 9.5);
-          const stepIdx = Math.floor((this.walkTime + Math.PI * 0.5) / Math.PI);
-          if (stepIdx !== this.lastWalkStepIdx && this.state.screen === 'playing') {
-            this.lastWalkStepIdx = stepIdx;
-            audio.playFootstep(this.cachedSurface, isSprinting, isRainNow);
-          }
-          const swing = Math.sin(this.walkTime) * (isSprinting ? 0.72 : 0.48);
-          rig.leftLeg.rotation.x = swing;
-          rig.rightLeg.rotation.x = -swing;
-          if (rig.leftLowerLeg) {
-            rig.leftLowerLeg.rotation.x = Math.max(0, -Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
-          }
-          if (rig.rightLowerLeg) {
-            rig.rightLowerLeg.rotation.x = Math.max(0, Math.sin(this.walkTime + 0.5)) * (isSprinting ? 0.95 : 0.62);
-          }
-          rig.leftArm.rotation.x = -swing * 0.85;
-          if (rig.leftForearm) {
-            rig.leftForearm.rotation.x = isSprinting
-              ? -0.95 - Math.max(0, swing) * 0.25
-              : -0.35 - Math.max(0, swing) * 0.35;
-          }
-          rig.bodyPivot.position.y = Math.abs(Math.cos(this.walkTime)) * (isSprinting ? 0.08 : 0.055);
-          rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, swing * 0.14, 12, dt);
-          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, isSprinting ? 0.11 : 0.03, 10, dt);
-          rig.bodyPivot.rotation.z = this.playerTurnBank;
-          if (rig.headGroup) {
-            rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, -swing * 0.1, 10, dt);
-          }
-        } else {
-          rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0, 10, dt);
-          rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0, 10, dt);
-          if (rig.leftLowerLeg) rig.leftLowerLeg.rotation.x = THREE.MathUtils.damp(rig.leftLowerLeg.rotation.x, 0, 10, dt);
-          if (rig.rightLowerLeg) rig.rightLowerLeg.rotation.x = THREE.MathUtils.damp(rig.rightLowerLeg.rotation.x, 0, 10, dt);
-          rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, 0, 10, dt);
-          if (rig.leftForearm) rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.22, 10, dt);
-          rig.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.02;
-          rig.bodyPivot.rotation.y = THREE.MathUtils.damp(rig.bodyPivot.rotation.y, 0, 10, dt);
-          rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0, 10, dt);
-          rig.bodyPivot.rotation.z = this.playerTurnBank;
-          if (rig.headGroup) {
-            rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, Math.sin(elapsed * 0.9) * 0.06, 6, dt);
-          }
-        }
-
-        // Signature In-Hand 3D Smartphone pose, glowing WA alert & crisp punch jab!
-        if (this.punchTimer > 0.04) {
-          rig.rightArm.rotation.x = -1.55;
-          if (rig.rightForearm) rig.rightForearm.rotation.x = -0.15;
-          rig.bodyPivot.rotation.y = -0.35;
-        } else {
-          const raisingPhone = this.state.phoneOpen || this.state.phoneAlertPulse;
-          const targetArmX = raisingPhone ? -0.92 : moving ? Math.sin(this.walkTime + 0.5) * 0.25 : -0.32;
-          const targetForearmX = raisingPhone ? -0.82 : moving ? (isSprinting ? -0.88 : -0.45) : -0.38;
-          rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmX, 10, dt);
-          if (rig.rightForearm) {
-            rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, targetForearmX, 10, dt);
-          }
-        }
-      }
-      if (rig.phoneScreenMat) {
-        const glow = this.state.phoneAlertPulse
-          ? 2.4 + Math.sin(elapsed * 14) * 0.8
-          : this.state.phoneOpen
-            ? 1.5
-            : 0.22;
-        rig.phoneScreenMat.emissiveIntensity = glow;
-        rig.phoneScreenMat.emissive.setHex(this.state.phoneAlertPulse ? 0x25d366 : 0x67e8f9);
-      }
+      const animRes = this.assets.animatePlayerRig(rig, dt, elapsed, {
+        moving,
+        isSprinting,
+        isPlaying: this.state.screen === 'playing',
+        isRainNow,
+        cachedSurface: this.cachedSurface,
+        walkTime: this.walkTime,
+        lastWalkStepIdx: this.lastWalkStepIdx,
+        slideTimer: this.slideTimer,
+        punchTimer: this.punchTimer,
+        playerStaggerTimer: this.playerStaggerTimer,
+        playerTurnBank: this.playerTurnBank,
+        phoneOpen: this.state.phoneOpen,
+        phoneAlertPulse: this.state.phoneAlertPulse,
+      });
+      this.walkTime = animRes.walkTime;
+      this.lastWalkStepIdx = animRes.lastWalkStepIdx;
     }
 
     // Smoothly damp camera orbit yaw/pitch/zoom targets for buttery motion
@@ -9200,118 +8940,6 @@ export class KampungEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
-  private spawnSteamEmitter(
-    group: THREE.Group,
-    list: typeof this.steamParticles,
-    x: number,
-    y: number,
-    z: number,
-    count: number,
-    kind: 'steam' | 'smoke'
-  ) {
-    const frames = this.textures.steamFrames;
-    if (!frames || frames.length === 0) return;
-    const isSmoke = kind === 'smoke';
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: frames[0],
-        color: isSmoke ? 0x555860 : 0xfff8eb,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.userData.isParticle = true;
-      const baseScale = isSmoke ? 0.9 + Math.random() * 0.45 : 0.55 + Math.random() * 0.25;
-      sprite.scale.set(baseScale, baseScale, 1);
-      const life = isSmoke ? 2.6 + Math.random() * 1.1 : 2.1 + Math.random() * 0.9;
-      const ox = x + (Math.random() - 0.5) * (isSmoke ? 0.65 : 0.35);
-      const oz = z + (Math.random() - 0.5) * (isSmoke ? 0.65 : 0.35);
-      sprite.position.set(ox, y, oz);
-      group.add(sprite);
-      list.push({
-        sprite,
-        mat,
-        ox,
-        oy: y,
-        oz,
-        age: (i / count) * life,
-        life,
-        riseSpeed: isSmoke ? 0.85 + Math.random() * 0.3 : 0.72 + Math.random() * 0.25,
-        driftX: (Math.random() - 0.5) * 0.28,
-        driftZ: (Math.random() - 0.5) * 0.28,
-        swayPhase: Math.random() * Math.PI * 2,
-        baseScale,
-        maxOpacity: isSmoke ? 0.58 : 0.5,
-        frameIdx: 0,
-      });
-    }
-  }
-
-  private clearSteamParticles() {
-    for (const p of this.steamParticles) {
-      this.steamGroup.remove(p.sprite);
-      p.mat.dispose();
-    }
-    this.steamParticles = [];
-  }
-
-  private clearDamageSmokeParticles() {
-    for (const p of this.damageSmokeParticles) {
-      this.damageSmokeGroup.remove(p.sprite);
-      p.mat.dispose();
-    }
-    this.damageSmokeParticles = [];
-  }
-
-  private advanceSpriteList(
-    list: typeof this.steamParticles,
-    dt: number,
-    elapsed: number
-  ) {
-    const frames = this.textures.steamFrames;
-    const fCount = frames.length;
-    if (fCount === 0 || list.length === 0) return;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        p.age -= p.life;
-      }
-      const t = p.age / p.life;
-      const sway = Math.sin(elapsed * 1.45 + p.swayPhase) * 0.22 * t;
-      p.sprite.position.set(
-        p.ox + p.driftX * t * 2.2 + sway,
-        p.oy + p.riseSpeed * p.age,
-        p.oz + p.driftZ * t * 2.2
-      );
-      const scale = p.baseScale * (0.55 + t * 1.65);
-      p.sprite.scale.set(scale, scale, 1);
-      const fadeIn = t < 0.18 ? t / 0.18 : 1;
-      const fadeOut = t > 0.62 ? Math.max(0, 1 - (t - 0.62) / 0.38) : 1;
-      p.mat.opacity = p.maxOpacity * fadeIn * fadeOut;
-      const nextFrame = Math.min(fCount - 1, Math.floor(t * fCount));
-      if (nextFrame !== p.frameIdx) {
-        p.frameIdx = nextFrame;
-        p.mat.map = frames[nextFrame];
-      }
-    }
-  }
-
-  private updateSteamParticles(dt: number, elapsed: number) {
-    this.lodTimer += dt;
-    if (this.lodTimer >= 0.25) {
-      this.lodTimer = 0;
-      const maxDistSq = Math.pow(this.graphics.lodDistance * 0.65, 2);
-      for (const p of this.steamParticles) {
-        const dx = p.ox - this.playerX;
-        const dz = p.oz - this.playerZ;
-        p.sprite.visible = dx * dx + dz * dz <= maxDistSq;
-      }
-    }
-    this.advanceSpriteList(this.steamParticles, dt, elapsed);
-    this.advanceSpriteList(this.damageSmokeParticles, dt, elapsed);
-  }
 
   public dispose() {
     this.disposed = true;
@@ -9320,8 +8948,7 @@ export class KampungEngine {
     audio.stopAmbience();
     this.clearAdInstances();
     this.clearVehicleWraps();
-    this.clearSteamParticles();
-    this.clearDamageSmokeParticles();
+    this.assets.disposeParticles();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
@@ -9340,7 +8967,7 @@ export class KampungEngine {
       entry.label.material.dispose();
     }
     this.peerMeshes.clear();
-    disposeUnusedPresetAssets(true);
+    this.assets.disposeUnusedPresets();
     this.env.dispose();
     this.graphics.dispose();
     this.textures.dispose();
