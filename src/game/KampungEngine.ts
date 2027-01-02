@@ -8,9 +8,20 @@ import {
   pointToSegmentDistSq,
   type PolyCollider,
 } from './controlsCameraCollision';
+import {
+  EntitiesController,
+  type SpeechBubbleAnchor,
+  type SpeechBubbleProjection,
+} from './entitiesController';
 import { EnvironmentController } from './environmentController';
 import { GraphicsQualityController, PerfDebugStats } from './graphicsQuality';
-export type { CinematicShotConfig, CinematicShotId, PerfDebugStats };
+export type {
+  CinematicShotConfig,
+  CinematicShotId,
+  PerfDebugStats,
+  SpeechBubbleAnchor,
+  SpeechBubbleProjection,
+};
 import type { HorizonDebugFrame } from './horizonTerrain';
 import {
   AdSlot,
@@ -31,7 +42,7 @@ import {
   WeatherCondition,
 } from './types';
 import { latLonToLocalMeters, MIN_BOUNDARY_POINTS } from './territory';
-import { computeThreatReadiness, ROLES_BY_ID, ThreatReadiness } from './roles';
+import { ROLES_BY_ID } from './roles';
 import { NPC_PROFILES } from './dialogues';
 import {
   ASIA_MODEL_URLS,
@@ -81,7 +92,7 @@ import {
   RoadSegRef,
   subtractCutIntervals,
 } from './pavingAndApron';
-import { applyAppearanceToCostume, appearanceSignature } from './appearance';
+import { appearanceSignature } from './appearance';
 import { AvatarLoadStatus, setLowMemoryCharCache } from './charPresets';
 import { detectDeviceGraphicsProfile, getSavedGraphicsQuality } from './deviceProfile';
 import { audio, FootstepSurface } from './audio';
@@ -117,7 +128,6 @@ import {
   buildStreetLamp,
   buildTanamanHias,
   buildTanamanSayur,
-  buildTroublemakerRig,
   buildVehicleMesh,
   buildWarungMadura,
   buildWarungMbaSri,
@@ -137,17 +147,6 @@ export interface ThreatEventPayload {
 export interface TrafficEventPayload {
   type: 'hit' | 'near_miss';
   vehicle: 'mobil' | 'motor';
-}
-
-export type SpeechBubbleAnchor =
-  | { kind: 'player' }
-  | { kind: 'npc'; id: string }
-  | { kind: 'peer'; id: string };
-
-export interface SpeechBubbleProjection {
-  x: number;
-  y: number;
-  visible: boolean;
 }
 
 export interface EngineCallbacks {
@@ -244,12 +243,11 @@ export class KampungEngine {
   private graphics!: GraphicsQualityController;
   private assets!: AssetsAndAnimationController;
   private controls!: ControlsCameraCollisionController;
+  private entities!: EntitiesController;
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
   private isLowRamMobile: boolean;
   private basePixelRatio = 1;
-  private playerMoveSpeedCurrent = 0;
-  private playerTurnBank = 0;
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
@@ -324,46 +322,6 @@ export class KampungEngine {
   private worldGroup = new THREE.Group();
   private boundaryGroup = new THREE.Group();
   private boundary: TerritoryPoint[] = [];
-  private peerGroup = new THREE.Group();
-  private playerRig: CharacterRig | null = null;
-  private playerRole: RoleId = 'bapak';
-  private playerAppearance?: CharacterAppearance;
-  private playerAppearanceSig = '';
-  private founderId: string | null = null;
-  private peerMeshes = new Map<
-    string,
-    {
-      rig: CharacterRig;
-      role: RoleId;
-      name: string;
-      appearanceSig: string;
-      isFounder: boolean;
-      curX: number;
-      curY: number;
-      targetY: number;
-      groundTimer: number;
-      curZ: number;
-      curYaw: number;
-      targetX: number;
-      targetZ: number;
-      targetYaw: number;
-      moving: boolean;
-      walkTime: number;
-      label: THREE.Sprite;
-    }
-  >();
-  private npcRigs: Array<{
-    id: AnyNpcId;
-    name: string;
-    x: number;
-    y: number;
-    targetY: number;
-    groundTimer: number;
-    z: number;
-    baseRotY: number;
-    rig: CharacterRig;
-    marker: THREE.Mesh;
-  }> = [];
 
   private gotTrashGroups: THREE.Group[] = [];
   private jemuranClothes: THREE.Group | null = null;
@@ -451,48 +409,7 @@ export class KampungEngine {
   private playerY = 0;
   private playerZ = 4.5;
   private playerYaw = Math.PI;
-  private walkTime = 0;
   private resizeObserver: ResizeObserver | null = null;
-
-  // Combat & troublemaker state
-  private punchTimer = 0;
-  private slideTimer = 0;
-  private slideDirX = 0;
-  private slideDirZ = 1;
-  private threatGroup = new THREE.Group();
-  private threatSpawnCooldown = 62;
-  private threatReadiness: ThreatReadiness = {
-    roadCount: 0,
-    houseCount: 0,
-    businessCount: 0,
-    civicCount: 0,
-    totalBuildings: 0,
-    hasPoskamling: false,
-    canSpawnMaling: false,
-    canSpawnPreman: false,
-    missingForMaling: [],
-    missingForPreman: [],
-  };
-  private activeThreat: {
-    kind: 'maling' | 'preman';
-    rig: CharacterRig;
-    marker: THREE.Sprite;
-    x: number;
-    y: number;
-    targetY: number;
-    groundTimer: number;
-    z: number;
-    vx: number;
-    vz: number;
-    hp: number;
-    maxHp: number;
-    life: number;
-    stunTimer: number;
-    hitFlash: number;
-    walkTime: number;
-    wanderAngle: number;
-    wanderTimer: number;
-  } | null = null;
 
   // River & fish pond animation state
   private riverTex: THREE.CanvasTexture | null = null;
@@ -541,7 +458,6 @@ export class KampungEngine {
   // Spatial audio & footstep sync
   private baksoPos: { x: number; z: number } | null = null;
   private ambienceTimer = 0;
-  private lastWalkStepIdx = 0;
   private cachedSurface: FootstepSurface = 'grass';
 
   // Damaged facilities floating badges
@@ -553,7 +469,6 @@ export class KampungEngine {
   private frameCaptureCb: ((canvas: HTMLCanvasElement) => void) | null = null;
   private pendingSnapshotCbs: Array<(canvas: HTMLCanvasElement) => void> = [];
   private speechUpdateCb: (() => void) | null = null;
-  private readonly _bubbleVec3 = new THREE.Vector3();
 
   // Multi-slot Ads & Videotron LED screens
   private adGroup = new THREE.Group();
@@ -594,7 +509,6 @@ export class KampungEngine {
     this.container = container;
     this.map = this.expandMapForPlayability(initialMap);
     this.state = { ...initialState };
-    this.playerRole = initialState.role;
     this.callbacks = callbacks;
 
     const deviceProfile = detectDeviceGraphicsProfile();
@@ -738,14 +652,15 @@ export class KampungEngine {
       },
       onUpdateExteriorLights: (dt) => this.updateExteriorLights(dt),
       onUpdateHeadlamp: (headlampLit, headlampStrength, isDarkOrRain) => {
-        if (this.playerRig?.headlampCone) {
-          this.playerRig.headlampCone.visible = false;
+        const rig = this.entities?.playerRig;
+        if (rig?.headlampCone) {
+          rig.headlampCone.visible = false;
         }
-        if (this.playerRig?.headlampSpot) {
-          this.playerRig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
+        if (rig?.headlampSpot) {
+          rig.headlampSpot.intensity = headlampStrength * (isDarkOrRain ? 28 : 10);
         }
-        if (this.playerRig?.headlampLensMat) {
-          this.playerRig.headlampLensMat.emissiveIntensity = headlampLit ? 2.4 : 0.08;
+        if (rig?.headlampLensMat) {
+          rig.headlampLensMat.emissiveIntensity = headlampLit ? 2.4 : 0.08;
         }
       },
       onFloodChange: this.callbacks.onFloodChange,
@@ -763,6 +678,37 @@ export class KampungEngine {
       onPlayFootstep: (surface, isSprinting, isRain) =>
         audio.playFootstep(surface, isSprinting, isRain),
     });
+    this.entities = new EntitiesController({
+      worldGroup: this.worldGroup,
+      camera: this.camera,
+      container: this.container,
+      textures: this.textures,
+      assets: this.assets,
+      isDisposed: () => this.disposed,
+      getWorldScale: () => this.worldScale,
+      getPlayerState: () => ({
+        x: this.playerX,
+        y: this.playerY,
+        z: this.playerZ,
+        yaw: this.playerYaw,
+      }),
+      getUiState: () => ({
+        screen: this.state.screen,
+        dialogueNpcId: this.state.dialogueNpcId,
+        phoneOpen: this.state.phoneOpen,
+        modalOpen: this.state.modalOpen,
+        hideCharacterLabels: this.state.hideCharacterLabels,
+        isRawan: this.state.isRawan,
+      }),
+      collidersCheckSlide: (x, z) => this.collidersCheckSlide(x, z),
+      sampleWalkableGroundY: (x, z, currentY, maxStepUp) =>
+        this.sampleWalkableGroundY(x, z, currentY, maxStepUp),
+      triggerBurst: (x, y, z, color, count) => this.triggerBurst(x, y, z, color, count),
+      applyTaskVisuals: () => this.applyTaskVisuals(),
+      applyLabelVisibility: (force) => this.applyLabelVisibility(force),
+      onThreatEvent: this.callbacks.onThreatEvent,
+    });
+    this.entities.playerRole = initialState.role;
     this.indoMatPool = new IndoMaterialPool(this.textures, texAniso);
     this.hexPaving = createHexPavingMaterial(this.isLowRamMobile ? Math.min(2, maxAniso) : Math.min(8, maxAniso), {
       lowMem: this.isLowRamMobile,
@@ -813,9 +759,9 @@ export class KampungEngine {
 
     this.scene.add(this.worldGroup);
     this.scene.add(this.boundaryGroup);
-    this.scene.add(this.peerGroup);
+    this.scene.add(this.entities.peerGroup);
     this.scene.add(this.roadWidthGuideGroup);
-    this.scene.add(this.threatGroup);
+    this.scene.add(this.entities.threatGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.damageGroup);
     this.scene.add(this.adGroup);
@@ -892,7 +838,7 @@ export class KampungEngine {
     this.scene.add(this.catGroup);
 
     this.buildWorld();
-    this.rebuildPlayer(this.playerRole);
+    this.rebuildPlayer(this.entities.playerRole);
     this.graphics.applyGraphicsQuality(this.graphics.graphicsQuality);
 
     if (!this.isSoftwareGl && !(this.isLowRamMobile && this.graphics.graphicsQuality === 'rendah')) {
@@ -946,134 +892,15 @@ export class KampungEngine {
   }
 
   public triggerPunch() {
-    if (this.punchTimer > 0.05 || this.slideTimer > 0.08) return;
-    if (
-      this.state.screen !== 'playing' ||
-      this.state.dialogueNpcId ||
-      this.state.phoneOpen ||
-      this.state.modalOpen
-    ) {
-      return;
-    }
-    this.punchTimer = 0.36;
-    const fx = Math.sin(this.playerYaw);
-    const fz = Math.cos(this.playerYaw);
-    this.triggerBurst(this.playerX + fx * 0.9, 1.35, this.playerZ + fz * 0.9, 0xfef08a, 5);
-    this.checkThreatHit(2.85, 1, false);
+    this.entities.triggerPunch();
   }
 
   public triggerSlide() {
-    if (this.slideTimer > 0.08) return;
-    if (
-      this.state.screen !== 'playing' ||
-      this.state.dialogueNpcId ||
-      this.state.phoneOpen ||
-      this.state.modalOpen
-    ) {
-      return;
-    }
-    this.slideTimer = 0.56;
-    this.slideDirX = Math.sin(this.playerYaw);
-    this.slideDirZ = Math.cos(this.playerYaw);
-    this.triggerBurst(this.playerX, 0.25, this.playerZ, 0xd6d3d1, 8);
-    this.checkThreatHit(3.45, 2, true);
+    this.entities.triggerSlide();
   }
 
   public spawnTroublemaker(forcedKind?: 'maling' | 'preman') {
-    if (this.activeThreat) {
-      // Guide player to existing troublemaker
-      this.callbacks.onThreatEvent?.({ type: 'spawned', kind: this.activeThreat.kind });
-      return;
-    }
-    if (!forcedKind && !this.threatReadiness.canSpawnMaling && !this.threatReadiness.canSpawnPreman) {
-      return;
-    }
-    const kind: 'maling' | 'preman' =
-      forcedKind ??
-      (this.threatReadiness.canSpawnPreman
-        ? Math.random() < 0.52
-          ? 'maling'
-          : 'preman'
-        : 'maling');
-    const built = buildTroublemakerRig(kind, this.textures);
-    let sx = this.playerX + Math.cos(Math.random() * Math.PI * 2) * 14;
-    let sz = this.playerZ + Math.sin(Math.random() * Math.PI * 2) * 14;
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
-      const cx = this.playerX + Math.cos(ang) * 14;
-      const cz = this.playerZ + Math.sin(ang) * 14;
-      if (!this.collidersCheckSlide(cx, cz)) {
-        sx = cx;
-        sz = cz;
-        break;
-      }
-    }
-    const spawnY = this.sampleWalkableGroundY(sx, sz, 0, 0.8);
-    built.rig.root.position.set(sx, spawnY, sz);
-    this.threatGroup.add(built.rig.root);
-    built.marker.visible = !this.state.hideCharacterLabels;
-    this.activeThreat = {
-      kind,
-      rig: built.rig,
-      marker: built.marker,
-      x: sx,
-      y: spawnY,
-      targetY: spawnY,
-      groundTimer: 0,
-      z: sz,
-      vx: 0,
-      vz: 0,
-      hp: kind === 'preman' ? 4 : 2,
-      maxHp: kind === 'preman' ? 4 : 2,
-      life: kind === 'maling' ? 38 : 48,
-      stunTimer: 0,
-      hitFlash: 0,
-      walkTime: 0,
-      wanderAngle: Math.random() * Math.PI * 2,
-      wanderTimer: 1.5,
-    };
-    this.callbacks.onThreatEvent?.({ type: 'spawned', kind });
-  }
-
-  private clearActiveThreat() {
-    if (!this.activeThreat) return;
-    this.threatGroup.remove(this.activeThreat.rig.root);
-    this.activeThreat.marker.material.map?.dispose();
-    this.activeThreat.marker.material.dispose();
-    this.activeThreat = null;
-  }
-
-  private checkThreatHit(range: number, dmg: number, knockdown: boolean) {
-    const t = this.activeThreat;
-    if (!t) return;
-    const dist = Math.hypot(t.x - this.playerX, t.z - this.playerZ);
-    if (dist > range) return;
-
-    t.hp -= dmg;
-    t.hitFlash = 0.25;
-    const dx = t.x - this.playerX;
-    const dz = t.z - this.playerZ;
-    const len = Math.max(0.01, Math.hypot(dx, dz));
-    const push = knockdown ? 7.5 : 4.2;
-    t.vx = (dx / len) * push;
-    t.vz = (dz / len) * push;
-    if (knockdown) {
-      t.stunTimer = 2.2;
-    }
-    this.triggerBurst(t.x, 1.35, t.z, knockdown ? 0x38bdf8 : 0xef4444, knockdown ? 14 : 10);
-
-    if (t.hp <= 0) {
-      const kind = t.kind;
-      const reward = kind === 'preman' ? 35000 : 25000;
-      this.triggerBurst(t.x, 1.2, t.z, 0xf2b705, 18);
-      this.clearActiveThreat();
-      this.threatSpawnCooldown = this.threatReadiness.hasPoskamling
-        ? 68 + Math.random() * 24
-        : 48 + Math.random() * 18;
-      this.callbacks.onThreatEvent?.({ type: 'defeated', kind, reward, heavy: knockdown });
-    } else {
-      this.callbacks.onThreatEvent?.({ type: 'hit', kind: t.kind, heavy: knockdown });
-    }
+    this.entities.spawnTroublemaker(forcedKind);
   }
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
@@ -1105,67 +932,14 @@ export class KampungEngine {
   }
 
   public getPeerDistance(peerId: string): number | null {
-    const entry = this.peerMeshes.get(peerId);
-    if (!entry) return null;
-    return Math.hypot(entry.curX - this.playerX, entry.curZ - this.playerZ);
+    return this.entities.getPeerDistance(peerId);
   }
 
   public projectHeadToScreen(
     anchor: SpeechBubbleAnchor,
     out: SpeechBubbleProjection
   ): SpeechBubbleProjection {
-    let wx = 0;
-    let wy = 0;
-    let wz = 0;
-    let found = false;
-
-    if (anchor.kind === 'player') {
-      wx = this.playerX;
-      wy = this.playerY + (this.playerRig?.headHeight ?? 1.72) + 0.42;
-      wz = this.playerZ;
-      found = true;
-    } else if (anchor.kind === 'npc') {
-      const npc = this.npcRigs.find((n) => n.id === anchor.id);
-      if (npc) {
-        wx = npc.x;
-        wy = npc.y + npc.rig.headHeight + 0.42;
-        wz = npc.z;
-        found = true;
-      }
-    } else if (anchor.kind === 'peer') {
-      const peer = this.peerMeshes.get(anchor.id);
-      if (peer) {
-        wx = peer.curX;
-        wy = peer.curY + peer.rig.headHeight + 0.42;
-        wz = peer.curZ;
-        found = true;
-      }
-    }
-
-    if (!found) {
-      out.visible = false;
-      return out;
-    }
-
-    const v = this._bubbleVec3;
-    v.set(wx, wy, wz);
-    v.project(this.camera);
-    if (v.z < -1 || v.z > 1) {
-      out.visible = false;
-      return out;
-    }
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    const sx = (v.x * 0.5 + 0.5) * w;
-    const sy = (-v.y * 0.5 + 0.5) * h;
-    if (sx < -60 || sx > w + 60 || sy < -60 || sy > h + 60) {
-      out.visible = false;
-      return out;
-    }
-    out.x = sx;
-    out.y = sy;
-    out.visible = true;
-    return out;
+    return this.entities.projectHeadToScreen(anchor, out);
   }
 
   public captureNextFrame(cb: (canvas: HTMLCanvasElement) => void) {
@@ -1968,12 +1742,12 @@ export class KampungEngine {
   }
 
   private rebuildWorldPreservingPlayer() {
-    const savedRoot = this.playerRig?.root ?? null;
+    const savedRoot = this.entities.playerRig?.root ?? null;
     if (savedRoot && savedRoot.parent) {
       savedRoot.parent.remove(savedRoot);
     }
     this.buildWorld();
-    if (this.playerRig && savedRoot) {
+    if (this.entities.playerRig && savedRoot) {
       const nextY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
       this.playerY = Number.isFinite(nextY) ? Math.max(0, nextY) : 0;
       savedRoot.position.set(this.playerX, this.playerY, this.playerZ);
@@ -1981,7 +1755,7 @@ export class KampungEngine {
       savedRoot.visible = true;
       this.worldGroup.add(savedRoot);
     } else {
-      this.rebuildPlayer(this.playerRole);
+      this.rebuildPlayer(this.entities.playerRole);
     }
     if (this.activeGuideRoadId) {
       this.rebuildRoadWidthGuide(this.activeGuideRoadId);
@@ -2230,7 +2004,7 @@ export class KampungEngine {
   public setBuildingOverrides(nextOverrides: Record<string, BuildingOverride>) {
     this.overrides = { ...nextOverrides };
     this.buildWorld();
-    this.rebuildPlayer(this.playerRole);
+    this.rebuildPlayer(this.entities.playerRole);
   }
 
   public updateFacilityLevels(levels: FacilityLevels) {
@@ -2253,13 +2027,13 @@ export class KampungEngine {
     }
     this.facilityLevels = next;
     this.buildWorld();
-    this.rebuildPlayer(this.playerRole);
+    this.rebuildPlayer(this.entities.playerRole);
   }
 
   public syncState(next: EngineStateSync) {
-    const roleChanged = next.role !== this.playerRole;
+    const roleChanged = next.role !== this.entities.playerRole;
     const nextAppSig = appearanceSignature(next.appearance);
-    const appChanged = nextAppSig !== this.playerAppearanceSig;
+    const appChanged = nextAppSig !== this.entities.playerAppearanceSig;
     const nowFrozen =
       next.screen !== 'playing' ||
       next.dialogueNpcId !== null ||
@@ -2275,9 +2049,9 @@ export class KampungEngine {
     }
     this.graphics.setDofEnabled(Boolean(next.dofEnabled));
     if (roleChanged || appChanged) {
-      this.playerRole = next.role;
-      this.playerAppearance = next.appearance;
-      this.playerAppearanceSig = nextAppSig;
+      this.entities.playerRole = next.role;
+      this.entities.playerAppearance = next.appearance;
+      this.entities.playerAppearanceSig = nextAppSig;
       this.rebuildPlayer(next.role);
     }
     this.applyTaskVisuals();
@@ -2316,15 +2090,7 @@ export class KampungEngine {
     for (const sp of this.damageSprites) {
       sp.visible = !hideBuildings;
     }
-    for (const npc of this.npcRigs) {
-      npc.marker.visible = !hideChars;
-    }
-    for (const entry of this.peerMeshes.values()) {
-      entry.label.visible = !hideChars;
-    }
-    if (this.activeThreat) {
-      this.activeThreat.marker.visible = !hideChars;
-    }
+    this.entities.syncLabelVisibility(hideChars);
     if (hideChars) {
       this.guideArrow.visible = false;
     }
@@ -2363,8 +2129,8 @@ export class KampungEngine {
     this.controls.resetCameraYaw();
     this.ensurePlayerUnstuck(true);
     this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, 0, 0.8);
-    if (this.playerRig) {
-      this.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
+    if (this.entities.playerRig) {
+      this.entities.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
     }
   }
 
@@ -2374,9 +2140,9 @@ export class KampungEngine {
     if (Number.isFinite(yaw)) this.playerYaw = yaw;
     this.ensurePlayerUnstuck(true);
     this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
-    if (this.playerRig) {
-      this.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
-      this.playerRig.root.rotation.y = this.playerYaw;
+    if (this.entities.playerRig) {
+      this.entities.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
+      this.entities.playerRig.root.rotation.y = this.playerYaw;
     }
   }
 
@@ -2871,28 +2637,17 @@ export class KampungEngine {
 
   private buildWorld() {
     this.endTransformPreview(false);
-    const prevUnlocked =
-      this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman;
-    this.threatReadiness = computeThreatReadiness(
+    this.entities.updateThreatReadinessForWorldRebuild(
       this.map.roads,
       this.map.buildings,
       this.overrides
     );
-    const nextUnlocked =
-      this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman;
-    if (!nextUnlocked) {
-      this.clearActiveThreat();
-      this.threatSpawnCooldown = 62;
-    } else if (!prevUnlocked) {
-      this.threatSpawnCooldown = 58 + Math.random() * 20;
-    }
     this.clearGroup(this.worldGroup);
     this.env.resetForWorldRebuild();
     this.controls.resetForWorldRebuild(this.map.roads, this.overrides);
     this.buildingObjects = [];
     this.occluders = [];
     this.blockedSet.clear();
-    this.npcRigs = [];
     this.nightLightAnchors = [];
     this.nightPoolTimer = 0;
     this.lampBulbMats = [];
@@ -4510,7 +4265,7 @@ export class KampungEngine {
           built.rig.root.position.set(npcX, 0, npcZ);
           built.rig.root.rotation.y = buildingRotY;
           this.worldGroup.add(built.rig.root);
-          this.npcRigs.push({
+          this.entities.npcRigs.push({
             id: cakProfile.id,
             name: cakProfile.name,
             x: npcX,
@@ -5529,7 +5284,7 @@ export class KampungEngine {
         if (pakJai) {
           const built = buildNpcGroup(pakJai, this.textures);
           this.worldGroup.add(built.rig.root);
-          this.npcRigs.push({
+          this.entities.npcRigs.push({
             id: pakJai.id,
             name: pakJai.name,
             x: A.poskamling.x + 2.2,
@@ -5599,7 +5354,7 @@ export class KampungEngine {
         if (mbaSri) {
           const built = buildNpcGroup(mbaSri, this.textures);
           this.worldGroup.add(built.rig.root);
-          this.npcRigs.push({
+          this.entities.npcRigs.push({
             id: mbaSri.id,
             name: mbaSri.name,
             x: A.warung_sri.x - 2.6,
@@ -5619,7 +5374,7 @@ export class KampungEngine {
         if (pakHasan) {
           const built = buildNpcGroup(pakHasan, this.textures);
           this.worldGroup.add(built.rig.root);
-          this.npcRigs.push({
+          this.entities.npcRigs.push({
             id: pakHasan.id,
             name: pakHasan.name,
             x: A.musala.x + 2.8,
@@ -5917,7 +5672,7 @@ export class KampungEngine {
         built.rig.root.position.set(npcX, 0, npcZ);
         built.rig.root.rotation.y = wmRotY;
         this.worldGroup.add(built.rig.root);
-        this.npcRigs.push({
+        this.entities.npcRigs.push({
           id: cakProfile.id,
           name: cakProfile.name,
           x: npcX,
@@ -6388,7 +6143,7 @@ export class KampungEngine {
     for (const npc of NPC_PROFILES) {
       const built = buildNpcGroup(npc, this.textures);
       this.worldGroup.add(built.rig.root);
-      this.npcRigs.push({
+      this.entities.npcRigs.push({
         id: npc.id,
         name: npc.name,
         x: npc.x,
@@ -6422,7 +6177,7 @@ export class KampungEngine {
 
     // Freeze static world matrices & enforce frustum culling (skipping dynamic NPCs/fish/props)
     const dynamicNodes = new Set<THREE.Object3D>();
-    for (const n of this.npcRigs) dynamicNodes.add(n.rig.root);
+    for (const n of this.entities.npcRigs) dynamicNodes.add(n.rig.root);
     for (const g of this.gotTrashGroups) dynamicNodes.add(g);
     for (const f of this.swimmingFish) dynamicNodes.add(f.mesh);
     if (this.kentonganMesh) dynamicNodes.add(this.kentonganMesh);
@@ -6444,8 +6199,8 @@ export class KampungEngine {
     }
 
     this.rebuildWalkableIndex();
-    for (let i = 0; i < this.npcRigs.length; i++) {
-      const n = this.npcRigs[i];
+    for (let i = 0; i < this.entities.npcRigs.length; i++) {
+      const n = this.entities.npcRigs[i];
       n.y = n.targetY = this.sampleWalkableGroundY(n.x, n.z, 0, 0.8);
       n.rig.root.position.set(n.x, n.y, n.z);
     }
@@ -6455,8 +6210,8 @@ export class KampungEngine {
     this.rebuildTraffic();
     this.ensurePlayerUnstuck(this.map.source === 'osm_live');
     this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
-    if (this.playerRig) {
-      this.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
+    if (this.entities.playerRig) {
+      this.entities.playerRig.root.position.set(this.playerX, this.playerY, this.playerZ);
     }
   }
 
@@ -6989,156 +6744,15 @@ export class KampungEngine {
   }
 
   private rebuildPlayer(role: RoleId) {
-    if (this.playerRig) {
-      this.playerRig.disposeExternal?.();
-      this.worldGroup.remove(this.playerRig.root);
-    }
-    const profile = ROLES_BY_ID[role];
-    const effectiveCostume = applyAppearanceToCostume(profile.costume, this.playerAppearance);
-    const rig = buildCharacterRig(effectiveCostume, this.textures, true);
-    this.playerRig = rig;
-    this.assets.attachPlayerPreset(
-      rig,
-      this.playerAppearance?.modelPreset,
-      () => !this.disposed && this.playerRig === rig
-    );
-    // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.56, 28),
-      new THREE.MeshBasicMaterial({
-        color: 0xf2b705,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -5,
-        polygonOffsetUnits: -5,
-      })
-    );
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.028;
-    halo.userData.labelKind = 'character';
-    halo.visible = !this.state.hideCharacterLabels;
-    rig.root.add(halo);
-    this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.8);
-    rig.root.position.set(this.playerX, this.playerY, this.playerZ);
-    rig.root.rotation.y = this.playerYaw;
-    this.worldGroup.add(rig.root);
-    this.applyTaskVisuals();
-    this.applyLabelVisibility(true);
+    this.playerY = this.entities.rebuildPlayer(role);
   }
 
   public setFounderId(id: string | null) {
-    this.founderId = id ? String(id) : null;
+    this.entities.setFounderId(id);
   }
 
   public syncRemotePlayers(peers: PeerPlayer[]) {
-    const activeIds = new Set<string>();
-    for (const p of peers) {
-      activeIds.add(p.id);
-      const roleId: RoleId = p.role in ROLES_BY_ID ? p.role : 'bapak';
-      const wx = p.x * this.worldScale;
-      const wz = p.z * this.worldScale;
-      const existing = this.peerMeshes.get(p.id);
-      const isFounder = Boolean(this.founderId && p.id === this.founderId);
-
-      const appSig = appearanceSignature(p.appearance);
-      if (
-        !existing ||
-        existing.role !== roleId ||
-        existing.name !== p.name ||
-        existing.appearanceSig !== appSig ||
-        existing.isFounder !== isFounder
-      ) {
-        if (existing) {
-          existing.rig.disposeExternal?.();
-          this.peerGroup.remove(existing.rig.root);
-          existing.label.material.map?.dispose();
-          existing.label.material.dispose();
-        }
-        const profile = ROLES_BY_ID[roleId];
-        const peerCostume = applyAppearanceToCostume(profile.costume, p.appearance);
-        const rig = buildCharacterRig(peerCostume, this.textures, false);
-        this.assets.attachPeerPreset(
-          rig,
-          p.appearance?.modelPreset,
-          () => !this.disposed && this.peerMeshes.get(p.id)?.rig === rig
-        );
-
-        // Gold halo for Pendiri, sky-blue subtle ring for other citizens
-        const halo = new THREE.Mesh(
-          new THREE.RingGeometry(0.4, 0.54, 24),
-          new THREE.MeshBasicMaterial({
-            color: isFounder ? 0xf2b705 : 0x38bdf8,
-            transparent: true,
-            opacity: isFounder ? 0.85 : 0.7,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -5,
-            polygonOffsetUnits: -5,
-          })
-        );
-        halo.rotation.x = -Math.PI / 2;
-        halo.position.y = 0.028;
-        halo.userData.labelKind = 'character';
-        halo.visible = !this.state.hideCharacterLabels;
-        rig.root.add(halo);
-
-        const labelText = isFounder ? `★ Pendiri · ${p.name}` : p.name;
-        const label = buildBuildingLabelSprite(labelText, isFounder ? '#f2b705' : '#38bdf8');
-        label.scale.set(isFounder ? 4.3 : 3.4, 0.72, 1);
-        label.position.set(0, 2.55, 0);
-        label.userData.labelKind = 'character';
-        label.visible = !this.state.hideCharacterLabels;
-        rig.root.add(label);
-
-        const startX = existing ? existing.curX : wx;
-        const startZ = existing ? existing.curZ : wz;
-        const startY = existing ? existing.curY : this.sampleWalkableGroundY(startX, startZ, 0, 0.8);
-        const startYaw = existing ? existing.curYaw : p.yaw;
-        rig.root.position.set(startX, startY, startZ);
-        rig.root.rotation.y = startYaw;
-        this.peerGroup.add(rig.root);
-
-        this.peerMeshes.set(p.id, {
-          rig,
-          role: roleId,
-          name: p.name,
-          appearanceSig: appSig,
-          isFounder,
-          curX: startX,
-          curY: startY,
-          targetY: startY,
-          groundTimer: Math.random() * 0.2,
-          curZ: startZ,
-          curYaw: startYaw,
-          targetX: wx,
-          targetZ: wz,
-          targetYaw: p.yaw,
-          moving: Boolean(p.moving),
-          walkTime: existing?.walkTime ?? 0,
-          label,
-        });
-        this.applyLabelVisibility(true);
-      } else {
-        existing.targetX = wx;
-        existing.targetZ = wz;
-        existing.targetYaw = p.yaw;
-        existing.moving = Boolean(p.moving);
-      }
-    }
-
-    for (const [id, entry] of this.peerMeshes.entries()) {
-      if (!activeIds.has(id)) {
-        entry.rig.disposeExternal?.();
-        this.peerGroup.remove(entry.rig.root);
-        entry.label.material.map?.dispose();
-        entry.label.material.dispose();
-        this.peerMeshes.delete(id);
-      }
-    }
+    this.entities.syncRemotePlayers(peers);
   }
 
   private findBuildingRoot(obj: THREE.Object3D): THREE.Object3D | null {
@@ -7396,9 +7010,9 @@ export class KampungEngine {
     if (this.motor2Mesh) {
       this.motor2Mesh.visible = !stolen.has('motor_2');
     }
-    if (this.playerRig?.carriedProp) {
-      this.playerRig.carriedProp.visible = this.state.hasKeyItem;
-      const mat = this.playerRig.carriedProp.material as THREE.MeshStandardMaterial;
+    if (this.entities.playerRig?.carriedProp) {
+      this.entities.playerRig.carriedProp.visible = this.state.hasKeyItem;
+      const mat = this.entities.playerRig.carriedProp.material as THREE.MeshStandardMaterial;
       if (this.state.role === 'bapak') {
         mat.color.setHex(0x43a047); // melon LPG 3kg
       } else if (this.state.role === 'mbak') {
@@ -7443,7 +7057,7 @@ export class KampungEngine {
     }
 
     // NPCs
-    for (const npc of this.npcRigs) {
+    for (const npc of this.entities.npcRigs) {
       const d = Math.hypot(px - npc.x, pz - npc.z);
       consider(d, 3.6, {
         id: `npc_${npc.id}`,
@@ -7643,7 +7257,7 @@ export class KampungEngine {
     }
 
     // Nearby remote player prompt (private 1-on-1 speech bubble chat)
-    for (const [id, entry] of this.peerMeshes.entries()) {
+    for (const [id, entry] of this.entities.peerMeshes.entries()) {
       consider(Math.hypot(px - entry.curX, pz - entry.curZ), 5.6, {
         id: `peer_chat_${id}`,
         label: entry.name || 'Warga',
@@ -7700,65 +7314,8 @@ export class KampungEngine {
         });
       }
 
-    // Update NPC idle animations & markers (cull distant idle updates beyond 68m)
-    for (let i = 0; i < this.npcRigs.length; i++) {
-      const n = this.npcRigs[i];
-      const isChatting = this.state.dialogueNpcId === n.id;
-      if (!isChatting) {
-        const dxN = n.x - this.playerX;
-        const dzN = n.z - this.playerZ;
-        if (dxN * dxN + dzN * dzN > 68 * 68) continue;
-      }
-      n.groundTimer -= dt;
-      if (n.groundTimer <= 0) {
-        n.groundTimer = 0.25 + (i % 4) * 0.03;
-        n.targetY = this.sampleWalkableGroundY(n.x, n.z, n.y, 0.4);
-      }
-      n.y = THREE.MathUtils.damp(n.y, n.targetY, 12, dt);
-      n.rig.root.position.y = n.y;
-      this.assets.animateNpcIdle(
-        n.rig,
-        n.marker,
-        i,
-        dt,
-        elapsed,
-        isChatting,
-        this.playerX,
-        this.playerZ,
-        n.x,
-        n.z,
-        n.baseRotY
-      );
-    }
-
-    // Smoothly interpolate remote multiplayer avatars
-    for (const entry of this.peerMeshes.values()) {
-      const dist = Math.hypot(entry.targetX - entry.curX, entry.targetZ - entry.curZ);
-      if (dist > 18) {
-        entry.curX = entry.targetX;
-        entry.curZ = entry.targetZ;
-      } else {
-        entry.curX = THREE.MathUtils.lerp(entry.curX, entry.targetX, Math.min(1, dt * 10));
-        entry.curZ = THREE.MathUtils.lerp(entry.curZ, entry.targetZ, Math.min(1, dt * 10));
-      }
-      entry.groundTimer -= dt;
-      if (entry.groundTimer <= 0) {
-        entry.groundTimer = 0.18;
-        entry.targetY = this.sampleWalkableGroundY(entry.curX, entry.curZ, entry.curY, 0.4);
-      }
-      entry.curY = THREE.MathUtils.damp(entry.curY, entry.targetY, 14, dt);
-      // Shortest-angle yaw interpolation
-      let dyaw = entry.targetYaw - entry.curYaw;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      entry.curYaw += dyaw * Math.min(1, dt * 10);
-
-      entry.rig.root.position.set(entry.curX, entry.curY, entry.curZ);
-      entry.rig.root.rotation.y = entry.curYaw;
-
-      const isMoving = entry.moving || dist > 0.14;
-      this.assets.animatePeerRig(entry, dt, isMoving);
-    }
+    this.entities.updateNpcs(dt, elapsed);
+    this.entities.updatePeers(dt);
 
     const ambientResult = this.assets.animateAmbientWorld(dt, elapsed, {
       catGroup: this.catGroup,
@@ -7790,7 +7347,7 @@ export class KampungEngine {
 
       if (dist > 3.2 && !this.state.dialogueNpcId && !this.state.phoneOpen && !hideArrowForClean) {
         const ang = Math.atan2(tx - this.playerX, tz - this.playerZ);
-        const headH = this.playerRig?.headHeight ?? 1.72;
+        const headH = this.entities.playerRig?.headHeight ?? 1.72;
         this.guideArrow.visible = true;
         this.guideArrow.position.set(
           this.playerX,
@@ -7834,7 +7391,6 @@ export class KampungEngine {
     }
 
     // Player movement & camera choreography
-    const rig = this.playerRig;
     const isPlaying = this.state.screen === 'playing';
     const isFrozen =
       !isPlaying ||
@@ -7842,206 +7398,41 @@ export class KampungEngine {
       this.state.phoneOpen ||
       Boolean(this.state.modalOpen);
 
-    if (this.punchTimer > 0) this.punchTimer = Math.max(0, this.punchTimer - dt);
-    if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
-
-    // Troublemaker (Maling / Preman) dynamic spawn & AI loop — only active once kampung meets readiness standards
-    if (isPlaying && !this.state.modalOpen && !this.state.dialogueNpcId && !this.state.phoneOpen) {
-      if (!this.activeThreat) {
-        if (this.threatReadiness.canSpawnMaling || this.threatReadiness.canSpawnPreman) {
-          this.threatSpawnCooldown -= dt;
-          if (this.threatSpawnCooldown <= 0) {
-            this.spawnTroublemaker();
-          }
-        }
-      } else {
-        const t = this.activeThreat;
-        t.life -= dt;
-        if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - dt);
-
-        if (t.stunTimer > 0) {
-          t.stunTimer = Math.max(0, t.stunTimer - dt);
-          t.vx *= 0.88;
-          t.vz *= 0.88;
-          t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, -Math.PI * 0.44, 12, dt);
-          t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, t.y + 0.22, 12, dt);
-        } else {
-          t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, 0, 10, dt);
-          t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, t.y, 10, dt);
-          const distP = Math.hypot(t.x - this.playerX, t.z - this.playerZ);
-          if (t.kind === 'maling' && distP < 12) {
-            // Maling flees erratically when chased
-            t.wanderAngle = Math.atan2(t.x - this.playerX, t.z - this.playerZ) + Math.sin(elapsed * 4) * 0.4;
-          } else {
-            t.wanderTimer -= dt;
-            if (t.wanderTimer <= 0) {
-              t.wanderTimer = 1.6 + Math.random() * 1.4;
-              if (distP > 22) {
-                t.wanderAngle = Math.atan2(this.playerX - t.x, this.playerZ - t.z);
-              } else {
-                t.wanderAngle = Math.random() * Math.PI * 2;
-              }
-            }
-          }
-          const spd = t.kind === 'maling' ? 3.5 : 2.3;
-          t.vx = THREE.MathUtils.lerp(t.vx, Math.sin(t.wanderAngle) * spd, 1 - Math.exp(-5 * dt));
-          t.vz = THREE.MathUtils.lerp(t.vz, Math.cos(t.wanderAngle) * spd, 1 - Math.exp(-5 * dt));
-          const threatTargetYaw = Math.atan2(t.vx, t.vz);
-          let tYawDiff = threatTargetYaw - t.rig.root.rotation.y;
-          while (tYawDiff > Math.PI) tYawDiff -= Math.PI * 2;
-          while (tYawDiff < -Math.PI) tYawDiff += Math.PI * 2;
-          t.rig.root.rotation.y += tYawDiff * (1 - Math.exp(-10 * dt));
-          t.walkTime += dt * (t.kind === 'maling' ? 12 : 8);
-          const sw = Math.sin(t.walkTime) * 0.55;
-          t.rig.leftLeg.rotation.x = sw;
-          t.rig.rightLeg.rotation.x = -sw;
-          t.rig.leftArm.rotation.x = -sw * 0.8;
-          t.rig.rightArm.rotation.x = sw * 0.8;
-        }
-
-        const tnx = t.x + t.vx * dt;
-        const tnz = t.z + t.vz * dt;
-        if (!this.collidersCheckSlide(tnx, t.z)) t.x = tnx;
-        if (!this.collidersCheckSlide(t.x, tnz)) t.z = tnz;
-        t.groundTimer -= dt;
-        if (t.groundTimer <= 0) {
-          t.groundTimer = 0.16;
-          t.targetY = this.sampleWalkableGroundY(t.x, t.z, t.y, 0.4);
-        }
-        t.y = THREE.MathUtils.damp(t.y, t.targetY, 14, dt);
-        t.rig.root.position.set(t.x, t.stunTimer > 0 ? t.rig.root.position.y : t.y, t.z);
-
-        if (t.life <= 0) {
-          const kind = t.kind;
-          this.clearActiveThreat();
-          this.threatSpawnCooldown = this.state.isRawan
-            ? 24 + Math.random() * 14
-            : this.threatReadiness.hasPoskamling
-              ? 60 + Math.random() * 22
-              : 45 + Math.random() * 20;
-          this.callbacks.onThreatEvent?.({ type: 'escaped', kind });
-        }
-      }
-    }
-
-    let moving = false;
-    let isSprinting = false;
-
-    if (!isFrozen && rig) {
-      if (this.playerStaggerTimer > 0) {
-        const knx = this.playerX + this.knockVx * dt;
-        const knz = this.playerZ + this.knockVz * dt;
-        if (!this.collidersCheckSlide(knx, this.playerZ)) this.playerX = knx;
-        if (!this.collidersCheckSlide(this.playerX, knz)) this.playerZ = knz;
-        this.knockVx *= Math.pow(0.08, dt);
-        this.knockVz *= Math.pow(0.08, dt);
-      }
-
-      if (this.slideTimer > 0.14) {
-        // Active forward slide dash lunge
-        const slideSpeed = 9.5;
-        const snx = this.playerX + this.slideDirX * slideSpeed * dt;
-        const snz = this.playerZ + this.slideDirZ * slideSpeed * dt;
-        if (!this.collidersCheckSlide(snx, this.playerZ)) this.playerX = snx;
-        if (!this.collidersCheckSlide(this.playerX, snz)) this.playerZ = snz;
-        // Continuous slide hit check while lunging
-        if (this.activeThreat && this.activeThreat.stunTimer <= 0.1) {
-          this.checkThreatHit(2.4, 2, true);
-        }
-      }
-
-      let { ix, iy, mag } = this.controls.readMovementInput();
-      let targetSpeed = 0;
-      let turnDiff = 0;
-      let moveVec: THREE.Vector3 | null = null;
-      if (mag > 0.08 && this.slideTimer <= 0.14) {
-        moving = true;
-        ix /= Math.max(1, mag);
-        iy /= Math.max(1, mag);
-        isSprinting = this.controls.isSprintInputActive();
-
-        // Camera-relative ground direction
-        moveVec = this.controls.computeCameraRelativeMove(ix, iy);
-
-        // Guaranteed escape if player ever starts overlapping a building after map update
-        if (this.collidersCheckSlide(this.playerX, this.playerZ)) {
-          this.ensurePlayerUnstuck(true);
-        }
-
-        const prof = ROLES_BY_ID[this.playerRole];
-        const floodSlow = this.env.floodActive ? 0.78 : 1;
-        targetSpeed =
-          prof.costume.moveSpeed *
-          (isSprinting ? prof.costume.sprintMultiplier : 1) *
-          floodSlow *
-          Math.min(1, mag);
-
-        const targetYaw = Math.atan2(moveVec.x, moveVec.z);
-        let diff = targetYaw - this.playerYaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        turnDiff = diff;
-        this.playerYaw += diff * (1 - Math.exp(-12 * dt));
-      }
-
-      // Weighted acceleration / deceleration for grounded movement feel
-      this.playerMoveSpeedCurrent = THREE.MathUtils.damp(
-        this.playerMoveSpeedCurrent,
-        targetSpeed,
-        moving ? 14 : 12,
-        dt
-      );
-      if (this.playerMoveSpeedCurrent > 0.04 && this.slideTimer <= 0.14) {
-        const moveDirX = moving && moveVec ? moveVec.x : Math.sin(this.playerYaw);
-        const moveDirZ = moving && moveVec ? moveVec.z : Math.cos(this.playerYaw);
-        const nx = this.playerX + moveDirX * this.playerMoveSpeedCurrent * dt;
-        const nz = this.playerZ + moveDirZ * this.playerMoveSpeedCurrent * dt;
-        const canX = !this.collidersCheckSlide(nx, this.playerZ);
-        const canZ = !this.collidersCheckSlide(this.playerX, nz);
-        if (canX) this.playerX = nx;
-        if (canZ) this.playerZ = nz;
-        if (!canX && !canZ && !this.collidersCheckSlide(nx, nz)) {
-          this.playerX = nx;
-          this.playerZ = nz;
-        }
-      }
-      // Subtle body bank into turns
-      const desiredBank = moving
-        ? THREE.MathUtils.clamp(-turnDiff * (isSprinting ? 0.22 : 0.14), -0.14, 0.14)
-        : 0;
-      this.playerTurnBank = THREE.MathUtils.damp(this.playerTurnBank, desiredBank, 10, dt);
-    } else {
-      this.playerMoveSpeedCurrent = 0;
-      this.playerTurnBank = THREE.MathUtils.damp(this.playerTurnBank, 0, 10, dt);
-    }
-
-    if (rig) {
-      const targetGroundY = this.sampleWalkableGroundY(this.playerX, this.playerZ, this.playerY, 0.4);
-      this.playerY = THREE.MathUtils.damp(this.playerY, targetGroundY, 16, dt);
-      rig.root.position.set(this.playerX, this.playerY, this.playerZ);
-      rig.root.rotation.y = this.playerYaw;
-
-      const animRes = this.assets.animatePlayerRig(rig, dt, elapsed, {
-        moving,
-        isSprinting,
-        isPlaying: this.state.screen === 'playing',
-        isRainNow,
-        cachedSurface: this.cachedSurface,
-        walkTime: this.walkTime,
-        lastWalkStepIdx: this.lastWalkStepIdx,
-        slideTimer: this.slideTimer,
-        punchTimer: this.punchTimer,
-        playerStaggerTimer: this.playerStaggerTimer,
-        playerTurnBank: this.playerTurnBank,
-        phoneOpen: this.state.phoneOpen,
-        phoneAlertPulse: this.state.phoneAlertPulse,
-      });
-      this.walkTime = animRes.walkTime;
-      this.lastWalkStepIdx = animRes.lastWalkStepIdx;
-    }
+    this.entities.updateThreatAI(dt, elapsed);
+    const moveRes = this.entities.updatePlayerMovement({
+      dt,
+      elapsed,
+      isPlaying,
+      isFrozen,
+      isRainNow,
+      cachedSurface: this.cachedSurface,
+      floodActive: this.env.floodActive,
+      phoneOpen: this.state.phoneOpen,
+      phoneAlertPulse: this.state.phoneAlertPulse,
+      playerX: this.playerX,
+      playerY: this.playerY,
+      playerZ: this.playerZ,
+      playerYaw: this.playerYaw,
+      playerStaggerTimer: this.playerStaggerTimer,
+      knockVx: this.knockVx,
+      knockVz: this.knockVz,
+      readMovementInput: () => this.controls.readMovementInput(),
+      isSprintInputActive: () => this.controls.isSprintInputActive(),
+      computeCameraRelativeMove: (ix, iy) => this.controls.computeCameraRelativeMove(ix, iy),
+      findUnstuckPosition: (px, pz, preferRoad) =>
+        this.controls.findUnstuckPosition(px, pz, preferRoad),
+    });
+    this.playerX = moveRes.playerX;
+    this.playerY = moveRes.playerY;
+    this.playerZ = moveRes.playerZ;
+    this.playerYaw = moveRes.playerYaw;
+    this.knockVx = moveRes.knockVx;
+    this.knockVz = moveRes.knockVz;
+    const moving = moveRes.moving;
+    const isSprinting = moveRes.isSprinting;
 
     const dialogueNpc = this.state.dialogueNpcId
-      ? this.npcRigs.find((n) => n.id === this.state.dialogueNpcId) ?? null
+      ? this.entities.npcRigs.find((n) => n.id === this.state.dialogueNpcId) ?? null
       : null;
     this.controls.updateCameraChoreography(dt, elapsed, {
       playerX: this.playerX,
@@ -8081,11 +7472,11 @@ export class KampungEngine {
       this.telemetryTimer = 0;
       const tx = this.playerX / this.worldScale;
       const tz = this.playerZ / this.worldScale;
-      const threat = this.activeThreat
+      const threat = this.entities.activeThreat
         ? {
-            kind: this.activeThreat.kind,
-            x: this.activeThreat.x / this.worldScale,
-            z: this.activeThreat.z / this.worldScale,
+            kind: this.entities.activeThreat.kind,
+            x: this.entities.activeThreat.x / this.worldScale,
+            z: this.entities.activeThreat.z / this.worldScale,
           }
         : null;
       const sprintingNow = isSprinting && moving;
@@ -8225,13 +7616,7 @@ export class KampungEngine {
     this.controls.detachWindowListeners();
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
-    this.playerRig?.disposeExternal?.();
-    for (const entry of this.peerMeshes.values()) {
-      entry.rig.disposeExternal?.();
-      entry.label.material.map?.dispose();
-      entry.label.material.dispose();
-    }
-    this.peerMeshes.clear();
+    this.entities.dispose();
     this.assets.disposeUnusedPresets();
     this.env.dispose();
     this.graphics.dispose();
