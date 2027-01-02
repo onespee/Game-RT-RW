@@ -2248,9 +2248,12 @@ async function startServer() {
     res.json({ ok: true, models: next });
   });
 
-  // Active Custom Character GLB (shared to all players, upload/edit/delete strictly admin-only)
+  // Custom Character GLB Catalog (multiple characters, public GET, strictly admin-only add/edit/delete)
   const CUSTOM_CHAR_FILE = safeDataFile('custom_char.json');
+  const MAX_CUSTOM_CHARS = 20;
+  const CUSTOM_CHAR_ID_RE = /^[a-zA-Z0-9_-]{2,48}$/;
   type StoredCustomCharConfig = {
+    id: string;
     modelUrl: string;
     label: string;
     fileName: string;
@@ -2263,15 +2266,20 @@ async function startServer() {
     materialNames: string[];
   };
 
-  function readCustomCharConfig(): StoredCustomCharConfig | null {
-    const raw = readJsonFile<Partial<StoredCustomCharConfig> | null>(CUSTOM_CHAR_FILE, null);
+  function normalizeCustomCharItem(
+    raw: unknown,
+    fallbackId: string
+  ): StoredCustomCharConfig | null {
     if (!raw || typeof raw !== 'object') return null;
-    const modelUrl = sanitizeModelUrl(raw.modelUrl);
+    const obj = raw as Partial<StoredCustomCharConfig>;
+    const modelUrl = sanitizeModelUrl(obj.modelUrl);
     if (!modelUrl) return null;
-    const rawRot = Number(raw.rotDeg);
+    const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const id = CUSTOM_CHAR_ID_RE.test(rawId) ? rawId : fallbackId;
+    const rawRot = Number(obj.rotDeg);
     const rotDeg: 0 | 90 | 180 | 270 =
       rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
-    const rawH = Number(raw.targetHeight);
+    const rawH = Number(obj.targetHeight);
     const targetHeight = Number.isFinite(rawH)
       ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
       : 1.65;
@@ -2287,26 +2295,43 @@ async function startServer() {
           ).slice(0, max)
         : [];
     return {
+      id,
       modelUrl,
-      label: String(raw.label ?? '').trim().slice(0, 40) || 'Model Upload',
-      fileName: String(raw.fileName ?? 'karakter.glb').trim().slice(0, 80) || 'karakter.glb',
-      sizeBytes: Math.max(0, Math.floor(Number(raw.sizeBytes) || 0)),
+      label: String(obj.label ?? '').trim().slice(0, 40) || 'Model Upload',
+      fileName: String(obj.fileName ?? 'karakter.glb').trim().slice(0, 80) || 'karakter.glb',
+      sizeBytes: Math.max(0, Math.floor(Number(obj.sizeBytes) || 0)),
       rotDeg,
       targetHeight,
-      updatedAt: Number(raw.updatedAt) || Date.now(),
-      clipNames: toStrList(raw.clipNames, 24),
-      nodeNames: toStrList(raw.nodeNames, 64),
-      materialNames: toStrList(raw.materialNames, 32),
+      updatedAt: Number(obj.updatedAt) || Date.now(),
+      clipNames: toStrList(obj.clipNames, 24),
+      nodeNames: toStrList(obj.nodeNames, 64),
+      materialNames: toStrList(obj.materialNames, 32),
     };
   }
 
-  function removeLocalUploadedGlbIfSafe(url: string | undefined) {
+  function readCustomCharList(): StoredCustomCharConfig[] {
+    const raw = readJsonFile<unknown>(CUSTOM_CHAR_FILE, null);
+    if (!raw) return [];
+    if (Array.isArray(raw)) {
+      return raw
+        .map((item, idx) => normalizeCustomCharItem(item, `cc_legacy_${idx + 1}`))
+        .filter((x): x is StoredCustomCharConfig => x !== null);
+    }
+    const single = normalizeCustomCharItem(raw, 'cc_default');
+    return single ? [single] : [];
+  }
+
+  function writeCustomCharList(list: StoredCustomCharConfig[]) {
+    writeJsonFile(CUSTOM_CHAR_FILE, list);
+  }
+
+  function removeLocalUploadedGlbIfSafe(url: string | undefined, remainingChars: StoredCustomCharConfig[]) {
     if (!url) return;
     const localMatch = LOCAL_MODEL_URL_RE.exec(url);
     if (!localMatch) return;
-    // Do not unlink if referenced by /api/custom-models catalog
-    const inCatalog = readCustomModels().some((m) => m.url === url);
-    if (inCatalog) return;
+    // Do not unlink if still referenced by another custom character or /api/custom-models catalog
+    if (remainingChars.some((c) => c.modelUrl === url)) return;
+    if (readCustomModels().some((m) => m.url === url)) return;
     try {
       const fp = safeUploadFile(localMatch[1]);
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
@@ -2316,7 +2341,9 @@ async function startServer() {
   }
 
   app.get('/api/custom-character', (_req, res) => {
-    res.json({ ok: true, config: readCustomCharConfig() });
+    const characters = readCustomCharList();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, characters, config: characters[0] ?? null });
   });
 
   app.post('/api/custom-character', requireAdmin, (req, res) => {
@@ -2328,55 +2355,126 @@ async function startServer() {
       });
       return;
     }
-    const prev = readCustomCharConfig();
-    const rawRot = Number(body.rotDeg ?? prev?.rotDeg ?? 0);
-    const rotDeg: 0 | 90 | 180 | 270 =
-      rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
-    const rawH = Number(body.targetHeight ?? prev?.targetHeight ?? 1.65);
-    const targetHeight = Number.isFinite(rawH)
-      ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
-      : 1.65;
-    const toStrList = (arr: unknown, fallback: string[], max: number) =>
-      Array.isArray(arr)
-        ? Array.from(
-            new Set(
-              arr
-                .filter((x): x is string => typeof x === 'string')
-                .map((s) => s.trim().slice(0, 64))
-                .filter(Boolean)
-            )
-          ).slice(0, max)
-        : fallback;
-
-    const next: StoredCustomCharConfig = {
-      modelUrl,
-      label:
-        String(body.label ?? prev?.label ?? '').trim().slice(0, 40) || 'Model Upload',
-      fileName:
-        String(body.fileName ?? prev?.fileName ?? 'karakter.glb').trim().slice(0, 80) ||
-        'karakter.glb',
-      sizeBytes: Math.max(0, Math.floor(Number(body.sizeBytes ?? prev?.sizeBytes ?? 0) || 0)),
-      rotDeg,
-      targetHeight,
-      updatedAt: Date.now(),
-      clipNames: toStrList(body.clipNames, prev?.clipNames ?? [], 24),
-      nodeNames: toStrList(body.nodeNames, prev?.nodeNames ?? [], 64),
-      materialNames: toStrList(body.materialNames, prev?.materialNames ?? [], 32),
-    };
-    writeJsonFile(CUSTOM_CHAR_FILE, next);
-    if (prev && prev.modelUrl !== next.modelUrl) {
-      removeLocalUploadedGlbIfSafe(prev.modelUrl);
+    const current = readCustomCharList();
+    const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+    const existingIdx =
+      rawId && CUSTOM_CHAR_ID_RE.test(rawId)
+        ? current.findIndex((c) => c.id === rawId)
+        : -1;
+    const prev = existingIdx >= 0 ? current[existingIdx] : null;
+    if (existingIdx < 0 && current.length >= MAX_CUSTOM_CHARS) {
+      res.status(400).json({
+        error: `Maksimal ${MAX_CUSTOM_CHARS} karakter kustom sudah tercapai.`,
+      });
+      return;
     }
-    res.json({ ok: true, config: next });
+
+    const id =
+      prev?.id ??
+      (rawId && CUSTOM_CHAR_ID_RE.test(rawId)
+        ? rawId
+        : `cc_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`);
+
+    const entry = normalizeCustomCharItem(
+      {
+        id,
+        modelUrl,
+        label: body.label ?? prev?.label ?? '',
+        fileName: body.fileName ?? prev?.fileName ?? 'karakter.glb',
+        sizeBytes: body.sizeBytes ?? prev?.sizeBytes ?? 0,
+        rotDeg: body.rotDeg ?? prev?.rotDeg ?? 0,
+        targetHeight: body.targetHeight ?? prev?.targetHeight ?? 1.65,
+        updatedAt: Date.now(),
+        clipNames: body.clipNames ?? prev?.clipNames ?? [],
+        nodeNames: body.nodeNames ?? prev?.nodeNames ?? [],
+        materialNames: body.materialNames ?? prev?.materialNames ?? [],
+      },
+      id
+    );
+    if (!entry) {
+      res.status(400).json({ error: 'Data karakter tidak valid.' });
+      return;
+    }
+
+    const next = [...current];
+    if (existingIdx >= 0) {
+      next[existingIdx] = entry;
+    } else {
+      next.push(entry);
+    }
+    writeCustomCharList(next);
+    if (prev && prev.modelUrl !== entry.modelUrl) {
+      removeLocalUploadedGlbIfSafe(prev.modelUrl, next);
+    }
+    res.status(existingIdx >= 0 ? 200 : 201).json({
+      ok: true,
+      character: entry,
+      characters: next,
+      config: next[0] ?? null,
+    });
+  });
+
+  app.put('/api/custom-character/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!CUSTOM_CHAR_ID_RE.test(id)) {
+      res.status(400).json({ error: 'ID karakter tidak valid.' });
+      return;
+    }
+    const current = readCustomCharList();
+    const idx = current.findIndex((c) => c.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Karakter kustom tidak ditemukan.' });
+      return;
+    }
+    const prev = current[idx];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = normalizeCustomCharItem(
+      {
+        ...prev,
+        ...body,
+        id,
+        updatedAt: Date.now(),
+      },
+      id
+    );
+    if (!updated) {
+      res.status(400).json({ error: 'Data pembaruan karakter tidak valid.' });
+      return;
+    }
+    const next = [...current];
+    next[idx] = updated;
+    writeCustomCharList(next);
+    if (prev.modelUrl !== updated.modelUrl) {
+      removeLocalUploadedGlbIfSafe(prev.modelUrl, next);
+    }
+    res.json({ ok: true, character: updated, characters: next, config: next[0] ?? null });
+  });
+
+  app.delete('/api/custom-character/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!CUSTOM_CHAR_ID_RE.test(id)) {
+      res.status(400).json({ error: 'ID karakter tidak valid.' });
+      return;
+    }
+    const current = readCustomCharList();
+    const target = current.find((c) => c.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Karakter kustom tidak ditemukan.' });
+      return;
+    }
+    const next = current.filter((c) => c.id !== id);
+    writeCustomCharList(next);
+    removeLocalUploadedGlbIfSafe(target.modelUrl, next);
+    res.json({ ok: true, characters: next, config: next[0] ?? null });
   });
 
   app.delete('/api/custom-character', requireAdmin, (_req, res) => {
-    const prev = readCustomCharConfig();
-    writeJsonFile(CUSTOM_CHAR_FILE, null);
-    if (prev) {
-      removeLocalUploadedGlbIfSafe(prev.modelUrl);
+    const current = readCustomCharList();
+    writeCustomCharList([]);
+    for (const item of current) {
+      removeLocalUploadedGlbIfSafe(item.modelUrl, []);
     }
-    res.json({ ok: true, config: null });
+    res.json({ ok: true, characters: [], config: null });
   });
 
   // Multi-slot Ads & Videotron CRUD

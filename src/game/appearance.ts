@@ -245,6 +245,11 @@ export function sanitizeAppearance(
     modelPreset === 'custom_glb' && Number.isFinite(rawRev) && rawRev > 0
       ? Math.floor(rawRev)
       : undefined;
+  const rawGlbId = typeof src.customGlbId === 'string' ? src.customGlbId.trim() : '';
+  const customGlbId =
+    modelPreset === 'custom_glb' && /^[a-zA-Z0-9_-]{2,48}$/.test(rawGlbId)
+      ? rawGlbId
+      : undefined;
 
   let customParts: CustomGlbPartsConfig | undefined;
   if (src.customParts && typeof src.customParts === 'object') {
@@ -276,6 +281,7 @@ export function sanitizeAppearance(
   return {
     gender,
     ...(modelPreset ? { modelPreset } : {}),
+    ...(customGlbId ? { customGlbId } : {}),
     ...(customGlbRev ? { customGlbRev } : {}),
     ...(customParts ? { customParts } : {}),
     skin: clampColor(src.skin, base.skin),
@@ -347,6 +353,7 @@ export function appearanceSignature(a?: CharacterAppearance): string {
       : '';
   return [
     a.modelPreset ?? '',
+    a.modelPreset === 'custom_glb' ? a.customGlbId ?? '' : '',
     a.modelPreset === 'custom_glb' ? a.customGlbRev ?? '' : '',
     cpSig,
     a.gender,

@@ -559,6 +559,7 @@ export interface CustomGlbPartsConfig {
 export interface CharacterAppearance {
   gender: CharacterGender;
   modelPreset?: CharacterPresetId;
+  customGlbId?: string;
   customGlbRev?: number;
   customParts?: CustomGlbPartsConfig;
   skin: number;

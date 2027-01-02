@@ -1703,21 +1703,109 @@ export class GlobalStateDO extends DurableObject {
       return jsonResponse({ ok: true, models: next });
     }
 
-    // Active custom character GLB (public GET, strictly admin-only POST/DELETE)
-    if (path === '/custom-character' && request.method === 'GET') {
+    // Custom Character GLB Catalog (multiple characters, public GET, strictly admin-only add/edit/delete)
+    const customCharIdRe = /^[a-zA-Z0-9_-]{2,48}$/;
+    const localGlbRe = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/;
+    const sanitizeCharUrl = (rawUrl: unknown): string | null => {
+      const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+      if (localGlbRe.test(s)) return s;
+      try {
+        const u = new URL(s);
+        if (u.protocol === 'https:' && !u.username && !u.password && /\.glb$/i.test(u.pathname)) {
+          return u.toString();
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    };
+    const normalizeCharItem = (raw: unknown, fallbackId: string): Record<string, unknown> | null => {
+      if (!raw || typeof raw !== 'object') return null;
+      const obj = raw as Record<string, unknown>;
+      const cleanUrl = sanitizeCharUrl(obj.modelUrl);
+      if (!cleanUrl) return null;
+      const rawId = typeof obj.id === 'string' ? obj.id.trim() : '';
+      const id = customCharIdRe.test(rawId) ? rawId : fallbackId;
+      const rawRot = Number(obj.rotDeg);
+      const rotDeg: 0 | 90 | 180 | 270 =
+        rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
+      const rawH = Number(obj.targetHeight);
+      const targetHeight = Number.isFinite(rawH)
+        ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
+        : 1.65;
+      const toStrList = (arr: unknown, max: number): string[] =>
+        Array.isArray(arr)
+          ? Array.from(
+              new Set(
+                arr
+                  .filter((x): x is string => typeof x === 'string')
+                  .map((s) => s.trim().slice(0, 64))
+                  .filter(Boolean)
+              )
+            ).slice(0, max)
+          : [];
+      return {
+        id,
+        modelUrl: cleanUrl,
+        label: String(obj.label ?? '').trim().slice(0, 40) || 'Model Upload',
+        fileName: String(obj.fileName ?? 'karakter.glb').trim().slice(0, 80) || 'karakter.glb',
+        sizeBytes: Math.max(0, Math.floor(Number(obj.sizeBytes) || 0)),
+        rotDeg,
+        targetHeight,
+        updatedAt: Number(obj.updatedAt) || Date.now(),
+        clipNames: toStrList(obj.clipNames, 24),
+        nodeNames: toStrList(obj.nodeNames, 64),
+        materialNames: toStrList(obj.materialNames, 32),
+      };
+    };
+    const readCharList = (): Array<Record<string, unknown> & { id: string; modelUrl: string }> => {
       const raw = this.getKv('custom_character');
-      let config: Record<string, unknown> | null = null;
-      if (raw) {
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .map((item, idx) => normalizeCharItem(item, `cc_legacy_${idx + 1}`))
+            .filter(
+              (x): x is Record<string, unknown> & { id: string; modelUrl: string } => x !== null
+            );
+        }
+        const single = normalizeCharItem(parsed, 'cc_default');
+        return single
+          ? [single as Record<string, unknown> & { id: string; modelUrl: string }]
+          : [];
+      } catch {
+        return [];
+      }
+    };
+    const cleanupCharGlb = (
+      url: string | undefined,
+      remaining: Array<{ modelUrl: string }>
+    ) => {
+      if (!url) return;
+      const localMatch = localGlbRe.exec(url);
+      if (!localMatch) return;
+      if (remaining.some((c) => c.modelUrl === url)) return;
+      const catRaw = this.getKv('custom_models');
+      if (catRaw) {
         try {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object' && typeof parsed.modelUrl === 'string') {
-            config = parsed as Record<string, unknown>;
-          }
+          const arr = JSON.parse(catRaw);
+          if (Array.isArray(arr) && arr.some((m) => m?.url === url)) return;
         } catch {
-          config = null;
+          // ignore
         }
       }
-      return jsonResponse({ ok: true, config }, 200, { 'Cache-Control': 'no-store' });
+      this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
+      this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
+    };
+
+    if (path === '/custom-character' && request.method === 'GET') {
+      const characters = readCharList();
+      return jsonResponse(
+        { ok: true, characters, config: characters[0] ?? null },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
     }
 
     if (path === '/custom-character' && request.method === 'POST') {
@@ -1727,131 +1815,105 @@ export class GlobalStateDO extends DurableObject {
       const parsed = await readJsonBody(request, 32 * 1024);
       if (!parsed.ok) return parsed.response;
       const body = parsed.data;
-      const rawUrl = typeof body.modelUrl === 'string' ? body.modelUrl.trim() : '';
-      const localRe = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/;
-      let cleanUrl: string | null = null;
-      if (localRe.test(rawUrl)) {
-        cleanUrl = rawUrl;
-      } else {
-        try {
-          const u = new URL(rawUrl);
-          if (u.protocol === 'https:' && !u.username && !u.password && /\.glb$/i.test(u.pathname)) {
-            cleanUrl = u.toString();
-          }
-        } catch {
-          cleanUrl = null;
-        }
-      }
-      if (!cleanUrl) {
+      if (!sanitizeCharUrl(body.modelUrl)) {
         return jsonError(
           'URL model karakter harus hasil unggahan server atau tautan HTTPS .glb yang valid.',
           400
         );
       }
-
-      let prev: Record<string, unknown> | null = null;
-      const prevRaw = this.getKv('custom_character');
-      if (prevRaw) {
-        try {
-          const p = JSON.parse(prevRaw);
-          if (p && typeof p === 'object') prev = p as Record<string, unknown>;
-        } catch {
-          prev = null;
-        }
+      const current = readCharList();
+      const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+      const existingIdx =
+        rawId && customCharIdRe.test(rawId) ? current.findIndex((c) => c.id === rawId) : -1;
+      const prev = existingIdx >= 0 ? current[existingIdx] : null;
+      if (existingIdx < 0 && current.length >= 20) {
+        return jsonError('Maksimal 20 karakter kustom sudah tercapai.', 400);
       }
-
-      const rawRot = Number(body.rotDeg ?? prev?.rotDeg ?? 0);
-      const rotDeg: 0 | 90 | 180 | 270 =
-        rawRot === 90 || rawRot === 180 || rawRot === 270 ? rawRot : 0;
-      const rawH = Number(body.targetHeight ?? prev?.targetHeight ?? 1.65);
-      const targetHeight = Number.isFinite(rawH)
-        ? Math.max(0.8, Math.min(2.3, Math.round(rawH * 100) / 100))
-        : 1.65;
-      const toStrList = (arr: unknown, fallback: unknown, max: number): string[] => {
-        const src = Array.isArray(arr) ? arr : Array.isArray(fallback) ? fallback : [];
-        return Array.from(
-          new Set(
-            src
-              .filter((x): x is string => typeof x === 'string')
-              .map((s) => s.trim().slice(0, 64))
-              .filter(Boolean)
-          )
-        ).slice(0, max);
-      };
-
-      const next = {
-        modelUrl: cleanUrl,
-        label: String(body.label ?? prev?.label ?? '').trim().slice(0, 40) || 'Model Upload',
-        fileName:
-          String(body.fileName ?? prev?.fileName ?? 'karakter.glb').trim().slice(0, 80) ||
-          'karakter.glb',
-        sizeBytes: Math.max(0, Math.floor(Number(body.sizeBytes ?? prev?.sizeBytes ?? 0) || 0)),
-        rotDeg,
-        targetHeight,
-        updatedAt: Date.now(),
-        clipNames: toStrList(body.clipNames, prev?.clipNames, 24),
-        nodeNames: toStrList(body.nodeNames, prev?.nodeNames, 64),
-        materialNames: toStrList(body.materialNames, prev?.materialNames, 32),
-      };
+      const id =
+        prev?.id ??
+        (rawId && customCharIdRe.test(rawId)
+          ? rawId
+          : `cc_${Date.now().toString(36)}_${crypto.randomUUID().replace(/-/g, '').slice(0, 6)}`);
+      const entry = normalizeCharItem(
+        {
+          id,
+          modelUrl: body.modelUrl,
+          label: body.label ?? prev?.label ?? '',
+          fileName: body.fileName ?? prev?.fileName ?? 'karakter.glb',
+          sizeBytes: body.sizeBytes ?? prev?.sizeBytes ?? 0,
+          rotDeg: body.rotDeg ?? prev?.rotDeg ?? 0,
+          targetHeight: body.targetHeight ?? prev?.targetHeight ?? 1.65,
+          updatedAt: Date.now(),
+          clipNames: body.clipNames ?? prev?.clipNames ?? [],
+          nodeNames: body.nodeNames ?? prev?.nodeNames ?? [],
+          materialNames: body.materialNames ?? prev?.materialNames ?? [],
+        },
+        id
+      ) as (Record<string, unknown> & { id: string; modelUrl: string }) | null;
+      if (!entry) return jsonError('Data karakter tidak valid.', 400);
+      const next = [...current];
+      if (existingIdx >= 0) next[existingIdx] = entry;
+      else next.push(entry);
       this.setKv('custom_character', JSON.stringify(next));
-
-      const prevUrl = typeof prev?.modelUrl === 'string' ? prev.modelUrl : '';
-      if (prevUrl && prevUrl !== next.modelUrl) {
-        const localMatch = localRe.exec(prevUrl);
-        if (localMatch) {
-          let inCatalog = false;
-          const catRaw = this.getKv('custom_models');
-          if (catRaw) {
-            try {
-              const arr = JSON.parse(catRaw);
-              if (Array.isArray(arr)) inCatalog = arr.some((m) => m?.url === prevUrl);
-            } catch {
-              inCatalog = false;
-            }
-          }
-          if (!inCatalog) {
-            this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
-            this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
-          }
-        }
+      if (prev && prev.modelUrl !== entry.modelUrl) {
+        cleanupCharGlb(prev.modelUrl, next);
       }
+      return jsonResponse(
+        { ok: true, character: entry, characters: next, config: next[0] ?? null },
+        existingIdx >= 0 ? 200 : 201
+      );
+    }
 
-      return jsonResponse({ ok: true, config: next });
+    const customCharItemMatch = /^\/custom-character\/([a-zA-Z0-9_-]{2,48})$/.exec(path);
+    if (customCharItemMatch && request.method === 'PUT') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk mengubah karakter .glb.', 401);
+      }
+      const id = customCharItemMatch[1];
+      const parsed = await readJsonBody(request, 32 * 1024);
+      if (!parsed.ok) return parsed.response;
+      const current = readCharList();
+      const idx = current.findIndex((c) => c.id === id);
+      if (idx < 0) return jsonError('Karakter kustom tidak ditemukan.', 404);
+      const prev = current[idx];
+      const updated = normalizeCharItem(
+        { ...prev, ...parsed.data, id, updatedAt: Date.now() },
+        id
+      ) as (Record<string, unknown> & { id: string; modelUrl: string }) | null;
+      if (!updated) return jsonError('Data pembaruan karakter tidak valid.', 400);
+      const next = [...current];
+      next[idx] = updated;
+      this.setKv('custom_character', JSON.stringify(next));
+      if (prev.modelUrl !== updated.modelUrl) {
+        cleanupCharGlb(prev.modelUrl, next);
+      }
+      return jsonResponse({ ok: true, character: updated, characters: next, config: next[0] ?? null });
+    }
+
+    if (customCharItemMatch && request.method === 'DELETE') {
+      if (!this.isTokenValid(extractBearerToken(request))) {
+        return jsonError('Akses Admin diperlukan untuk menghapus karakter .glb.', 401);
+      }
+      const id = customCharItemMatch[1];
+      const current = readCharList();
+      const target = current.find((c) => c.id === id);
+      if (!target) return jsonError('Karakter kustom tidak ditemukan.', 404);
+      const next = current.filter((c) => c.id !== id);
+      this.setKv('custom_character', JSON.stringify(next));
+      cleanupCharGlb(target.modelUrl, next);
+      return jsonResponse({ ok: true, characters: next, config: next[0] ?? null });
     }
 
     if (path === '/custom-character' && request.method === 'DELETE') {
       if (!this.isTokenValid(extractBearerToken(request))) {
         return jsonError('Akses Admin diperlukan untuk menghapus karakter .glb.', 401);
       }
-      const prevRaw = this.getKv('custom_character');
-      let prevUrl = '';
-      if (prevRaw) {
-        try {
-          const p = JSON.parse(prevRaw) as { modelUrl?: unknown };
-          if (typeof p?.modelUrl === 'string') prevUrl = p.modelUrl;
-        } catch {
-          prevUrl = '';
-        }
+      const current = readCharList();
+      this.setKv('custom_character', '[]');
+      for (const item of current) {
+        cleanupCharGlb(item.modelUrl, []);
       }
-      this.setKv('custom_character', 'null');
-      const localMatch = /^\/api\/uploads\/model\/([a-f0-9-]{36}\.glb)$/.exec(prevUrl);
-      if (localMatch) {
-        let inCatalog = false;
-        const catRaw = this.getKv('custom_models');
-        if (catRaw) {
-          try {
-            const arr = JSON.parse(catRaw);
-            if (Array.isArray(arr)) inCatalog = arr.some((m) => m?.url === prevUrl);
-          } catch {
-            inCatalog = false;
-          }
-        }
-        if (!inCatalog) {
-          this.ctx.storage.sql.exec('DELETE FROM upload_chunks WHERE filename = ?', localMatch[1]);
-          this.ctx.storage.sql.exec('DELETE FROM uploads WHERE filename = ?', localMatch[1]);
-        }
-      }
-      return jsonResponse({ ok: true, config: null });
+      return jsonResponse({ ok: true, characters: [], config: null });
     }
 
     return jsonError('Not found', 404);

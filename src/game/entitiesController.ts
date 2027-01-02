@@ -324,7 +324,8 @@ export class EntitiesController {
       rig,
       this.playerAppearance?.modelPreset,
       () => !this.host.isDisposed() && this.playerRig === rig,
-      this.playerAppearance?.customParts
+      this.playerAppearance?.customParts,
+      this.playerAppearance?.customGlbId
     );
     // Subtle ground ring under player so position stays crystal clear in dark/narrow alleys
     const halo = new THREE.Mesh(
@@ -387,7 +388,8 @@ export class EntitiesController {
           rig,
           p.appearance?.modelPreset,
           () => !this.host.isDisposed() && this.peerMeshes.get(p.id)?.rig === rig,
-          p.appearance?.customParts
+          p.appearance?.customParts,
+          p.appearance?.customGlbId
         );
 
         // Gold halo for Pendiri, sky-blue subtle ring for other citizens

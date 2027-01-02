@@ -1,6 +1,7 @@
 export type CustomGlbRotDeg = 0 | 90 | 180 | 270;
 
 export interface CustomGlbMeta {
+  id: string;
   modelUrl: string;
   label: string;
   fileName: string;
@@ -91,30 +92,26 @@ export const CUSTOM_CHAR_SHOE_SWATCHES = [
 const GLB_MAGIC_UINT32 = 0x46546c67; // ASCII "glTF" little-endian
 const JSON_CHUNK_TYPE = 0x4e4f534a; // ASCII "JSON" little-endian
 
-let cachedMeta: CustomGlbMeta | null | undefined = undefined;
-let inflightFetch: Promise<CustomGlbMeta | null> | null = null;
-const metaListeners = new Set<(meta: CustomGlbMeta | null) => void>();
+let cachedList: CustomGlbMeta[] | undefined = undefined;
+let inflightFetch: Promise<CustomGlbMeta[]> | null = null;
+const listListeners = new Set<(list: CustomGlbMeta[]) => void>();
 
-function notifyMeta(meta: CustomGlbMeta | null): void {
-  cachedMeta = meta;
-  for (const listener of metaListeners) {
+function notifyList(list: CustomGlbMeta[]): void {
+  cachedList = list;
+  for (const listener of listListeners) {
     try {
-      listener(meta);
+      listener(list);
     } catch {
       // ignore listener errors
     }
   }
 }
 
-export function subscribeCustomGlbMeta(listener: (meta: CustomGlbMeta | null) => void): () => void {
-  metaListeners.add(listener);
+export function subscribeCustomGlbList(listener: (list: CustomGlbMeta[]) => void): () => void {
+  listListeners.add(listener);
   return () => {
-    metaListeners.delete(listener);
+    listListeners.delete(listener);
   };
-}
-
-export function getCachedCustomGlbMeta(): CustomGlbMeta | null {
-  return cachedMeta ?? null;
 }
 
 export function formatGlbSize(bytes: number): string {
@@ -172,13 +169,15 @@ function normalizeHeight(val: unknown): number {
   return Math.max(0.8, Math.min(2.3, Number(n.toFixed(2))));
 }
 
-function normalizeServerMeta(raw: unknown): CustomGlbMeta | null {
+function normalizeServerMeta(raw: unknown, fallbackId: string): CustomGlbMeta | null {
   if (!raw || typeof raw !== 'object') return null;
   const src = raw as Partial<CustomGlbMeta>;
   if (typeof src.modelUrl !== 'string' || !src.modelUrl.trim()) return null;
   const strList = (v: unknown) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+  const rawId = typeof src.id === 'string' ? src.id.trim() : '';
   return {
+    id: /^[a-zA-Z0-9_-]{2,48}$/.test(rawId) ? rawId : fallbackId,
     modelUrl: src.modelUrl.trim(),
     label: String(src.label || '').trim().slice(0, 40) || 'Model Upload',
     fileName: String(src.fileName || 'karakter.glb'),
@@ -190,6 +189,19 @@ function normalizeServerMeta(raw: unknown): CustomGlbMeta | null {
     nodeNames: strList(src.nodeNames),
     materialNames: strList(src.materialNames),
   };
+}
+
+function normalizeServerListResponse(json: {
+  characters?: unknown;
+  config?: unknown;
+}): CustomGlbMeta[] {
+  if (Array.isArray(json.characters)) {
+    return json.characters
+      .map((item, idx) => normalizeServerMeta(item, `cc_legacy_${idx + 1}`))
+      .filter((x): x is CustomGlbMeta => x !== null);
+  }
+  const single = normalizeServerMeta(json.config, 'cc_default');
+  return single ? [single] : [];
 }
 
 function inspectGlbJsonChunk(buffer: ArrayBuffer): {
@@ -236,37 +248,15 @@ function inspectGlbJsonChunk(buffer: ArrayBuffer): {
   }
 }
 
-export async function loadCustomGlbMeta(forceRefresh = false): Promise<CustomGlbMeta | null> {
-  if (!forceRefresh && cachedMeta !== undefined) {
-    return cachedMeta ? { ...cachedMeta } : null;
-  }
-  if (!forceRefresh && inflightFetch) {
-    return inflightFetch;
-  }
-  inflightFetch = (async () => {
-    try {
-      const res = await fetch('/api/custom-character', { cache: 'no-store' });
-      if (!res.ok) {
-        return cachedMeta ?? null;
-      }
-      const json = (await res.json()) as { ok?: boolean; config?: unknown };
-      const meta = normalizeServerMeta(json.config);
-      notifyMeta(meta);
-      return meta ? { ...meta } : null;
-    } catch {
-      return cachedMeta ?? null;
-    } finally {
-      inflightFetch = null;
-    }
-  })();
-  return inflightFetch;
-}
-
-export async function uploadCustomGlbAsAdmin(
+async function uploadValidatedGlbBinary(
   file: File,
-  adminToken: string,
-  options?: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
-): Promise<CustomGlbMeta> {
+  adminToken: string
+): Promise<{
+  modelUrl: string;
+  fileName: string;
+  sizeBytes: number;
+  inspected: { clipNames: string[]; nodeNames: string[]; materialNames: string[] };
+}> {
   if (!adminToken) {
     throw new Error('Hanya admin yang dapat mengunggah file karakter .glb.');
   }
@@ -283,15 +273,11 @@ export async function uploadCustomGlbAsAdmin(
       `Ukuran file terlalu besar (${formatGlbSize(file.size)}). Maksimal ${formatGlbSize(CUSTOM_GLB_MAX_BYTES)}.`
     );
   }
-
   const buffer = await file.arrayBuffer();
   if (buffer.byteLength < 12 || new DataView(buffer).getUint32(0, true) !== GLB_MAGIC_UINT32) {
     throw new Error('Header file bukan format glTF binary (.glb) yang valid.');
   }
-
   const inspected = inspectGlbJsonChunk(buffer);
-
-  // 1) Upload binary GLB to existing admin-only endpoint
   const upRes = await fetch('/api/uploads/model', {
     method: 'POST',
     headers: {
@@ -308,9 +294,59 @@ export async function uploadCustomGlbAsAdmin(
   if (!upRes.ok || !upJson.modelUrl) {
     throw new Error(upJson.error || 'Gagal mengunggah file .glb ke server (khusus admin).');
   }
+  return {
+    modelUrl: upJson.modelUrl,
+    fileName: name || 'karakter.glb',
+    sizeBytes: upJson.sizeBytes ?? buffer.byteLength,
+    inspected,
+  };
+}
 
-  // 2) Register active custom character metadata so all players receive it
-  const prev = cachedMeta ?? null;
+export async function loadCustomGlbList(forceRefresh = false): Promise<CustomGlbMeta[]> {
+  if (!forceRefresh && cachedList !== undefined) {
+    return cachedList;
+  }
+  if (!forceRefresh && inflightFetch) {
+    return inflightFetch;
+  }
+  inflightFetch = (async () => {
+    try {
+      const res = await fetch('/api/custom-character', { cache: 'no-store' });
+      if (!res.ok) {
+        return cachedList ?? [];
+      }
+      const json = (await res.json()) as { characters?: unknown; config?: unknown };
+      const list = normalizeServerListResponse(json);
+      notifyList(list);
+      return list;
+    } catch {
+      return cachedList ?? [];
+    } finally {
+      inflightFetch = null;
+    }
+  })();
+  return inflightFetch;
+}
+
+export async function loadCustomGlbMetaById(
+  id?: string,
+  forceRefresh = false
+): Promise<CustomGlbMeta | null> {
+  const list = await loadCustomGlbList(forceRefresh);
+  if (list.length === 0) return null;
+  if (id) {
+    const found = list.find((c) => c.id === id);
+    if (found) return { ...found };
+  }
+  return { ...list[0] };
+}
+
+export async function addCustomGlbAsAdmin(
+  file: File,
+  adminToken: string,
+  options?: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
+): Promise<{ character: CustomGlbMeta; characters: CustomGlbMeta[] }> {
+  const uploaded = await uploadValidatedGlbBinary(file, adminToken);
   const saveRes = await fetch('/api/custom-character', {
     method: 'POST',
     headers: {
@@ -318,89 +354,145 @@ export async function uploadCustomGlbAsAdmin(
       Authorization: `Bearer ${adminToken}`,
     },
     body: JSON.stringify({
-      modelUrl: upJson.modelUrl,
-      label: String(options?.label ?? prev?.label ?? '').trim().slice(0, 40) || 'Model Upload',
-      fileName: name || 'karakter.glb',
-      sizeBytes: upJson.sizeBytes ?? buffer.byteLength,
-      rotDeg: normalizeRotDeg(options?.rotDeg ?? prev?.rotDeg ?? 0),
-      targetHeight: normalizeHeight(
-        options?.targetHeight ?? prev?.targetHeight ?? CUSTOM_GLB_DEFAULT_HEIGHT
-      ),
-      clipNames: inspected.clipNames,
-      nodeNames: inspected.nodeNames,
-      materialNames: inspected.materialNames,
+      modelUrl: uploaded.modelUrl,
+      label:
+        String(options?.label ?? '').trim().slice(0, 40) ||
+        uploaded.fileName.replace(/\.glb$/i, '').replace(/[_-]+/g, ' ').slice(0, 40) ||
+        'Karakter Baru',
+      fileName: uploaded.fileName,
+      sizeBytes: uploaded.sizeBytes,
+      rotDeg: normalizeRotDeg(options?.rotDeg ?? 0),
+      targetHeight: normalizeHeight(options?.targetHeight ?? CUSTOM_GLB_DEFAULT_HEIGHT),
+      clipNames: uploaded.inspected.clipNames,
+      nodeNames: uploaded.inspected.nodeNames,
+      materialNames: uploaded.inspected.materialNames,
     }),
   });
   const saveJson = (await saveRes.json().catch(() => ({}))) as {
+    character?: unknown;
+    characters?: unknown;
     config?: unknown;
     error?: string;
   };
   if (!saveRes.ok) {
-    throw new Error(saveJson.error || 'Gagal menyimpan pengaturan karakter di server.');
+    throw new Error(saveJson.error || 'Gagal menambahkan karakter di server.');
   }
-  const meta = normalizeServerMeta(saveJson.config);
-  if (!meta) {
+  const characters = normalizeServerListResponse(saveJson);
+  const character =
+    normalizeServerMeta(saveJson.character, characters[characters.length - 1]?.id || 'cc_new') ??
+    characters[characters.length - 1];
+  if (!character) {
     throw new Error('Respon server untuk karakter tidak valid.');
   }
-  notifyMeta(meta);
-  return meta;
+  notifyList(characters);
+  return { character, characters };
 }
 
-export async function updateCustomGlbSettingsAsAdmin(
-  adminToken: string,
-  patch: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
-): Promise<CustomGlbMeta> {
-  if (!adminToken) {
-    throw new Error('Hanya admin yang dapat mengubah pengaturan model.');
-  }
-  const current = cachedMeta ?? (await loadCustomGlbMeta(true));
-  if (!current) {
-    throw new Error('Belum ada model karakter yang diunggah.');
-  }
-  const res = await fetch('/api/custom-character', {
-    method: 'POST',
+export async function replaceCustomGlbFileAsAdmin(
+  id: string,
+  file: File,
+  adminToken: string
+): Promise<{ character: CustomGlbMeta; characters: CustomGlbMeta[] }> {
+  const uploaded = await uploadValidatedGlbBinary(file, adminToken);
+  const res = await fetch(`/api/custom-character/${encodeURIComponent(id)}`, {
+    method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${adminToken}`,
     },
     body: JSON.stringify({
-      ...current,
-      label:
-        patch.label !== undefined
-          ? patch.label.trim().slice(0, 40) || 'Model Upload'
-          : current.label,
-      rotDeg: patch.rotDeg !== undefined ? normalizeRotDeg(patch.rotDeg) : current.rotDeg,
-      targetHeight:
-        patch.targetHeight !== undefined
-          ? normalizeHeight(patch.targetHeight)
-          : current.targetHeight,
+      modelUrl: uploaded.modelUrl,
+      fileName: uploaded.fileName,
+      sizeBytes: uploaded.sizeBytes,
+      clipNames: uploaded.inspected.clipNames,
+      nodeNames: uploaded.inspected.nodeNames,
+      materialNames: uploaded.inspected.materialNames,
     }),
   });
-  const json = (await res.json().catch(() => ({}))) as { config?: unknown; error?: string };
+  const json = (await res.json().catch(() => ({}))) as {
+    character?: unknown;
+    characters?: unknown;
+    config?: unknown;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || 'Gagal mengganti file karakter.');
+  }
+  const characters = normalizeServerListResponse(json);
+  const character =
+    normalizeServerMeta(json.character, id) ?? characters.find((c) => c.id === id);
+  if (!character) {
+    throw new Error('Respon server tidak valid.');
+  }
+  notifyList(characters);
+  return { character, characters };
+}
+
+export async function updateCustomGlbAsAdmin(
+  id: string,
+  adminToken: string,
+  patch: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
+): Promise<{ character: CustomGlbMeta; characters: CustomGlbMeta[] }> {
+  if (!adminToken) {
+    throw new Error('Hanya admin yang dapat mengubah pengaturan model.');
+  }
+  const res = await fetch(`/api/custom-character/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      ...(patch.label !== undefined
+        ? { label: patch.label.trim().slice(0, 40) || 'Model Upload' }
+        : {}),
+      ...(patch.rotDeg !== undefined ? { rotDeg: normalizeRotDeg(patch.rotDeg) } : {}),
+      ...(patch.targetHeight !== undefined
+        ? { targetHeight: normalizeHeight(patch.targetHeight) }
+        : {}),
+    }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    character?: unknown;
+    characters?: unknown;
+    config?: unknown;
+    error?: string;
+  };
   if (!res.ok) {
     throw new Error(json.error || 'Gagal menyimpan pengaturan karakter.');
   }
-  const meta = normalizeServerMeta(json.config);
-  if (!meta) {
+  const characters = normalizeServerListResponse(json);
+  const character =
+    normalizeServerMeta(json.character, id) ?? characters.find((c) => c.id === id);
+  if (!character) {
     throw new Error('Respon server tidak valid.');
   }
-  notifyMeta(meta);
-  return meta;
+  notifyList(characters);
+  return { character, characters };
 }
 
-export async function deleteCustomGlbAsAdmin(adminToken: string): Promise<void> {
+export async function deleteCustomGlbAsAdmin(
+  id: string,
+  adminToken: string
+): Promise<CustomGlbMeta[]> {
   if (!adminToken) {
     throw new Error('Hanya admin yang dapat menghapus model karakter.');
   }
-  const res = await fetch('/api/custom-character', {
+  const res = await fetch(`/api/custom-character/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${adminToken}`,
     },
   });
+  const json = (await res.json().catch(() => ({}))) as {
+    characters?: unknown;
+    config?: unknown;
+    error?: string;
+  };
   if (!res.ok) {
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(json.error || 'Gagal menghapus model karakter di server.');
   }
-  notifyMeta(null);
+  const characters = normalizeServerListResponse(json);
+  notifyList(characters);
+  return characters;
 }

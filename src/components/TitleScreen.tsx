@@ -62,14 +62,15 @@ import {
   CUSTOM_CHAR_SHIRT_SWATCHES,
   CUSTOM_CHAR_SHOE_SWATCHES,
   CUSTOM_GLB_PRESET_ID,
+  addCustomGlbAsAdmin,
   deleteCustomGlbAsAdmin,
   formatCustomPartLabel,
   formatGlbSize,
   getCustomNodeOptions,
-  loadCustomGlbMeta,
-  subscribeCustomGlbMeta,
-  updateCustomGlbSettingsAsAdmin,
-  uploadCustomGlbAsAdmin,
+  loadCustomGlbList,
+  replaceCustomGlbFileAsAdmin,
+  subscribeCustomGlbList,
+  updateCustomGlbAsAdmin,
   type CustomGlbMeta,
   type CustomGlbRotDeg,
 } from '../game/customCharacterStore';
@@ -199,32 +200,35 @@ export function TitleScreen({
   const [roomError, setRoomError] = useState<string | null>(null);
   const [gisState, setGisState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [gisRetryTick, setGisRetryTick] = useState(0);
-  const [customGlbMeta, setCustomGlbMeta] = useState<CustomGlbMeta | null>(null);
+  const [customGlbList, setCustomGlbList] = useState<CustomGlbMeta[]>([]);
   const [customGlbLabelDraft, setCustomGlbLabelDraft] = useState('');
-  const [customGlbBusy, setCustomGlbBusy] = useState(false);
+  const [newGlbLabelDraft, setNewGlbLabelDraft] = useState('');
+  const [customGlbBusy, setCustomGlbBusy] = useState<'add' | 'replace' | null>(null);
   const [customGlbError, setCustomGlbError] = useState<string | null>(null);
   const [customGlbSavedNote, setCustomGlbSavedNote] = useState(false);
-  const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const glbAddInputRef = useRef<HTMLInputElement | null>(null);
+  const glbReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
 
+  const selectedCustomGlb: CustomGlbMeta | null =
+    appearance.modelPreset === CUSTOM_GLB_PRESET_ID
+      ? (appearance.customGlbId
+          ? customGlbList.find((c) => c.id === appearance.customGlbId) ?? null
+          : customGlbList[0] ?? null)
+      : null;
+
   useEffect(() => {
     let active = true;
-    loadCustomGlbMeta()
-      .then((meta) => {
-        if (active) {
-          setCustomGlbMeta(meta);
-          if (meta?.label) setCustomGlbLabelDraft(meta.label);
-        }
+    loadCustomGlbList()
+      .then((list) => {
+        if (active) setCustomGlbList(list);
       })
       .catch(() => {
         // ignore storage read error on mount
       });
-    const unsubscribe = subscribeCustomGlbMeta((meta) => {
-      if (active) {
-        setCustomGlbMeta(meta);
-        if (meta?.label) setCustomGlbLabelDraft(meta.label);
-      }
+    const unsubscribe = subscribeCustomGlbList((list) => {
+      if (active) setCustomGlbList(list);
     });
     return () => {
       active = false;
@@ -232,57 +236,99 @@ export function TitleScreen({
     };
   }, []);
 
+  useEffect(() => {
+    setCustomGlbLabelDraft(selectedCustomGlb?.label ?? '');
+    setCustomGlbSavedNote(false);
+  }, [selectedCustomGlb?.id, selectedCustomGlb?.label]);
+
   const canManageCustomGlb = Boolean(isAdmin && adminToken);
 
-  const handleUploadCustomGlb = async (file: File | undefined) => {
+  const buildDefaultCustomParts = (meta: CustomGlbMeta) => {
+    const hairOpts = getCustomNodeOptions(meta.nodeNames, 'Rambut_');
+    const topOpts = getCustomNodeOptions(meta.nodeNames, 'Baju_');
+    const bottomOpts = getCustomNodeOptions(meta.nodeNames, 'Celana_');
+    return {
+      ...(hairOpts[0] ? { hair: hairOpts[0] } : {}),
+      ...(topOpts[0] ? { top: topOpts[0] } : {}),
+      ...(bottomOpts[0] ? { bottom: bottomOpts[0] } : {}),
+      hairColor: CUSTOM_CHAR_DEFAULTS.hair,
+      shirtColor: CUSTOM_CHAR_DEFAULTS.shirt,
+      pantsColor: CUSTOM_CHAR_DEFAULTS.pants,
+      shoeColor: CUSTOM_CHAR_DEFAULTS.shoe,
+    };
+  };
+
+  const handleAddCustomGlb = async (file: File | undefined) => {
     if (!file || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     setCustomGlbSavedNote(false);
-    setCustomGlbBusy(true);
+    setCustomGlbBusy('add');
     try {
-      const meta = await uploadCustomGlbAsAdmin(file, adminToken, {
-        label: customGlbLabelDraft.trim() || undefined,
+      const { character, characters } = await addCustomGlbAsAdmin(file, adminToken, {
+        label: newGlbLabelDraft.trim() || undefined,
       });
-      clearCustomGlbCache();
-      setCustomGlbMeta(meta);
-      setCustomGlbLabelDraft(meta.label);
-      const hairOpts = getCustomNodeOptions(meta.nodeNames, 'Rambut_');
-      const topOpts = getCustomNodeOptions(meta.nodeNames, 'Baju_');
-      const bottomOpts = getCustomNodeOptions(meta.nodeNames, 'Celana_');
+      setCustomGlbList(characters);
+      setNewGlbLabelDraft('');
+      setCustomGlbLabelDraft(character.label);
       onAppearanceChange({
         ...appearance,
         modelPreset: CUSTOM_GLB_PRESET_ID,
-        customGlbRev: meta.updatedAt,
-        customParts: {
-          ...(hairOpts[0] ? { hair: hairOpts[0] } : {}),
-          ...(topOpts[0] ? { top: topOpts[0] } : {}),
-          ...(bottomOpts[0] ? { bottom: bottomOpts[0] } : {}),
-          hairColor: CUSTOM_CHAR_DEFAULTS.hair,
-          shirtColor: CUSTOM_CHAR_DEFAULTS.shirt,
-          pantsColor: CUSTOM_CHAR_DEFAULTS.pants,
-          shoeColor: CUSTOM_CHAR_DEFAULTS.shoe,
-        },
+        customGlbId: character.id,
+        customGlbRev: character.updatedAt,
+        customParts: buildDefaultCustomParts(character),
       });
     } catch (err) {
       setCustomGlbError(
-        err instanceof Error ? err.message : 'Gagal mengunggah file .glb.'
+        err instanceof Error ? err.message : 'Gagal menambahkan file .glb.'
       );
     } finally {
-      setCustomGlbBusy(false);
-      if (glbInputRef.current) glbInputRef.current.value = '';
+      setCustomGlbBusy(null);
+      if (glbAddInputRef.current) glbAddInputRef.current.value = '';
+    }
+  };
+
+  const handleReplaceCustomGlb = async (file: File | undefined) => {
+    if (!file || !selectedCustomGlb || !canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    setCustomGlbSavedNote(false);
+    setCustomGlbBusy('replace');
+    try {
+      const { character, characters } = await replaceCustomGlbFileAsAdmin(
+        selectedCustomGlb.id,
+        file,
+        adminToken
+      );
+      clearCustomGlbCache();
+      setCustomGlbList(characters);
+      onAppearanceChange({
+        ...appearance,
+        modelPreset: CUSTOM_GLB_PRESET_ID,
+        customGlbId: character.id,
+        customGlbRev: character.updatedAt,
+        customParts: buildDefaultCustomParts(character),
+      });
+    } catch (err) {
+      setCustomGlbError(
+        err instanceof Error ? err.message : 'Gagal mengganti file .glb.'
+      );
+    } finally {
+      setCustomGlbBusy(null);
+      if (glbReplaceInputRef.current) glbReplaceInputRef.current.value = '';
     }
   };
 
   const handleSaveCustomGlbLabel = async () => {
-    if (!customGlbMeta || !canManageCustomGlb || !adminToken) return;
+    if (!selectedCustomGlb || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     setCustomGlbSavedNote(false);
     try {
-      const updated = await updateCustomGlbSettingsAsAdmin(adminToken, {
-        label: customGlbLabelDraft.trim() || 'Model Upload',
-      });
-      setCustomGlbMeta(updated);
-      setCustomGlbLabelDraft(updated.label);
+      const { character, characters } = await updateCustomGlbAsAdmin(
+        selectedCustomGlb.id,
+        adminToken,
+        { label: customGlbLabelDraft.trim() || 'Model Upload' }
+      );
+      setCustomGlbList(characters);
+      setCustomGlbLabelDraft(character.label);
       setCustomGlbSavedNote(true);
       window.setTimeout(() => setCustomGlbSavedNote(false), 1800);
     } catch (err) {
@@ -291,16 +337,21 @@ export function TitleScreen({
   };
 
   const handleRotateCustomGlb = async () => {
-    if (!customGlbMeta || !canManageCustomGlb || !adminToken) return;
+    if (!selectedCustomGlb || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     try {
-      const nextRot = (((customGlbMeta.rotDeg + 90) % 360) as CustomGlbRotDeg);
-      const updated = await updateCustomGlbSettingsAsAdmin(adminToken, { rotDeg: nextRot });
-      setCustomGlbMeta(updated);
+      const nextRot = (((selectedCustomGlb.rotDeg + 90) % 360) as CustomGlbRotDeg);
+      const { character, characters } = await updateCustomGlbAsAdmin(
+        selectedCustomGlb.id,
+        adminToken,
+        { rotDeg: nextRot }
+      );
+      setCustomGlbList(characters);
       onAppearanceChange({
         ...appearance,
         modelPreset: CUSTOM_GLB_PRESET_ID,
-        customGlbRev: updated.updatedAt,
+        customGlbId: character.id,
+        customGlbRev: character.updatedAt,
       });
     } catch (err) {
       setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengubah arah model.');
@@ -308,15 +359,20 @@ export function TitleScreen({
   };
 
   const handleHeightCustomGlb = async (targetHeight: number) => {
-    if (!customGlbMeta || !canManageCustomGlb || !adminToken) return;
+    if (!selectedCustomGlb || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     try {
-      const updated = await updateCustomGlbSettingsAsAdmin(adminToken, { targetHeight });
-      setCustomGlbMeta(updated);
+      const { character, characters } = await updateCustomGlbAsAdmin(
+        selectedCustomGlb.id,
+        adminToken,
+        { targetHeight }
+      );
+      setCustomGlbList(characters);
       onAppearanceChange({
         ...appearance,
         modelPreset: CUSTOM_GLB_PRESET_ID,
-        customGlbRev: updated.updatedAt,
+        customGlbId: character.id,
+        customGlbRev: character.updatedAt,
       });
     } catch (err) {
       setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengubah tinggi model.');
@@ -324,15 +380,31 @@ export function TitleScreen({
   };
 
   const handleDeleteCustomGlb = async () => {
-    if (!canManageCustomGlb || !adminToken) return;
+    if (!selectedCustomGlb || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     try {
-      await deleteCustomGlbAsAdmin(adminToken);
+      const nextList = await deleteCustomGlbAsAdmin(selectedCustomGlb.id, adminToken);
       clearCustomGlbCache();
-      setCustomGlbMeta(null);
-      if (appearance.modelPreset === CUSTOM_GLB_PRESET_ID) {
-        const { modelPreset: _drop, customGlbRev: _dropRev, customParts: _dropParts, ...rest } = appearance;
+      setCustomGlbList(nextList);
+      if (nextList.length > 0) {
+        const fallback = nextList[0];
+        onAppearanceChange({
+          ...appearance,
+          modelPreset: CUSTOM_GLB_PRESET_ID,
+          customGlbId: fallback.id,
+          customGlbRev: fallback.updatedAt,
+          customParts: buildDefaultCustomParts(fallback),
+        });
+      } else {
+        const {
+          modelPreset: _drop,
+          customGlbId: _dropId,
+          customGlbRev: _dropRev,
+          customParts: _dropParts,
+          ...rest
+        } = appearance;
         void _drop;
+        void _dropId;
         void _dropRev;
         void _dropParts;
         onAppearanceChange(rest);
@@ -346,7 +418,8 @@ export function TitleScreen({
     onAppearanceChange({
       ...appearance,
       modelPreset: CUSTOM_GLB_PRESET_ID,
-      customGlbRev: customGlbMeta?.updatedAt ?? appearance.customGlbRev ?? Date.now(),
+      customGlbId: selectedCustomGlb?.id ?? appearance.customGlbId,
+      customGlbRev: selectedCustomGlb?.updatedAt ?? appearance.customGlbRev ?? Date.now(),
       customParts: {
         ...appearance.customParts,
         ...patch,
@@ -1247,16 +1320,26 @@ export function TitleScreen({
                             </button>
                           );
                         })}
-                        {customGlbMeta && (() => {
-                          const active = appearance.modelPreset === CUSTOM_GLB_PRESET_ID;
+                        {customGlbList.map((item, idx) => {
+                          const active =
+                            appearance.modelPreset === CUSTOM_GLB_PRESET_ID &&
+                            (appearance.customGlbId
+                              ? appearance.customGlbId === item.id
+                              : idx === 0);
                           return (
                             <button
+                              key={item.id}
                               type="button"
                               onClick={() =>
                                 onAppearanceChange({
                                   ...appearance,
                                   modelPreset: CUSTOM_GLB_PRESET_ID,
-                                  customGlbRev: customGlbMeta.updatedAt,
+                                  customGlbId: item.id,
+                                  customGlbRev: item.updatedAt,
+                                  customParts:
+                                    appearance.customGlbId === item.id && appearance.customParts
+                                      ? appearance.customParts
+                                      : buildDefaultCustomParts(item),
                                 })
                               }
                               className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
@@ -1266,26 +1349,26 @@ export function TitleScreen({
                               }`}
                             >
                               <span className="block truncate text-[11px] font-bold leading-tight">
-                                {customGlbMeta.label || 'Model Upload'}
+                                {item.label || 'Model Upload'}
                               </span>
                               <span
                                 className={`mt-0.5 block truncate text-[9px] leading-tight ${
                                   active ? 'text-[#12161c]/80' : 'text-[#fcd34d]/85'
                                 }`}
                               >
-                                {canManageCustomGlb ? customGlbMeta.fileName : 'Karakter kustom'}
+                                {canManageCustomGlb ? item.fileName : 'Karakter kustom'}
                               </span>
                             </button>
                           );
-                        })()}
+                        })}
                       </div>
 
                       {/* Modular Model & Color Customizer (available to all players when custom GLB supports it) */}
-                      {customGlbMeta && appearance.modelPreset === CUSTOM_GLB_PRESET_ID && (() => {
-                        const hairOpts = getCustomNodeOptions(customGlbMeta.nodeNames, 'Rambut_');
-                        const topOpts = getCustomNodeOptions(customGlbMeta.nodeNames, 'Baju_');
-                        const bottomOpts = getCustomNodeOptions(customGlbMeta.nodeNames, 'Celana_');
-                        const matSet = new Set(customGlbMeta.materialNames.map((m) => m.toLowerCase()));
+                      {selectedCustomGlb && (() => {
+                        const hairOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Rambut_');
+                        const topOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Baju_');
+                        const bottomOpts = getCustomNodeOptions(selectedCustomGlb.nodeNames, 'Celana_');
+                        const matSet = new Set(selectedCustomGlb.materialNames.map((m) => m.toLowerCase()));
                         const hasHairMat = matSet.has('rambut');
                         const hasShirtMat = matSet.has('baju');
                         const hasPantsMat = matSet.has('celana');
@@ -1356,7 +1439,7 @@ export function TitleScreen({
                           <div className="space-y-2 rounded-xl border border-[#f2b705]/30 bg-[#141b24] p-2.5">
                             <div className="flex items-center justify-between">
                               <span className="truncate text-[10.5px] font-bold text-[#fcd34d]">
-                                Kustom {customGlbMeta.label || 'Model Upload'}
+                                Kustom {selectedCustomGlb.label || 'Model Upload'}
                               </span>
                               <button
                                 type="button"
@@ -1475,54 +1558,48 @@ export function TitleScreen({
                         );
                       })()}
 
-                      {/* Admin-only Upload Custom .glb Character */}
+                      {/* Admin-only Custom .glb Character Management (Add New + Edit Selected) */}
                       {canManageCustomGlb && (
-                        <div className="rounded-xl border border-dashed border-[#f2b705]/35 bg-[#141b24] p-2">
+                        <div className="space-y-2">
                           <input
-                            ref={glbInputRef}
+                            ref={glbAddInputRef}
                             type="file"
                             accept=".glb,model/gltf-binary"
                             className="hidden"
                             onChange={(e) => {
                               const file = e.target.files?.[0];
-                              void handleUploadCustomGlb(file);
+                              void handleAddCustomGlb(file);
                             }}
                           />
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={customGlbBusy}
-                              onClick={() => glbInputRef.current?.click()}
-                              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#f2b705]/50 bg-[#f2b705]/18 px-2.5 text-[10.5px] font-bold text-[#fcd34d] transition-colors hover:bg-[#f2b705]/28 disabled:opacity-50"
-                            >
-                              {customGlbBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                              ) : (
-                                <Upload className="h-3.5 w-3.5 shrink-0" />
-                              )}
-                              <span>
-                                {customGlbBusy
-                                  ? 'Mengunggah...'
-                                  : customGlbMeta
-                                    ? 'Ganti file .glb (Admin)'
-                                    : 'Upload Karakter .glb (Admin)'}
-                              </span>
-                            </button>
-                            {customGlbMeta && (
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteCustomGlb()}
-                                title="Hapus model upload"
-                                aria-label="Hapus model upload"
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-400/35 bg-rose-500/15 text-rose-200 transition-colors hover:bg-rose-500/25"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
+                          <input
+                            ref={glbReplaceInputRef}
+                            type="file"
+                            accept=".glb,model/gltf-binary"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              void handleReplaceCustomGlb(file);
+                            }}
+                          />
 
-                          {customGlbMeta ? (
-                            <div className="mt-1.5 space-y-1.5">
+                          {/* Edit Currently Selected Custom Character */}
+                          {selectedCustomGlb && (
+                            <div className="space-y-1.5 rounded-xl border border-white/15 bg-[#141b24] p-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-[10px] font-bold text-white/85">
+                                  Kelola: {selectedCustomGlb.label}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteCustomGlb()}
+                                  title="Hapus karakter terpilih"
+                                  aria-label="Hapus karakter terpilih"
+                                  className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/15 px-2 text-[9px] font-bold text-rose-200 hover:bg-rose-500/25"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
@@ -1548,27 +1625,40 @@ export function TitleScreen({
                               </div>
                               <p className="truncate text-[9.5px] text-white/70">
                                 <span className="font-semibold text-white/90">
-                                  {customGlbMeta.fileName}
+                                  {selectedCustomGlb.fileName}
                                 </span>{' '}
-                                · {formatGlbSize(customGlbMeta.sizeBytes)} ·{' '}
-                                {customGlbMeta.clipNames.length > 0
-                                  ? `Animasi: ${customGlbMeta.clipNames.slice(0, 4).join(', ')}${customGlbMeta.clipNames.length > 4 ? '...' : ''}`
+                                · {formatGlbSize(selectedCustomGlb.sizeBytes)} ·{' '}
+                                {selectedCustomGlb.clipNames.length > 0
+                                  ? `Animasi: ${selectedCustomGlb.clipNames.slice(0, 4).join(', ')}${selectedCustomGlb.clipNames.length > 4 ? '...' : ''}`
                                   : 'Statis (tanpa animasi)'}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={customGlbBusy !== null}
+                                  onClick={() => glbReplaceInputRef.current?.click()}
+                                  className="flex h-7 items-center gap-1 rounded-lg border border-white/20 bg-[#1e2733] px-2 text-[9.5px] font-semibold text-white/90 hover:bg-[#263140] disabled:opacity-50"
+                                >
+                                  {customGlbBusy === 'replace' ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Upload className="h-3 w-3 text-[#fcd34d]" />
+                                  )}
+                                  <span>{customGlbBusy === 'replace' ? 'Mengganti...' : 'Ganti File'}</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => void handleRotateCustomGlb()}
                                   className="flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[9.5px] font-semibold text-white/85 hover:bg-[#263140]"
                                 >
                                   <RotateCw className="h-3 w-3 text-[#fcd34d]" />
-                                  <span>Arah {customGlbMeta.rotDeg}°</span>
+                                  <span>Arah {selectedCustomGlb.rotDeg}°</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => void handleHeightCustomGlb(1.65)}
                                   className={`h-7 rounded-lg border px-2 text-[9.5px] font-semibold transition-colors ${
-                                    customGlbMeta.targetHeight >= 1.5
+                                    selectedCustomGlb.targetHeight >= 1.5
                                       ? 'border-[#f2b705] bg-[#f2b705]/20 text-[#fcd34d]'
                                       : 'border-white/15 bg-[#1e2733] text-white/75 hover:bg-[#263140]'
                                   }`}
@@ -1579,7 +1669,7 @@ export function TitleScreen({
                                   type="button"
                                   onClick={() => void handleHeightCustomGlb(1.3)}
                                   className={`h-7 rounded-lg border px-2 text-[9.5px] font-semibold transition-colors ${
-                                    customGlbMeta.targetHeight < 1.5
+                                    selectedCustomGlb.targetHeight < 1.5
                                       ? 'border-[#f2b705] bg-[#f2b705]/20 text-[#fcd34d]'
                                       : 'border-white/15 bg-[#1e2733] text-white/75 hover:bg-[#263140]'
                                   }`}
@@ -1588,14 +1678,40 @@ export function TitleScreen({
                                 </button>
                               </div>
                             </div>
-                          ) : (
-                            <p className="mt-1 text-[9.5px] leading-snug text-white/50">
-                              Khusus Admin: unggah <span className="font-mono text-white/70">.glb</span> (maks. 15 MB) ke server agar semua warga bisa memilih &amp; mengatur model/warnanya.
-                            </p>
                           )}
 
+                          {/* Add Brand-New Custom Character (always visible to Admin) */}
+                          <div className="space-y-1.5 rounded-xl border border-dashed border-[#f2b705]/40 bg-[#141b24] p-2">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                maxLength={40}
+                                value={newGlbLabelDraft}
+                                onChange={(e) => setNewGlbLabelDraft(e.target.value)}
+                                placeholder="Label baru (mis. Pemudi Kampung)"
+                                className="h-8 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={customGlbBusy !== null}
+                                onClick={() => glbAddInputRef.current?.click()}
+                                className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#f2b705]/50 bg-[#f2b705]/18 px-2.5 text-[10px] font-bold text-[#fcd34d] transition-colors hover:bg-[#f2b705]/28 disabled:opacity-50"
+                              >
+                                {customGlbBusy === 'add' ? (
+                                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                                ) : (
+                                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                                )}
+                                <span>{customGlbBusy === 'add' ? 'Mengunggah...' : 'Tambah .glb'}</span>
+                              </button>
+                            </div>
+                            <p className="text-[9.5px] leading-snug text-white/50">
+                              Khusus Admin ({customGlbList.length}/20): unggah <span className="font-mono text-white/70">.glb</span> (maks. 15 MB) sebagai kartu karakter baru tanpa menimpa yang sudah ada.
+                            </p>
+                          </div>
+
                           {customGlbError && (
-                            <p className="mt-1.5 rounded-lg border border-rose-400/35 bg-rose-500/12 px-2 py-1 text-[9.5px] font-medium text-rose-200">
+                            <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2 py-1 text-[9.5px] font-medium text-rose-200">
                               {customGlbError}
                             </p>
                           )}

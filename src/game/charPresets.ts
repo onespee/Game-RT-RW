@@ -12,7 +12,7 @@ import {
   CUSTOM_GLB_PRESET_ID,
   computeCustomCharTintRgb,
   getCustomNodeOptions,
-  loadCustomGlbMeta,
+  loadCustomGlbMetaById,
   type CustomGlbMeta,
 } from './customCharacterStore';
 
@@ -916,9 +916,10 @@ function stripHorizontalRootMotion(clip: THREE.AnimationClip): THREE.AnimationCl
 }
 
 async function loadCustomGlbAsset(
-  maxTexSize: number
+  maxTexSize: number,
+  customGlbId?: string
 ): Promise<CachedPresetAsset | null> {
-  const meta = await loadCustomGlbMeta();
+  const meta = await loadCustomGlbMetaById(customGlbId);
   if (!meta?.modelUrl) return null;
 
   const versionUrl = `${CUSTOM_GLB_URL_PREFIX}@${meta.modelUrl}`;
@@ -928,16 +929,6 @@ async function loadCustomGlbAsset(
     const resolved = resolvedAssets.get(key);
     if (resolved) resolved.lastUsedAt = Date.now();
     return existing;
-  }
-
-  // Drop older custom GLB revisions from cache if unreferenced
-  for (const oldKey of Array.from(resolvedAssets.keys())) {
-    if (oldKey.startsWith(CUSTOM_GLB_URL_PREFIX) && oldKey !== key) {
-      const oldEntry = resolvedAssets.get(oldKey);
-      if (oldEntry && oldEntry.refs <= 0) {
-        disposeCachedAsset(oldEntry);
-      }
-    }
   }
 
   const promise = (async () => {
@@ -960,10 +951,11 @@ async function loadCustomGlbAsset(
 
 function loadPresetAsset(
   spec: CharacterPresetSpec,
-  maxTexSize: number
+  maxTexSize: number,
+  customGlbId?: string
 ): Promise<CachedPresetAsset | null> {
   if (spec.id === CUSTOM_GLB_PRESET_ID) {
-    return loadCustomGlbAsset(maxTexSize);
+    return loadCustomGlbAsset(maxTexSize, customGlbId);
   }
   const key = buildCacheKey(spec.url, maxTexSize);
   const existing = assetCache.get(key);
@@ -1039,6 +1031,7 @@ export function attachPresetAvatarToRig(
   options?: {
     isNpc?: boolean;
     maxTexOverride?: number;
+    customGlbId?: string;
     customParts?: CustomGlbPartsConfig;
     onStatus?: (status: AvatarLoadStatus) => void;
   }
@@ -1094,8 +1087,10 @@ export function attachPresetAvatarToRig(
 
   const isCustomGlb = spec.id === CUSTOM_GLB_PRESET_ID;
   Promise.all([
-    loadPresetAsset(spec, maxTexSize),
-    isCustomGlb ? loadCustomGlbMeta() : Promise.resolve<CustomGlbMeta | null>(null),
+    loadPresetAsset(spec, maxTexSize, options?.customGlbId),
+    isCustomGlb
+      ? loadCustomGlbMetaById(options?.customGlbId)
+      : Promise.resolve<CustomGlbMeta | null>(null),
   ]).then(([asset, customMeta]) => {
     if (disposed || !isAlive()) {
       if (asset) {

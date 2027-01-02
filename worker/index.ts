@@ -676,7 +676,8 @@ export default {
       pathname.startsWith('/api/uploads/model/') ||
       pathname === '/api/custom-models' ||
       pathname.startsWith('/api/custom-models/') ||
-      pathname === '/api/custom-character'
+      pathname === '/api/custom-character' ||
+      pathname.startsWith('/api/custom-character/')
     ) {
       return forwardToGlobal(env, pathname.slice('/api'.length), request);
     }

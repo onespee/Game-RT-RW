@@ -312,11 +312,13 @@ export class AssetsAndAnimationController {
     rig: CharacterRig,
     activePreset: CharacterPresetId | undefined,
     isAlive: () => boolean,
-    customParts?: CustomGlbPartsConfig
+    customParts?: CustomGlbPartsConfig,
+    customGlbId?: string
   ): void {
     if (activePreset) {
       attachPresetAvatarToRig(rig, activePreset, 0xffffff, isAlive, {
         isNpc: false,
+        customGlbId,
         customParts,
         maxTexOverride: this.host.isLowRamMobile ? LOW_RAM_PLAYER_MAX_TEX_SIZE : undefined,
         onStatus: (status) => {
@@ -334,11 +336,13 @@ export class AssetsAndAnimationController {
     rig: CharacterRig,
     peerPreset: CharacterPresetId | undefined,
     isAlive: () => boolean,
-    customParts?: CustomGlbPartsConfig
+    customParts?: CustomGlbPartsConfig,
+    customGlbId?: string
   ): void {
     if (!peerPreset) return;
     attachPresetAvatarToRig(rig, peerPreset, 0xffffff, isAlive, {
       isNpc: true,
+      customGlbId,
       customParts,
       maxTexOverride: this.host.isLowRamMobile ? LOW_RAM_NPC_MAX_TEX_SIZE : undefined,
     });
