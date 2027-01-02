@@ -1101,25 +1101,50 @@ export function attachPresetAvatarToRig(
       };
     }
 
-    // Measure bounds once (in idle pose) and ground feet flush to y = 0
+    // Measure bounds of VISIBLE meshes only (in idle pose) so hidden wardrobe parts never distort scale
     wrapper.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(cloned);
+    const box = new THREE.Box3();
+    const isEffectivelyVisible = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        if (cur === cloned) break;
+        cur = cur.parent;
+      }
+      return true;
+    };
+    cloned.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !isEffectivelyVisible(obj)) return;
+      box.expandByObject(obj, true);
+    });
+    if (box.isEmpty()) {
+      box.setFromObject(cloned);
+    }
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     box.getSize(size);
     box.getCenter(center);
 
-    // Cancel parent rig.root.scale so asset presets always render at their balanced world targetHeight
+    // Balance stylized characters to realistic world proportions alongside vehicles (pickup, pickup box, angkot, bus)
+    const CHAR_VEHICLE_BALANCE_SCALE = 0.88;
     const parentScale = Math.max(0.01, rig.root.scale.y || 1);
-    const desiredHeight = isCustomGlb
+    const rawDesiredHeight = isCustomGlb
       ? customMeta?.targetHeight ?? spec.targetHeight
       : spec.targetHeight;
+    const desiredHeight = Math.max(0.85, Math.min(1.78, rawDesiredHeight)) * CHAR_VEHICLE_BALANCE_SCALE;
     const minValidHeight = isCustomGlb ? 0.01 : 0.1;
     if (!spec.preserveOriginalScale && Number.isFinite(size.y) && size.y > minValidHeight) {
       const s = desiredHeight / parentScale / size.y;
       cloned.scale.multiplyScalar(s);
       cloned.updateMatrixWorld(true);
-      box.setFromObject(cloned);
+      box.makeEmpty();
+      cloned.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !isEffectivelyVisible(obj)) return;
+        box.expandByObject(obj, true);
+      });
+      if (box.isEmpty()) {
+        box.setFromObject(cloned);
+      }
       box.getSize(size);
       box.getCenter(center);
     }
@@ -1128,7 +1153,7 @@ export function attachPresetAvatarToRig(
     cloned.position.z -= center.z;
     cloned.position.y -= box.min.y;
     rig.footOffsetY = 0;
-    rig.headHeight = Math.max(1.2, size.y * parentScale);
+    rig.headHeight = Math.max(0.95, size.y * parentScale);
 
     rig.bodyPivot.visible = false;
     rig.root.add(wrapper);

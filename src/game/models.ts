@@ -1293,15 +1293,15 @@ export function buildCharacterRig(
   modelOffset.add(bodyPivot);
   root.add(modelOffset);
 
-  // Gently balance procedural custom characters so they match GLB asset heights naturally
-  const customBalance = 0.94;
+  // Balance procedural characters with street vehicles (cars, pickups, buses)
+  const customBalance = 0.85;
   const effectiveScale = costume.scale * customBalance;
   root.scale.setScalar(effectiveScale);
   return {
     root,
     bodyPivot,
     footOffsetY,
-    headHeight: Math.max(1.2, rawHeadH * effectiveScale),
+    headHeight: Math.max(0.95, rawHeadH * effectiveScale),
     headGroup,
     leftLeg,
     rightLeg,
@@ -4656,63 +4656,63 @@ export function buildVehicleMesh(
   const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.38, metalness: 0.2 });
 
   if (kind === 'mobil') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.66, 3.65), bodyMat);
-    body.position.set(0, 0.62, 0);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.15), bodyMat);
+    body.position.set(0, 0.72, 0);
     body.castShadow = true;
     body.receiveShadow = true;
     g.add(body);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.62, 1.95), bodyMat);
-    cabin.position.set(0, 1.22, -0.18);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.8, 2.3), bodyMat);
+    cabin.position.set(0, 1.5, -0.2);
     cabin.castShadow = true;
     g.add(cabin);
 
     const glass = new THREE.Mesh(
-      new THREE.BoxGeometry(1.56, 0.42, 1.72),
+      new THREE.BoxGeometry(1.76, 0.54, 2.02),
       new THREE.MeshStandardMaterial({
         color: 0x1e293b,
         roughness: 0.15,
         metalness: 0.55,
       })
     );
-    glass.position.set(0, 1.22, -0.16);
+    glass.position.set(0, 1.5, -0.18);
     g.add(glass);
 
     const bumperMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.7 });
-    const fb = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.18, 0.18), bumperMat);
-    fb.position.set(0, 0.36, 1.82);
+    const fb = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.2, 0.2), bumperMat);
+    fb.position.set(0, 0.4, 2.08);
     g.add(fb);
     const rb = fb.clone();
-    rb.position.z = -1.82;
+    rb.position.z = -2.08;
     g.add(rb);
 
-    const hlGeo = new THREE.BoxGeometry(0.32, 0.16, 0.08);
-    for (const sx of [-0.56, 0.56]) {
+    const hlGeo = new THREE.BoxGeometry(0.36, 0.18, 0.08);
+    for (const sx of [-0.62, 0.62]) {
       const hl = new THREE.Mesh(hlGeo, headlightMat);
-      hl.position.set(sx, 0.68, 1.84);
+      hl.position.set(sx, 0.78, 2.1);
       g.add(hl);
       const tl = new THREE.Mesh(hlGeo, taillightMat);
-      tl.position.set(sx, 0.7, -1.84);
+      tl.position.set(sx, 0.8, -2.1);
       g.add(tl);
     }
 
-    const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+    const wGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 12);
     wGeo.rotateZ(Math.PI / 2);
-    const rGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.24, 10);
+    const rGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.26, 10);
     rGeo.rotateZ(Math.PI / 2);
     const wheelOffsets: Array<[number, number]> = [
-      [-0.84, 1.12],
-      [0.84, 1.12],
-      [-0.84, -1.12],
-      [0.84, -1.12],
+      [-0.92, 1.28],
+      [0.92, 1.28],
+      [-0.92, -1.28],
+      [0.92, -1.28],
     ];
     for (const [wx, wz] of wheelOffsets) {
       const w = new THREE.Mesh(wGeo, wheelMat);
-      w.position.set(wx, 0.32, wz);
+      w.position.set(wx, 0.35, wz);
       w.castShadow = true;
       g.add(w);
       const r = new THREE.Mesh(rGeo, rimMat);
-      r.position.set(wx, 0.32, wz);
+      r.position.set(wx, 0.35, wz);
       g.add(r);
     }
   } else {

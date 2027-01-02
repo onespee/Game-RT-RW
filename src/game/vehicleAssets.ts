@@ -40,7 +40,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   angkot: {
     name: 'angkot',
     category: 'mobil',
-    scale: 0.95,
+    scale: 1.05,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -48,7 +48,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   pickup_truck: {
     name: 'pickup_truck',
     category: 'mobil',
-    scale: 0.95,
+    scale: 1.16,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -56,7 +56,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   luxury_mpv: {
     name: 'luxury_mpv',
     category: 'mobil',
-    scale: 0.86,
+    scale: 1.06,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -64,7 +64,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   electric_suv: {
     name: 'electric_suv',
     category: 'mobil',
-    scale: 0.92,
+    scale: 1.08,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -72,7 +72,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   city_bus: {
     name: 'city_bus',
     category: 'mobil',
-    scale: 0.72,
+    scale: 0.96,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -80,7 +80,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   intercity_bus: {
     name: 'intercity_bus',
     category: 'mobil',
-    scale: 0.72,
+    scale: 0.96,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -88,7 +88,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   becak: {
     name: 'becak',
     category: 'motor',
-    scale: 0.85,
+    scale: 0.96,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -96,7 +96,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   delman: {
     name: 'delman',
     category: 'motor',
-    scale: 0.88,
+    scale: 1.02,
     innerRotY: 0,
     wheelSpinAxis: 'x',
     wheelSpinSign: 1,
@@ -104,7 +104,7 @@ export const VEHICLE_SPECS: Record<VehicleModelName, VehicleModelSpec> = {
   bakso_cart: {
     name: 'bakso_cart',
     category: 'motor',
-    scale: 0.85,
+    scale: 0.95,
     // In bakso_cart.glb, push handles are +X and serving side is +Z.
     // Rotating +PI/2 puts front (-X) toward +Z and serving side (+Z) toward left curb (+X).
     innerRotY: Math.PI * 0.5,
@@ -571,9 +571,9 @@ export function inferStandardVehicleDimensions(
     return {
       kind: 'mobil',
       presetLabel: 'Bus Trans Jatim',
-      width: 2.5,
-      length: 10.6,
-      height: 3.25,
+      width: 2.6,
+      length: 10.8,
+      height: 3.5,
       adEligible: true,
       bodyProfile: 'bus',
     };
@@ -582,15 +582,15 @@ export function inferStandardVehicleDimensions(
     return {
       kind: 'mobil',
       presetLabel: 'Bus',
-      width: 2.48,
-      length: 10.2,
-      height: 3.2,
+      width: 2.58,
+      length: 10.4,
+      height: 3.45,
       adEligible: true,
       bodyProfile: 'bus',
     };
   }
   if (/\b(damkar|pemadam|fire\s?truck|ambulans|ambulan|ambulance)\b/.test(s)) {
-    return { kind: 'mobil', presetLabel: 'Ambulans / Damkar', width: 2.2, length: 5.5, height: 2.55 };
+    return { kind: 'mobil', presetLabel: 'Ambulans / Damkar', width: 2.3, length: 5.8, height: 2.75 };
   }
   // Pickup Box / Blind Van MUST be checked BEFORE open pickup or generic truck/box
   if (
@@ -603,9 +603,9 @@ export function inferStandardVehicleDimensions(
     return {
       kind: 'mobil',
       presetLabel: 'Pickup Box',
-      width: 2.15,
-      length: 5.5,
-      height: 2.75,
+      width: 2.35,
+      length: 5.8,
+      height: 2.95,
       adEligible: true,
       bodyProfile: 'pickup_box',
     };
@@ -614,25 +614,25 @@ export function inferStandardVehicleDimensions(
     return {
       kind: 'mobil',
       presetLabel: 'Truk',
-      width: 2.25,
-      length: 6.4,
-      height: 2.85,
+      width: 2.45,
+      length: 6.8,
+      height: 3.15,
       adEligible: true,
       bodyProfile: 'truck',
     };
   }
   if (/\b(pickup|pick\s?up|l300|colt|gran\s?max|carry|bak)\b/.test(s)) {
-    return { kind: 'mobil', presetLabel: 'Pickup', width: 1.85, length: 4.6, height: 1.95 };
+    return { kind: 'mobil', presetLabel: 'Pickup', width: 2.05, length: 4.9, height: 2.18 };
   }
   if (/\b(angkot|mikrolet|lyn|minibus|elf|hiace|van|travel|shuttle)\b/.test(s)) {
-    return { kind: 'mobil', presetLabel: 'Angkot / Minibus', width: 1.85, length: 4.4, height: 2.05 };
+    return { kind: 'mobil', presetLabel: 'Angkot / Minibus', width: 1.98, length: 4.65, height: 2.25 };
   }
   if (
     /\b(mobil|sedan|suv|mpv|avanza|xenia|innova|pajero|fortuner|alphard|brio|jazz|xpander|terios|rush|taksi|taxi|jeep|hatchback|car)\b/.test(
       s
     )
   ) {
-    return { kind: 'mobil', presetLabel: 'Mobil', width: 1.88, length: 4.4, height: 1.75 };
+    return { kind: 'mobil', presetLabel: 'Mobil', width: 1.98, length: 4.6, height: 1.92 };
   }
 
   // Fallback: inspect GLB aspect ratios when name has no known vehicle keyword
@@ -646,16 +646,16 @@ export function inferStandardVehicleDimensions(
       return {
         kind: 'mobil',
         presetLabel: 'Bus / Truk Panjang (deteksi bentuk)',
-        width: 2.48,
-        length: 10.2,
-        height: 3.15,
+        width: 2.55,
+        length: 10.4,
+        height: 3.35,
         adEligible: true,
         bodyProfile: 'bus',
       };
     }
   }
 
-  return { kind: 'mobil', presetLabel: 'Mobil / Angkot (standar)', width: 1.88, length: 4.4, height: 1.85 };
+  return { kind: 'mobil', presetLabel: 'Mobil / Angkot (standar)', width: 1.98, length: 4.65, height: 1.98 };
 }
 
 function paintAdCanvas(
@@ -935,11 +935,11 @@ function buildCustomVehicleInstance(
   if (!Number.isFinite(effectiveScale) || effectiveScale <= 0) effectiveScale = 1;
 
   // Extra hard guardrails for final world footprint on Indonesian streets
-  const maxLen = std.bodyProfile === 'bus' ? 10.8 : 9.5;
+  const maxLen = std.bodyProfile === 'bus' ? 11.4 : std.bodyProfile === 'truck' ? 8.8 : 7.6;
   const maxWidth =
-    std.bodyProfile === 'bus' || std.bodyProfile === 'truck'
-      ? 2.75
-      : Math.max(std.width * 1.15, 2.65);
+    std.bodyProfile === 'bus' || std.bodyProfile === 'truck' || std.bodyProfile === 'pickup_box'
+      ? 3.05
+      : Math.max(std.width * 1.25, 2.85);
   if (alignedWidth * effectiveScale > maxWidth) {
     effectiveScale = maxWidth / alignedWidth;
   }
@@ -948,18 +948,19 @@ function buildCustomVehicleInstance(
   }
   const minHeight =
     std.bodyProfile === 'bus'
-      ? 2.8
+      ? 3.05
       : std.bodyProfile === 'truck'
-        ? 2.5
+        ? 2.8
         : std.bodyProfile === 'pickup_box'
-          ? 2.35
-          : 1.0;
-  if (
-    rawY * effectiveScale < minHeight &&
-    alignedLen * (minHeight / rawY) <= maxLen &&
-    alignedWidth * (minHeight / rawY) <= maxWidth
-  ) {
-    effectiveScale = minHeight / rawY;
+          ? 2.6
+          : std.kind === 'mobil'
+            ? 1.78
+            : 1.1;
+  if (rawY * effectiveScale < minHeight) {
+    const bumpScale = minHeight / rawY;
+    if (alignedLen * bumpScale <= maxLen * 1.12 && alignedWidth * bumpScale <= maxWidth * 1.12) {
+      effectiveScale = bumpScale;
+    }
   }
 
   // Detect separated wheels in unscaled local space

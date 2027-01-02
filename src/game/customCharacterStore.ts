@@ -926,7 +926,7 @@ function normalizeRotDeg(val: unknown): CustomGlbRotDeg {
 function normalizeHeight(val: unknown): number {
   const n = Number(val);
   if (!Number.isFinite(n)) return CUSTOM_GLB_DEFAULT_HEIGHT;
-  return Math.max(0.8, Math.min(2.3, Number(n.toFixed(2))));
+  return Math.max(0.8, Math.min(1.85, Number(n.toFixed(2))));
 }
 
 function normalizeNpcRole(val: unknown): CustomCharNpcRole | undefined {

@@ -397,6 +397,8 @@ export class KampungEngine {
     yaw: number;
     hornCooldown: number;
     passSoundCooldown: number;
+    respawnTimer: number;
+    exiting: boolean;
   }> = [];
   private playerHitCooldown = 0;
   private playerStaggerTimer = 0;
@@ -5961,6 +5963,8 @@ export class KampungEngine {
         yaw: initYaw,
         hornCooldown: 0,
         passSoundCooldown: 1 + (i % 4) * 0.4,
+        respawnTimer: 0,
+        exiting: false,
       });
     }
   }
@@ -5994,29 +5998,58 @@ export class KampungEngine {
       v.group.visible = isActive;
       if (!isActive) continue;
 
+      if (v.respawnTimer > 0) {
+        v.respawnTimer = Math.max(0, v.respawnTimer - dt);
+        v.group.visible = false;
+        if (v.respawnTimer <= 0) {
+          this.respawnVehicleAtEntry(v);
+        }
+        continue;
+      }
+
       const seg = this.trafficSegments[v.segIdx];
       if (!seg) continue;
       if (v.hornCooldown > 0) v.hornCooldown = Math.max(0, v.hornCooldown - dt);
       if (v.passSoundCooldown > 0) v.passSoundCooldown = Math.max(0, v.passSoundCooldown - dt);
 
+      const segLen = Math.max(1, seg.len);
       const prevT = v.t;
-      v.t += (v.speed * speedMult * dt * v.dir) / Math.max(1, seg.len);
-      if (v.t > 1) {
-        v.t = 1;
-        v.dir = -1;
-      } else if (v.t < 0) {
-        v.t = 0;
-        v.dir = 1;
-      }
-      const travelDist = Math.abs(v.t - prevT) * seg.len;
+      v.t += (v.speed * speedMult * dt * v.dir) / segLen;
+      const travelDist = Math.abs(v.t - prevT) * segLen;
 
-      const vxDir = seg.dx * v.dir;
-      const vzDir = seg.dz * v.dir;
+      if (!v.exiting && ((v.dir === 1 && v.t >= 1) || (v.dir === -1 && v.t <= 0))) {
+        const cont = this.findContinuingTrafficSegment(v.segIdx, v.dir, v.kind === 'mobil');
+        if (cont) {
+          v.segIdx = cont.segIdx;
+          v.dir = cont.dir;
+          v.t = cont.dir === 1 ? 0 : 1;
+          const nextSeg = this.trafficSegments[cont.segIdx];
+          v.laneOffset = this.computeTrafficLaneOffset(nextSeg, v.kind === 'mobil', vi);
+          v.exiting = false;
+        } else {
+          v.exiting = true;
+        }
+      }
+
+      if (v.exiting) {
+        const overshootT = Math.min(8, segLen * 0.25) / segLen;
+        if ((v.dir === 1 && v.t >= 1 + overshootT) || (v.dir === -1 && v.t <= -overshootT)) {
+          v.group.visible = false;
+          v.exiting = false;
+          v.respawnTimer = 0.7 + Math.random() * 1.4;
+          continue;
+        }
+      }
+
+      const activeSeg = this.trafficSegments[v.segIdx];
+      if (!activeSeg) continue;
+      const vxDir = activeSeg.dx * v.dir;
+      const vzDir = activeSeg.dz * v.dir;
       // Left-hand side traffic (Indonesia): normal rotated 90° left of travel direction
       const leftX = vzDir;
       const leftZ = -vxDir;
-      const px = seg.ax + (seg.bx - seg.ax) * v.t + leftX * v.laneOffset;
-      const pz = seg.az + (seg.bz - seg.az) * v.t + leftZ * v.laneOffset;
+      const px = activeSeg.ax + (activeSeg.bx - activeSeg.ax) * v.t + leftX * v.laneOffset;
+      const pz = activeSeg.az + (activeSeg.bz - activeSeg.az) * v.t + leftZ * v.laneOffset;
       v.x = px;
       v.z = pz;
       const dxLod = px - this.playerX;
@@ -6038,7 +6071,7 @@ export class KampungEngine {
         const dxp = this.playerX - px;
         const dzp = this.playerZ - pz;
         const dist = Math.hypot(dxp, dzp);
-        const hitDist = v.kind === 'mobil' ? 1.95 : 1.1;
+        const hitDist = v.kind === 'mobil' ? 2.1 : 1.1;
         const hearDist = v.kind === 'mobil' ? 16.5 : 14.0;
 
         if (dist < hearDist && v.passSoundCooldown <= 0) {
@@ -6067,6 +6100,107 @@ export class KampungEngine {
         }
       }
     }
+  }
+
+  private computeTrafficLaneOffset(
+    seg: { roadWidth: number; allowCars: boolean },
+    isCar: boolean,
+    seed: number
+  ): number {
+    const rw = seg.roadWidth;
+    if (isCar) {
+      return rw >= 11.0
+        ? seed % 4 < 2
+          ? rw * 0.14
+          : rw * 0.34
+        : Math.max(1.65, rw * 0.24);
+    }
+    return seg.allowCars
+      ? Math.max(1.35, rw * (rw >= 11.0 ? 0.38 : 0.28))
+      : Math.min(1.35, rw * 0.24);
+  }
+
+  private findContinuingTrafficSegment(
+    segIdx: number,
+    dir: 1 | -1,
+    isCar: boolean
+  ): { segIdx: number; dir: 1 | -1 } | null {
+    const seg = this.trafficSegments[segIdx];
+    if (!seg) return null;
+    const ex = dir === 1 ? seg.bx : seg.ax;
+    const ez = dir === 1 ? seg.bz : seg.az;
+    const vx = seg.dx * dir;
+    const vz = seg.dz * dir;
+    let best: { segIdx: number; dir: 1 | -1; score: number } | null = null;
+    for (let i = 0; i < this.trafficSegments.length; i++) {
+      if (i === segIdx) continue;
+      const cand = this.trafficSegments[i];
+      if (isCar && !cand.allowCars) continue;
+      // Try entering cand from start (dir = 1)
+      const dStart = Math.hypot(cand.ax - ex, cand.az - ez);
+      if (dStart < 4.5) {
+        const dot = cand.dx * vx + cand.dz * vz;
+        if (dot > 0.6) {
+          const score = dot * 10 - dStart;
+          if (!best || score > best.score) best = { segIdx: i, dir: 1, score };
+        }
+      }
+      // Try entering cand from end (dir = -1)
+      const dEnd = Math.hypot(cand.bx - ex, cand.bz - ez);
+      if (dEnd < 4.5) {
+        const dot = -cand.dx * vx - cand.dz * vz;
+        if (dot > 0.6) {
+          const score = dot * 10 - dEnd;
+          if (!best || score > best.score) best = { segIdx: i, dir: -1, score };
+        }
+      }
+    }
+    return best ? { segIdx: best.segIdx, dir: best.dir } : null;
+  }
+
+  private respawnVehicleAtEntry(v: (typeof this.vehicles)[number]): void {
+    const isCar = v.kind === 'mobil';
+    const eligible = this.trafficSegments
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s }) => !isCar || s.allowCars);
+    const pool = eligible.length > 0 ? eligible : this.trafficSegments.map((s, idx) => ({ s, idx }));
+    if (pool.length === 0) return;
+
+    // Prefer segments other than the one the vehicle just exited, and prefer entry points outside immediate player proximity
+    const options: Array<{ idx: number; dir: 1 | -1; dist: number }> = [];
+    for (const { s, idx } of pool) {
+      if (pool.length > 1 && idx === v.segIdx) continue;
+      const dA = Math.hypot(s.ax - this.playerX, s.az - this.playerZ);
+      const dB = Math.hypot(s.bx - this.playerX, s.bz - this.playerZ);
+      options.push({ idx, dir: 1, dist: dA });
+      options.push({ idx, dir: -1, dist: dB });
+    }
+    if (options.length === 0) {
+      options.push({ idx: pool[0].idx, dir: v.dir, dist: 999 });
+    }
+    const farEnough = options.filter((o) => o.dist > 18);
+    const pickPool = farEnough.length > 0 ? farEnough : options;
+    const chosen = pickPool[Math.floor(Math.random() * pickPool.length)];
+    const seg = this.trafficSegments[chosen.idx];
+
+    v.segIdx = chosen.idx;
+    v.dir = chosen.dir;
+    v.t = chosen.dir === 1 ? 0 : 1;
+    v.exiting = false;
+    v.laneOffset = this.computeTrafficLaneOffset(seg, isCar, Math.floor(Math.random() * 4));
+    const vxDir = seg.dx * v.dir;
+    const vzDir = seg.dz * v.dir;
+    const leftX = vzDir;
+    const leftZ = -vxDir;
+    const px = seg.ax + (seg.bx - seg.ax) * v.t + leftX * v.laneOffset;
+    const pz = seg.az + (seg.bz - seg.az) * v.t + leftZ * v.laneOffset;
+    v.x = px;
+    v.z = pz;
+    v.yaw = Math.atan2(vxDir, vzDir);
+    v.group.position.set(px, 0, pz);
+    v.group.rotation.y = v.yaw;
+    v.hornCooldown = 0;
+    v.passSoundCooldown = 0.8 + Math.random() * 0.8;
   }
 
   private distPointToSegment(
