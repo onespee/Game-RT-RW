@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import { AssetsAndAnimationController } from './assetsAndAnimation';
+import {
+  type CinematicShotConfig,
+  type CinematicShotId,
+  computeCameraFov,
+  ControlsCameraCollisionController,
+  pointToSegmentDistSq,
+  type PolyCollider,
+} from './controlsCameraCollision';
 import { EnvironmentController } from './environmentController';
 import { GraphicsQualityController, PerfDebugStats } from './graphicsQuality';
-export type { PerfDebugStats };
+export type { CinematicShotConfig, CinematicShotId, PerfDebugStats };
 import type { HorizonDebugFrame } from './horizonTerrain';
 import {
   AdSlot,
@@ -209,91 +217,8 @@ export interface EngineStateSync {
   graphicsQuality?: GraphicsQuality;
 }
 
-interface BoxCollider {
-  kind: 'box';
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  allowRoadPass?: boolean;
-}
-
-interface PolyCollider {
-  kind: 'poly';
-  points: Array<{ x: number; z: number }>;
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  allowRoadPass?: boolean;
-}
-
-export type CinematicShotId =
-  | 'drone_orbit'
-  | 'drone_flyover'
-  | 'pan_horizontal'
-  | 'hero_push_in'
-  | 'pull_back_reveal'
-  | 'follow_side';
-
-export interface CinematicShotConfig {
-  active: boolean;
-  shot: CinematicShotId;
-  paused: boolean;
-  speed: number;
-  distance: number;
-  heightOffset: number;
-  lockAnchor: boolean;
-  yawOffset?: number;
-  snap?: boolean;
-  resetTime?: boolean;
-}
-
-type WorldCollider = BoxCollider | PolyCollider;
-
-function pointToSegmentDistSq(
-  px: number,
-  pz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number
-): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq < 1e-6) return (px - ax) * (px - ax) + (pz - az) * (pz - az);
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
-  const qx = ax + t * dx;
-  const qz = az + t * dz;
-  return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
-}
-
-function pointInPolygon(px: number, pz: number, poly: Array<{ x: number; z: number }>): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x;
-    const zi = poly[i].z;
-    const xj = poly[j].x;
-    const zj = poly[j].z;
-    const intersect = zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-// Pre-allocated math helpers (zero GC inside animation loop)
-const _vFwd = new THREE.Vector3();
-const _vRight = new THREE.Vector3();
-const _vMove = new THREE.Vector3();
+// Pre-allocated math helper (zero GC inside animation loop)
 const _vCamTarget = new THREE.Vector3();
-const _vCamDesired = new THREE.Vector3();
-const _groundRayOrigin = new THREE.Vector3();
-const _groundRayDir = new THREE.Vector3(0, -1, 0);
-const _groundBoxTmp = new THREE.Box3();
-const _groundNormalTmp = new THREE.Vector3();
-const _groundMatTmp = new THREE.Matrix4();
-const _groundInstMatTmp = new THREE.Matrix4();
 
 export class KampungEngine {
   private container: HTMLElement;
@@ -318,12 +243,11 @@ export class KampungEngine {
   private prevHorizonDebug = false;
   private graphics!: GraphicsQualityController;
   private assets!: AssetsAndAnimationController;
+  private controls!: ControlsCameraCollisionController;
   private isSoftwareGl: boolean;
   private isMobileDevice: boolean;
   private isLowRamMobile: boolean;
   private basePixelRatio = 1;
-  private baseFov = 54;
-  private currentFovOffset = 0;
   private playerMoveSpeedCurrent = 0;
   private playerTurnBank = 0;
   private clock = new THREE.Clock();
@@ -463,31 +387,7 @@ export class KampungEngine {
     life: number;
   }> = [];
 
-  private colliders: WorldCollider[] = [];
-  private walkableRoadSegs: Array<{
-    ax: number;
-    az: number;
-    bx: number;
-    bz: number;
-    width: number;
-    halfWidthSq: number;
-    minX: number;
-    maxX: number;
-    minZ: number;
-    maxZ: number;
-  }> = [];
   private buildingObjects: THREE.Object3D[] = [];
-  private walkableMeshes: THREE.Object3D[] = [];
-  private walkableSurfaces: Array<{
-    mesh: THREE.Object3D;
-    minX: number;
-    maxX: number;
-    minZ: number;
-    maxZ: number;
-    maxY: number;
-  }> = [];
-  private groundCandidates: THREE.Object3D[] = [];
-  private groundRaycaster = new THREE.Raycaster();
   private occlusionCandidates: THREE.Mesh[] = [];
   private occluders: Array<{
     root: THREE.Object3D;
@@ -507,7 +407,6 @@ export class KampungEngine {
   private ndc = new THREE.Vector2();
   private selectionRing: THREE.Mesh | null = null;
   private selectionRingTimer = 0;
-  private transformGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private transformPreview: {
     buildingId: string;
     origX: number;
@@ -553,61 +452,7 @@ export class KampungEngine {
   private playerZ = 4.5;
   private playerYaw = Math.PI;
   private walkTime = 0;
-  private camYaw = 0;
-  private camYawTarget = 0;
-  private camPitch = 0.42;
-  private camPitchTarget = 0.42;
-  private camPitchOffset = 0;
-  private camDist = 9.8;
-  private camDistTarget = 9.8;
-  private camMode: 'normal' | 'alley' = 'normal';
-  private titleOrbit = 0;
-  private charPreviewYaw = 0.2;
-  private charPreviewYawTarget = 0.2;
-  private charPreviewPitch = 0.08;
-  private charPreviewPitchTarget = 0.08;
-  private charPreviewDist = 3.85;
-  private charPreviewDistTarget = 3.85;
-  private charPreviewIdleTimer = 0;
-  private prevCharPreview = false;
-  private cinematic: {
-    active: boolean;
-    shot: CinematicShotId;
-    paused: boolean;
-    speed: number;
-    distance: number;
-    heightOffset: number;
-    lockAnchor: boolean;
-    anchorX: number;
-    anchorY: number;
-    anchorZ: number;
-    baseYaw: number;
-    yawOffset: number;
-    snapPending: boolean;
-    time: number;
-  } = {
-    active: false,
-    shot: 'drone_orbit',
-    paused: false,
-    speed: 1,
-    distance: 1,
-    heightOffset: 0,
-    lockAnchor: false,
-    anchorX: 0,
-    anchorY: 0,
-    anchorZ: 0,
-    baseYaw: 0,
-    yawOffset: 0,
-    snapPending: false,
-    time: 0,
-  };
   private resizeObserver: ResizeObserver | null = null;
-
-  // Inputs
-  private joyX = 0;
-  private joyY = 0;
-  private keys = new Set<string>();
-  private sprintHeld = false;
 
   // Combat & troublemaker state
   private punchTimer = 0;
@@ -792,12 +637,32 @@ export class KampungEngine {
 
     const initW = container.clientWidth || window.innerWidth || 390;
     const initH = container.clientHeight || window.innerHeight || 720;
-    this.baseFov = this.computeCameraFov(initW, initH);
+    const initBaseFov = computeCameraFov(initW, initH);
     this.camera = new THREE.PerspectiveCamera(
-      this.baseFov,
+      initBaseFov,
       initW / initH,
       0.2,
       2000
+    );
+    this.controls = new ControlsCameraCollisionController(
+      {
+        camera: this.camera,
+        domElement: this.renderer.domElement,
+        worldGroup: this.worldGroup,
+        getMap: () => this.map,
+        getScreenState: () => ({
+          screen: this.state.screen,
+          charPreview: Boolean(this.state.charPreview),
+        }),
+        getPlayerTransform: () => ({
+          x: this.playerX,
+          y: this.playerY,
+          z: this.playerZ,
+        }),
+        getTransformPreview: () => this.transformPreview,
+        getAdTransformPreview: () => this.adTransformPreview,
+      },
+      initBaseFov
     );
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -1042,17 +907,9 @@ export class KampungEngine {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.container);
     }
-    window.addEventListener('keydown', this.handleKeyDown);
-    window.addEventListener('keyup', this.handleKeyUp);
-    window.addEventListener('blur', this.handleWindowBlur);
+    this.controls.attachWindowListeners();
 
     this.tick();
-  }
-
-  private computeCameraFov(w: number, h: number): number {
-    const aspect = w / Math.max(1, h);
-    if (aspect >= 1) return 50;
-    return THREE.MathUtils.clamp(52 + (1 - aspect) * 12, 52, 60);
   }
 
   private handleContextLost = (e: Event) => {
@@ -1069,10 +926,7 @@ export class KampungEngine {
     const w = this.container.clientWidth || window.innerWidth || 390;
     const h = this.container.clientHeight || window.innerHeight || 720;
     if (w <= 0 || h <= 0) return;
-    this.camera.aspect = w / h;
-    this.baseFov = this.computeCameraFov(w, h);
-    this.camera.fov = this.baseFov + this.currentFovOffset;
-    this.camera.updateProjectionMatrix();
+    this.controls.updateFovOnResize(w, h);
     const clampedPr = this.graphics.getTargetPixelRatio();
     this.renderer.setPixelRatio(clampedPr);
     this.renderer.setSize(w, h);
@@ -1083,41 +937,12 @@ export class KampungEngine {
     this.graphics.setGraphicsQuality(quality, isManual);
   }
 
-  private handleKeyDown = (e: KeyboardEvent) => {
-    const target = e.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-    ) {
-      return;
-    }
-    const k = e.key.toLowerCase();
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-      e.preventDefault();
-    }
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
-      this.keys.add(k);
-    }
-  };
-
-  private handleKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.key.toLowerCase());
-  };
-
-  private handleWindowBlur = () => {
-    this.keys.clear();
-    this.joyX = 0;
-    this.joyY = 0;
-    this.sprintHeld = false;
-  };
-
   public setJoystick(x: number, y: number) {
-    this.joyX = x;
-    this.joyY = y;
+    this.controls.setJoystick(x, y);
   }
 
   public setSprint(active: boolean) {
-    this.sprintHeld = active;
+    this.controls.setSprint(active);
   }
 
   public triggerPunch() {
@@ -1252,75 +1077,19 @@ export class KampungEngine {
   }
 
   public rotateCamera(deltaYaw: number, deltaPitch: number) {
-    if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewYawTarget -= deltaYaw * 0.011;
-      this.charPreviewPitchTarget = THREE.MathUtils.clamp(
-        this.charPreviewPitchTarget + deltaPitch * 0.0045,
-        -0.18,
-        0.52
-      );
-      this.charPreviewIdleTimer = 4.5;
-      return;
-    }
-    if (this.cinematic.active) {
-      this.cinematic.baseYaw -= deltaYaw * 0.0085;
-      this.cinematic.heightOffset = THREE.MathUtils.clamp(
-        this.cinematic.heightOffset + deltaPitch * 0.04,
-        -1.5,
-        45
-      );
-      return;
-    }
-    // Smoothly damped camera orbit target for responsive, silky-smooth rotation
-    this.camYawTarget -= deltaYaw * 0.0115;
-    this.camPitchTarget = THREE.MathUtils.clamp(
-      this.camPitchTarget + deltaPitch * 0.0055,
-      0.2,
-      1.08
-    );
+    this.controls.rotateCamera(deltaYaw, deltaPitch);
   }
 
   public zoomCamera(deltaDist: number) {
-    if (this.state.screen === 'title' && this.state.charPreview) {
-      this.charPreviewDistTarget = THREE.MathUtils.clamp(
-        this.charPreviewDistTarget + deltaDist * 0.45,
-        1.85,
-        6.0
-      );
-      return;
-    }
-    if (this.cinematic.active) {
-      this.cinematic.distance = THREE.MathUtils.clamp(
-        this.cinematic.distance + deltaDist * 0.08,
-        0.5,
-        3.5
-      );
-      return;
-    }
-    const activeFocus = this.transformPreview?.focusDist ?? this.adTransformPreview?.focusDist;
-    const maxDist = activeFocus ? Math.max(38, activeFocus * 2.4) : 26.0;
-    const minDist = activeFocus ? 5.5 : 4.8;
-    this.camDistTarget = THREE.MathUtils.clamp(this.camDistTarget + deltaDist, minDist, maxDist);
-    if (this.transformPreview) {
-      this.transformPreview.focusDist = this.camDistTarget;
-    } else if (this.adTransformPreview) {
-      this.adTransformPreview.focusDist = this.camDistTarget;
-    }
+    this.controls.zoomCamera(deltaDist);
   }
 
   public setCameraMode(mode: 'normal' | 'alley') {
-    this.camMode = mode;
-    if (mode === 'alley') {
-      this.camPitchTarget = 0.96;
-      this.camDistTarget = Math.max(this.camDistTarget, 12.8);
-    } else {
-      this.camPitchTarget = 0.42;
-      this.camDistTarget = 9.8;
-    }
+    this.controls.setCameraMode(mode);
   }
 
   public getCameraMode(): 'normal' | 'alley' {
-    return this.camMode;
+    return this.controls.getCameraMode();
   }
 
   public getCanvasElement(): HTMLCanvasElement {
@@ -1404,67 +1173,15 @@ export class KampungEngine {
   }
 
   public setCinematicMode(next: Partial<CinematicShotConfig> & { active: boolean }) {
-    const wasActive = this.cinematic.active;
-    const prevShot = this.cinematic.shot;
-    const prevLock = this.cinematic.lockAnchor;
-
-    this.cinematic.active = next.active;
-    if (next.shot) this.cinematic.shot = next.shot;
-    if (typeof next.paused === 'boolean') this.cinematic.paused = next.paused;
-    if (typeof next.speed === 'number' && Number.isFinite(next.speed)) {
-      this.cinematic.speed = THREE.MathUtils.clamp(next.speed, 0.25, 2.5);
-    }
-    if (typeof next.distance === 'number' && Number.isFinite(next.distance)) {
-      this.cinematic.distance = THREE.MathUtils.clamp(next.distance, 0.5, 3.5);
-    }
-    if (typeof next.heightOffset === 'number' && Number.isFinite(next.heightOffset)) {
-      this.cinematic.heightOffset = THREE.MathUtils.clamp(next.heightOffset, -1.5, 45);
-    }
-    if (typeof next.lockAnchor === 'boolean') {
-      this.cinematic.lockAnchor = next.lockAnchor;
-    }
-    if (typeof next.yawOffset === 'number' && Number.isFinite(next.yawOffset)) {
-      this.cinematic.yawOffset = next.yawOffset;
-    }
-
-    if (next.active && !wasActive) {
-      this.cinematic.baseYaw = this.camYaw;
-      if (typeof next.yawOffset !== 'number') this.cinematic.yawOffset = 0;
-      this.cinematic.anchorX = this.playerX;
-      this.cinematic.anchorY = this.playerY;
-      this.cinematic.anchorZ = this.playerZ;
-      this.cinematic.time = 0;
-    } else if (next.active && (next.resetTime || (next.shot && next.shot !== prevShot))) {
-      this.cinematic.time = 0;
-    }
-
-    if (next.active && next.snap) {
-      this.cinematic.snapPending = true;
-    }
-    if (!next.active) {
-      this.cinematic.yawOffset = 0;
-      this.cinematic.snapPending = false;
-    }
-
-    if (next.active && next.lockAnchor && !prevLock) {
-      this.cinematic.anchorX = this.playerX;
-      this.cinematic.anchorY = this.playerY;
-      this.cinematic.anchorZ = this.playerZ;
-    }
+    this.controls.setCinematicMode(next);
   }
 
   public restartCinematicShot() {
-    this.cinematic.time = 0;
-    if (!this.cinematic.lockAnchor) {
-      this.cinematic.baseYaw = this.camYaw;
-    }
+    this.controls.restartCinematicShot();
   }
 
   public lockCinematicAnchorToPlayer() {
-    this.cinematic.anchorX = this.playerX;
-    this.cinematic.anchorY = this.playerY;
-    this.cinematic.anchorZ = this.playerZ;
-    this.cinematic.baseYaw = this.camYaw;
+    this.controls.lockCinematicAnchorToPlayer();
   }
 
   private isFlatSurfaceTarget(id: string): boolean {
@@ -1836,10 +1553,10 @@ export class KampungEngine {
 
     const footprintSpan = Math.max(width, depth, height * 0.9);
     const focusDist = THREE.MathUtils.clamp(footprintSpan * 1.9 + 8.5, 13.5, 36.0);
-    const prevCamDistTarget = this.camDistTarget;
-    const prevCamPitch = this.camPitchTarget;
-    this.camDistTarget = focusDist;
-    this.camPitchTarget = Math.max(this.camPitchTarget, 0.58);
+    const prevCamDistTarget = this.controls.camDistTarget;
+    const prevCamPitch = this.controls.camPitchTarget;
+    this.controls.camDistTarget = focusDist;
+    this.controls.camPitchTarget = Math.max(this.controls.camPitchTarget, 0.58);
 
     this.transformPreview = {
       buildingId: input.buildingId,
@@ -1940,8 +1657,8 @@ export class KampungEngine {
 
     this.scene.remove(tp.guideGroup);
     disposeNonSharedResources(tp.guideGroup);
-    this.camDistTarget = tp.prevCamDistTarget;
-    this.camPitchTarget = tp.prevCamPitch;
+    this.controls.camDistTarget = tp.prevCamDistTarget;
+    this.controls.camPitchTarget = tp.prevCamPitch;
   }
 
   private buildAdGuideGroup(width: number): {
@@ -2015,11 +1732,11 @@ export class KampungEngine {
     guideGroup.rotation.y = safeSlot.rotY;
     this.scene.add(guideGroup);
 
-    const prevCamDistTarget = this.camDistTarget;
-    const prevCamPitch = this.camPitchTarget;
+    const prevCamDistTarget = this.controls.camDistTarget;
+    const prevCamPitch = this.controls.camPitchTarget;
     const focusDist = Math.max(10.5, Math.min(26, safeSlot.width * 1.9 + 6));
-    this.camDistTarget = focusDist;
-    this.camPitchTarget = 0.42;
+    this.controls.camDistTarget = focusDist;
+    this.controls.camPitchTarget = 0.42;
 
     this.adTransformPreview = {
       slot: safeSlot,
@@ -2108,30 +1825,16 @@ export class KampungEngine {
       }
     }
 
-    this.camDistTarget = ap.prevCamDistTarget;
-    this.camPitchTarget = ap.prevCamPitch;
+    this.controls.camDistTarget = ap.prevCamDistTarget;
+    this.controls.camPitchTarget = ap.prevCamPitch;
   }
 
   public screenPointToGround(clientX: number, clientY: number): { x: number; z: number } | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.near = 0;
-    this.raycaster.far = Infinity;
-    this.raycaster.setFromCamera(this.ndc, this.camera);
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.transformGroundPlane, hit)) return null;
-    if (!Number.isFinite(hit.x) || !Number.isFinite(hit.z)) return null;
-    return { x: hit.x, z: hit.z };
+    return this.controls.screenPointToGround(clientX, clientY);
   }
 
   public getCameraPlanarBasis(): { fwdX: number; fwdZ: number; rightX: number; rightZ: number } {
-    const fwdX = -Math.sin(this.camYaw);
-    const fwdZ = -Math.cos(this.camYaw);
-    const rightX = Math.cos(this.camYaw);
-    const rightZ = -Math.sin(this.camYaw);
-    return { fwdX, fwdZ, rightX, rightZ };
+    return this.controls.getCameraPlanarBasis();
   }
 
   private getRoadWidthMultiplier(kind: string, isScaled: boolean): number {
@@ -2563,21 +2266,9 @@ export class KampungEngine {
       next.phoneOpen ||
       Boolean(next.modalOpen);
     if (nowFrozen) {
-      this.joyX = 0;
-      this.joyY = 0;
-      this.sprintHeld = false;
+      this.controls.resetInputs();
     }
-    const enteringCharPreview = Boolean(next.charPreview) && !this.prevCharPreview;
-    this.prevCharPreview = Boolean(next.charPreview);
-    if (enteringCharPreview) {
-      this.charPreviewYaw = 0.2;
-      this.charPreviewYawTarget = 0.2;
-      this.charPreviewPitch = 0.08;
-      this.charPreviewPitchTarget = 0.08;
-      this.charPreviewDist = 3.85;
-      this.charPreviewDistTarget = 3.85;
-      this.charPreviewIdleTimer = 1.6;
-    }
+    this.controls.syncCharPreviewState(Boolean(next.charPreview));
     this.state = { ...next };
     if (next.graphicsQuality && next.graphicsQuality !== this.graphics.graphicsQuality) {
       this.setGraphicsQuality(next.graphicsQuality);
@@ -2669,8 +2360,7 @@ export class KampungEngine {
     this.playerX = 0;
     this.playerZ = 4.5;
     this.playerYaw = Math.PI;
-    this.camYaw = 0;
-    this.camYawTarget = 0;
+    this.controls.resetCameraYaw();
     this.ensurePlayerUnstuck(true);
     this.playerY = this.sampleWalkableGroundY(this.playerX, this.playerZ, 0, 0.8);
     if (this.playerRig) {
@@ -3088,50 +2778,11 @@ export class KampungEngine {
   }
 
   private rebuildWalkableIndex() {
-    this.worldGroup.updateMatrixWorld(true);
-    this.walkableSurfaces = [];
-    for (let i = 0; i < this.walkableMeshes.length; i++) {
-      const mesh = this.walkableMeshes[i];
-      _groundBoxTmp.setFromObject(mesh);
-      if (!Number.isFinite(_groundBoxTmp.min.x) || !Number.isFinite(_groundBoxTmp.max.x)) continue;
-      this.walkableSurfaces.push({
-        mesh,
-        minX: _groundBoxTmp.min.x - 0.12,
-        maxX: _groundBoxTmp.max.x + 0.12,
-        minZ: _groundBoxTmp.min.z - 0.12,
-        maxZ: _groundBoxTmp.max.z + 0.12,
-        maxY: _groundBoxTmp.max.y,
-      });
-    }
+    this.controls.rebuildWalkableIndex();
   }
 
   private registerCampusWalkableMeshes(root: THREE.Object3D, baseY: number) {
-    root.updateMatrixWorld(true);
-    let added = false;
-    root.traverse((child) => {
-      if (!(child instanceof THREE.Mesh) || child instanceof THREE.Sprite) return;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      if (mats.length > 0 && mats.every((m) => m && m.transparent && m.opacity < 0.85)) return;
-      _groundBoxTmp.setFromObject(child);
-      if (!Number.isFinite(_groundBoxTmp.min.y) || !Number.isFinite(_groundBoxTmp.max.y)) return;
-      const relMinY = _groundBoxTmp.min.y - baseY;
-      const relMaxY = _groundBoxTmp.max.y - baseY;
-      const spanXZ = Math.max(
-        _groundBoxTmp.max.x - _groundBoxTmp.min.x,
-        _groundBoxTmp.max.z - _groundBoxTmp.min.z
-      );
-      // Include low slabs/plazas/steps and wide ground meshes combined with walls
-      if (relMinY <= 1.8 && (relMaxY <= 2.8 || (spanXZ >= 10 && relMinY <= 0.9))) {
-        child.userData.__campusFloor = true;
-        if (!this.walkableMeshes.includes(child)) {
-          this.walkableMeshes.push(child);
-          added = true;
-        }
-      }
-    });
-    if (added) {
-      this.rebuildWalkableIndex();
-    }
+    this.controls.registerCampusWalkableMeshes(root, baseY);
   }
 
   private sampleWalkableGroundY(
@@ -3140,51 +2791,7 @@ export class KampungEngine {
     currentY: number,
     maxStepUp = 0.4
   ): number {
-    const surfaces = this.walkableSurfaces;
-    if (surfaces.length === 0) return 0;
-
-    const candidates = this.groundCandidates;
-    candidates.length = 0;
-    const maxAllowedY = currentY + maxStepUp;
-    const maxCampusAllowedY = Math.max(maxAllowedY, Math.min(2.2, currentY + 1.5));
-    for (let i = 0; i < surfaces.length; i++) {
-      const s = surfaces[i];
-      if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
-        candidates.push(s.mesh);
-      }
-    }
-    if (candidates.length === 0) return 0;
-
-    _groundRayOrigin.set(x, Math.max(currentY, 0) + 2.5, z);
-    this.groundRaycaster.set(_groundRayOrigin, _groundRayDir);
-    this.groundRaycaster.near = 0.05;
-    this.groundRaycaster.far = Math.max(6.5, _groundRayOrigin.y + 2.0);
-    const hits = this.groundRaycaster.intersectObjects(candidates, false);
-    this.groundRaycaster.near = 0;
-    this.groundRaycaster.far = Infinity;
-
-    let bestY = -Infinity;
-    for (let i = 0; i < hits.length; i++) {
-      const hit = hits[i];
-      const py = hit.point.y;
-      const isCampusFloor = Boolean(hit.object.userData?.__campusFloor);
-      const limitY = isCampusFloor ? maxCampusAllowedY : maxAllowedY;
-      if (py > limitY || py <= bestY) continue;
-      if (isCampusFloor && hit.face) {
-        _groundNormalTmp.copy(hit.face.normal);
-        if (hit.object instanceof THREE.InstancedMesh && hit.instanceId !== undefined) {
-          hit.object.getMatrixAt(hit.instanceId, _groundInstMatTmp);
-          _groundMatTmp.multiplyMatrices(hit.object.matrixWorld, _groundInstMatTmp);
-          _groundNormalTmp.transformDirection(_groundMatTmp);
-        } else {
-          _groundNormalTmp.transformDirection(hit.object.matrixWorld);
-        }
-        // Only treat horizontal floors, courtyards, plazas, and stairs/ramps as walkable ground
-        if (Math.abs(_groundNormalTmp.y) < 0.65) continue;
-      }
-      bestY = py;
-    }
-    return bestY > -Infinity ? bestY : 0;
+    return this.controls.sampleWalkableGroundY(x, z, currentY, maxStepUp);
   }
 
   private updateExteriorLights(dt: number) {
@@ -3281,35 +2888,8 @@ export class KampungEngine {
     }
     this.clearGroup(this.worldGroup);
     this.env.resetForWorldRebuild();
-    this.colliders = [];
-    this.walkableRoadSegs = [];
-    for (const rd of this.map.roads) {
-      if (rd.kind === 'saluran_air' || rd.kind === 'sungai' || rd.points.length < 2) continue;
-      const rdId = rd.id.startsWith('road_') ? rd.id : `road_${rd.id}`;
-      if (this.overrides[rdId]?.demolished) continue;
-      const width = rd.width || 4.0;
-      const hw = Math.max(3.5, width * 0.5 + 3.5);
-      const hwSq = hw * hw;
-      for (let i = 0; i < rd.points.length - 1; i++) {
-        const a = rd.points[i];
-        const b = rd.points[i + 1];
-        this.walkableRoadSegs.push({
-          ax: a.x,
-          az: a.z,
-          bx: b.x,
-          bz: b.z,
-          width,
-          halfWidthSq: hwSq,
-          minX: Math.min(a.x, b.x) - hw,
-          maxX: Math.max(a.x, b.x) + hw,
-          minZ: Math.min(a.z, b.z) - hw,
-          maxZ: Math.max(a.z, b.z) + hw,
-        });
-      }
-    }
+    this.controls.resetForWorldRebuild(this.map.roads, this.overrides);
     this.buildingObjects = [];
-    this.walkableMeshes = [];
-    this.walkableSurfaces = [];
     this.occluders = [];
     this.blockedSet.clear();
     this.npcRigs = [];
@@ -3361,7 +2941,7 @@ export class KampungEngine {
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
-    this.walkableMeshes.push(ground);
+    this.controls.walkableMeshes.push(ground);
 
     // Walkable roads & alleys from MapDataset upgraded by `jalan` level (Lv 1-3)
     const jalanLv = this.facilityLevels.jalan;
@@ -4008,7 +3588,7 @@ export class KampungEngine {
           const ribbonMesh = new THREE.Mesh(ribbonGeo, segMat);
           ribbonMesh.receiveShadow = true;
           roadGroup.add(ribbonMesh);
-          this.walkableMeshes.push(ribbonMesh);
+          this.controls.walkableMeshes.push(ribbonMesh);
         }
         for (let i = 0; i < r.points.length - 1; i++) {
           const a = r.points[i];
@@ -4060,7 +3640,7 @@ export class KampungEngine {
           seg.receiveShadow = true;
           roadGroup.add(seg);
           if (!isSungai && !isSaluran) {
-            this.walkableMeshes.push(seg);
+            this.controls.walkableMeshes.push(seg);
           }
         }
 
@@ -4181,7 +3761,7 @@ export class KampungEngine {
             deck.rotation.y = angle;
             deck.receiveShadow = true;
             roadGroup.add(deck);
-            this.walkableMeshes.push(deck);
+            this.controls.walkableMeshes.push(deck);
 
             if (len >= 1.5) {
               const curbStart = sp.cutStart ? sp.start : sp.start - 0.05;
@@ -4670,7 +4250,7 @@ export class KampungEngine {
         const apronMesh = new THREE.Mesh(apronGeo, this.hexPaving.material);
         apronMesh.receiveShadow = true;
         apronGroup.add(apronMesh);
-        this.walkableMeshes.push(apronMesh);
+        this.controls.walkableMeshes.push(apronMesh);
       }
       this.worldGroup.add(apronGroup);
     }
@@ -4760,7 +4340,7 @@ export class KampungEngine {
       };
       this.worldGroup.add(plaza);
       this.buildingObjects.push(plaza);
-      this.walkableMeshes.push(plaza);
+      this.controls.walkableMeshes.push(plaza);
     }
 
     // Track which landmark kinds were explicitly placed by user / Admin
@@ -5631,7 +5211,7 @@ export class KampungEngine {
       if (ov?.kind === 'jembatan' || ov?.kind === 'jembatan_penyeberangan') {
         obj.traverse((child) => {
           if (child instanceof THREE.Mesh && child.userData?.walkable) {
-            this.walkableMeshes.push(child);
+            this.controls.walkableMeshes.push(child);
           }
         });
       } else if (effectiveKind === 'unisma') {
@@ -5719,7 +5299,7 @@ export class KampungEngine {
       ) {
         if (ov?.kind === 'billboard') {
           // Narrow concrete monopole footing so players can walk smoothly past roadside billboards
-          this.colliders.push({
+          this.controls.colliders.push({
             kind: 'box',
             minX: b.cx - 0.78,
             maxX: b.cx + 0.78,
@@ -5728,7 +5308,7 @@ export class KampungEngine {
           });
         } else if (ov?.kind === 'pju') {
           // Narrow streetlamp pole footing
-          this.colliders.push({
+          this.controls.colliders.push({
             kind: 'box',
             minX: b.cx - 0.35,
             maxX: b.cx + 0.35,
@@ -5766,7 +5346,7 @@ export class KampungEngine {
             if (rp.z < pMinZ) pMinZ = rp.z;
             if (rp.z > pMaxZ) pMaxZ = rp.z;
           }
-          this.colliders.push({
+          this.controls.colliders.push({
             kind: 'poly',
             points: rotPts,
             minX: pMinX,
@@ -5889,7 +5469,7 @@ export class KampungEngine {
             ...initPoly,
             allowRoadPass: true,
           };
-          this.colliders.push(collider);
+          this.controls.colliders.push(collider);
 
           if (spec && spec.fitMode !== 'stretch' && !getCachedCatalogBaseSize(spec.url)) {
             const targetUrl = spec.url;
@@ -5897,7 +5477,7 @@ export class KampungEngine {
             const list = catalogColliderRefits.get(targetUrl) ?? [];
             list.push(() => {
               const baseSize = getCachedCatalogBaseSize(targetUrl);
-              if (!baseSize || !this.colliders.includes(collider)) return;
+              if (!baseSize || !this.controls.colliders.includes(collider)) return;
               const fitS = Math.min(edgeW / baseSize.x, targetH / baseSize.y, edgeD / baseSize.z);
               if (!Number.isFinite(fitS) || fitS <= 0) return;
               const nextPoly = computePolyForDims(
@@ -5913,7 +5493,7 @@ export class KampungEngine {
             catalogColliderRefits.set(targetUrl, list);
           }
         } else if (b.polygon.length >= 3) {
-          this.colliders.push({
+          this.controls.colliders.push({
             kind: 'poly',
             points: b.polygon,
             minX,
@@ -5922,7 +5502,7 @@ export class KampungEngine {
             maxZ,
           });
         } else {
-          this.colliders.push({ kind: 'box', minX, maxX, minZ, maxZ });
+          this.controls.colliders.push({ kind: 'box', minX, maxX, minZ, maxZ });
         }
       }
     }
@@ -6205,7 +5785,7 @@ export class KampungEngine {
         3.8,
         'rumah_pemain'
       );
-      this.colliders.push({
+      this.controls.colliders.push({
         kind: 'box',
         minX: A.rumah_pemain.x - 2.8,
         maxX: A.rumah_pemain.x + 2.8,
@@ -6291,7 +5871,7 @@ export class KampungEngine {
         4,
         'steam'
       );
-      this.colliders.push({
+      this.controls.colliders.push({
         kind: 'box',
         minX: A.warung_sri.x - 1.6,
         maxX: A.warung_sri.x + 1.6,
@@ -6322,7 +5902,7 @@ export class KampungEngine {
       this.attachExteriorBuildingLights(wmX, 0, wmZ, wmRotY, 5.8, 4.4, 3.6, 'warung_madura');
       wm.lampBulbs.forEach((m) => this.lampBulbMats.push(m));
       this.registerNightLightAnchor(wmX, 2.5, wmZ + 3.2, 0xfff4d6, 16, 1.5);
-      this.colliders.push({
+      this.controls.colliders.push({
         kind: 'box',
         minX: wmX - 2.9,
         maxX: wmX + 2.9,
@@ -6379,7 +5959,7 @@ export class KampungEngine {
         sp.position.set(A.musala.x, this.facilityLevels.musala >= 3 ? 11.2 : 8.2, A.musala.z);
         this.worldGroup.add(sp);
       }
-      this.colliders.push({
+      this.controls.colliders.push({
         kind: 'box',
         minX: A.musala.x - 2.6,
         maxX: A.musala.x + 2.6,
@@ -8194,8 +7774,8 @@ export class KampungEngine {
 
     // Active mission beacon + player GPS directional arrow (hidden during cinematic filming or no-label mode)
     const hideBeaconForClean =
-      this.cinematic.active || Boolean(this.state.hideBuildingLabels);
-    const hideArrowForClean = this.cinematic.active || Boolean(this.state.hideCharacterLabels);
+      this.controls.cinematic.active || Boolean(this.state.hideBuildingLabels);
+    const hideArrowForClean = this.controls.cinematic.active || Boolean(this.state.hideCharacterLabels);
     if (this.state.beaconTarget && this.state.screen === 'playing' && !hideBeaconForClean) {
       const tx = this.state.beaconTarget.x * this.worldScale;
       const tz = this.state.beaconTarget.z * this.worldScale;
@@ -8370,26 +7950,18 @@ export class KampungEngine {
         }
       }
 
-      let ix = this.joyX;
-      let iy = this.joyY;
-      if (this.keys.has('w') || this.keys.has('arrowup')) iy -= 1;
-      if (this.keys.has('s') || this.keys.has('arrowdown')) iy += 1;
-      if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;
-      if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
-
-      const mag = Math.hypot(ix, iy);
+      let { ix, iy, mag } = this.controls.readMovementInput();
       let targetSpeed = 0;
       let turnDiff = 0;
+      let moveVec: THREE.Vector3 | null = null;
       if (mag > 0.08 && this.slideTimer <= 0.14) {
         moving = true;
         ix /= Math.max(1, mag);
         iy /= Math.max(1, mag);
-        isSprinting = this.sprintHeld || this.keys.has('shift');
+        isSprinting = this.controls.isSprintInputActive();
 
         // Camera-relative ground direction
-        _vFwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-        _vRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-        _vMove.set(0, 0, 0).addScaledVector(_vFwd, -iy).addScaledVector(_vRight, ix).normalize();
+        moveVec = this.controls.computeCameraRelativeMove(ix, iy);
 
         // Guaranteed escape if player ever starts overlapping a building after map update
         if (this.collidersCheckSlide(this.playerX, this.playerZ)) {
@@ -8404,7 +7976,7 @@ export class KampungEngine {
           floodSlow *
           Math.min(1, mag);
 
-        const targetYaw = Math.atan2(_vMove.x, _vMove.z);
+        const targetYaw = Math.atan2(moveVec.x, moveVec.z);
         let diff = targetYaw - this.playerYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -8420,8 +7992,8 @@ export class KampungEngine {
         dt
       );
       if (this.playerMoveSpeedCurrent > 0.04 && this.slideTimer <= 0.14) {
-        const moveDirX = moving ? _vMove.x : Math.sin(this.playerYaw);
-        const moveDirZ = moving ? _vMove.z : Math.cos(this.playerYaw);
+        const moveDirX = moving && moveVec ? moveVec.x : Math.sin(this.playerYaw);
+        const moveDirZ = moving && moveVec ? moveVec.z : Math.cos(this.playerYaw);
         const nx = this.playerX + moveDirX * this.playerMoveSpeedCurrent * dt;
         const nz = this.playerZ + moveDirZ * this.playerMoveSpeedCurrent * dt;
         const canX = !this.collidersCheckSlide(nx, this.playerZ);
@@ -8468,235 +8040,23 @@ export class KampungEngine {
       this.lastWalkStepIdx = animRes.lastWalkStepIdx;
     }
 
-    // Smoothly damp camera orbit yaw/pitch/zoom targets for buttery motion
-    this.camYaw = THREE.MathUtils.damp(this.camYaw, this.camYawTarget, 18, dt);
-    this.camPitch = THREE.MathUtils.damp(this.camPitch, this.camPitchTarget, 16, dt);
-
-    // Camera choreography
-    if (this.state.screen === 'title' && this.state.charPreview) {
-      if (this.charPreviewIdleTimer > 0) {
-        this.charPreviewIdleTimer -= dt;
-      } else {
-        this.charPreviewYawTarget += dt * 0.1;
-      }
-      this.charPreviewYaw = THREE.MathUtils.damp(this.charPreviewYaw, this.charPreviewYawTarget, 14, dt);
-      this.charPreviewPitch = THREE.MathUtils.damp(this.charPreviewPitch, this.charPreviewPitchTarget, 14, dt);
-      this.charPreviewDist = THREE.MathUtils.damp(this.charPreviewDist, this.charPreviewDistTarget, 12, dt);
-      const angle = this.playerYaw + this.charPreviewYaw;
-      const dist = this.charPreviewDist;
-      const horiz = Math.cos(this.charPreviewPitch) * dist;
-      const cw = this.container.clientWidth || 390;
-      const ch = this.container.clientHeight || 720;
-      const isWideCharDock = cw / Math.max(1, ch) >= 1.25 && cw >= 640;
-      const lookY = isWideCharDock
-        ? THREE.MathUtils.lerp(1.06, 0.92, THREE.MathUtils.clamp((dist - 1.9) / 3.0, 0, 1))
-        : THREE.MathUtils.lerp(1.08, 0.56, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1));
-      const camY = Math.max(
-        0.72,
-        THREE.MathUtils.lerp(1.42, 1.38, THREE.MathUtils.clamp((dist - 1.9) / 2.0, 0, 1)) +
-          Math.sin(this.charPreviewPitch) * dist
-      );
-      const rightOffset = isWideCharDock ? Math.min(0.85, dist * 0.18) : 0;
-      const rightX = Math.cos(angle);
-      const rightZ = -Math.sin(angle);
-      _vCamDesired.set(
-        this.playerX + Math.sin(angle) * horiz + rightX * rightOffset,
-        camY,
-        this.playerZ + Math.cos(angle) * horiz + rightZ * rightOffset
-      );
-      _vCamTarget.set(
-        this.playerX + rightX * rightOffset,
-        lookY,
-        this.playerZ + rightZ * rightOffset
-      );
-      this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 10));
-      this.camera.lookAt(_vCamTarget);
-    } else if (this.state.screen === 'title') {
-      this.titleOrbit += dt * 0.12;
-      const dist = 4.6;
-      _vCamDesired.set(
-        this.playerX + Math.sin(this.titleOrbit) * dist,
-        1.95,
-        this.playerZ + Math.cos(this.titleOrbit) * dist
-      );
-      _vCamTarget.set(this.playerX, 0.45, this.playerZ);
-      this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 4));
-      this.camera.lookAt(_vCamTarget);
-    } else if (this.state.dialogueNpcId) {
-      const npc = this.npcRigs.find((n) => n.id === this.state.dialogueNpcId);
-      if (npc) {
-        const midX = (this.playerX + npc.x) / 2;
-        const midZ = (this.playerZ + npc.z) / 2;
-        const ang = Math.atan2(npc.x - this.playerX, npc.z - this.playerZ) + 0.85;
-        _vCamDesired.set(midX + Math.sin(ang) * 4.8, 2.55, midZ + Math.cos(ang) * 4.8);
-        _vCamTarget.set(midX, 1.35, midZ);
-        this.camera.position.lerp(_vCamDesired, Math.min(1, dt * 6));
-        this.camera.lookAt(_vCamTarget);
-      }
-    } else if (this.transformPreview) {
-      const tp = this.transformPreview;
-      this.camDist = THREE.MathUtils.damp(this.camDist, tp.focusDist, 10, dt);
-      const effectivePitch = THREE.MathUtils.clamp(this.camPitch, 0.3, 1.22);
-      const horiz = Math.cos(effectivePitch) * this.camDist;
-      const vert = Math.sin(effectivePitch) * this.camDist + 1.8;
-      _vCamDesired.set(
-        tp.curX + Math.sin(this.camYaw) * horiz,
-        vert,
-        tp.curZ + Math.cos(this.camYaw) * horiz
-      );
-      _vCamTarget.set(tp.curX, 1.0, tp.curZ);
-      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-10 * dt));
-      this.camera.lookAt(_vCamTarget);
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5);
-      tp.outlineMat.opacity = 0.72 + pulse * 0.28;
-      tp.fillMat.opacity = 0.09 + pulse * 0.09;
-    } else if (this.adTransformPreview) {
-      const ap = this.adTransformPreview;
-      this.camDist = THREE.MathUtils.damp(this.camDist, ap.focusDist, 10, dt);
-      const effectivePitch = THREE.MathUtils.clamp(this.camPitch, 0.22, 1.15);
-      const horiz = Math.cos(effectivePitch) * this.camDist;
-      const vert = Math.sin(effectivePitch) * this.camDist + Math.max(1.2, (ap.slot.y ?? 3.6) * 0.45);
-      _vCamDesired.set(
-        ap.slot.x + Math.sin(this.camYaw) * horiz,
-        vert,
-        ap.slot.z + Math.cos(this.camYaw) * horiz
-      );
-      _vCamTarget.set(ap.slot.x, Math.max(1.4, ap.slot.y ?? 3.2), ap.slot.z);
-      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-10 * dt));
-      this.camera.lookAt(_vCamTarget);
-      ap.ringMat.opacity = 0.7 + 0.25 * Math.sin(elapsed * 4.2);
-    } else if (this.cinematic.active) {
-      const c = this.cinematic;
-      if (!c.paused) {
-        c.time += dt * c.speed;
-      }
-      const t = c.time;
-      const distMult = c.distance;
-      const altOff = c.heightOffset;
-      const fx = c.lockAnchor ? c.anchorX : this.playerX;
-      const fy = c.lockAnchor ? c.anchorY : this.playerY;
-      const fz = c.lockAnchor ? c.anchorZ : this.playerZ;
-      const baseYaw = c.baseYaw + c.yawOffset;
-      const fwdX = -Math.sin(baseYaw);
-      const fwdZ = -Math.cos(baseYaw);
-      const rightX = Math.cos(baseYaw);
-      const rightZ = -Math.sin(baseYaw);
-
-      let camX = fx;
-      let camY = fy + 6;
-      let camZ = fz + 12;
-      let lookX = fx;
-      let lookY = fy + 1.5;
-      let lookZ = fz;
-      let lerpSpeed = 6.5;
-
-      if (c.shot === 'drone_orbit') {
-        const ang = baseYaw + t * 0.42;
-        const r = 18 * distMult;
-        camX = fx + Math.sin(ang) * r;
-        camZ = fz + Math.cos(ang) * r;
-        camY = Math.max(2.0, fy + 8.5 + altOff + Math.sin(t * 0.55) * 1.4);
-        lookY = fy + 1.8 + Math.max(0, altOff * 0.12);
-        lerpSpeed = 8.0;
-      } else if (c.shot === 'drone_flyover') {
-        // Smooth 14-second sweeping flyover from high far front across the subject
-        const cycle = (t / 14) % 1;
-        const e = cycle < 0.5 ? 2 * cycle * cycle : 1 - Math.pow(-2 * cycle + 2, 2) / 2;
-        const along = THREE.MathUtils.lerp(48, -32, e) * distMult;
-        const side = Math.sin(e * Math.PI) * 10 * distMult;
-        camX = fx - fwdX * along + rightX * side;
-        camZ = fz - fwdZ * along + rightZ * side;
-        camY = Math.max(2.4, fy + THREE.MathUtils.lerp(24, 5.2, e) + altOff);
-        lookX = fx + fwdX * THREE.MathUtils.lerp(0, 6, e);
-        lookZ = fz + fwdZ * THREE.MathUtils.lerp(0, 6, e);
-        lookY = fy + THREE.MathUtils.lerp(2.2, 1.4, e);
-        lerpSpeed = 6.0;
-      } else if (c.shot === 'pan_horizontal') {
-        // Gimbal slider horizontal pan sweeping smoothly left <-> right
-        const sweep = Math.sin(t * 0.45);
-        const side = sweep * 22 * distMult;
-        const back = 18 * distMult;
-        camX = fx - fwdX * back + rightX * side;
-        camZ = fz - fwdZ * back + rightZ * side;
-        camY = Math.max(1.4, fy + 4.4 + altOff);
-        lookX = fx + rightX * (sweep * 2.2);
-        lookZ = fz + rightZ * (sweep * 2.2);
-        lookY = fy + 2.0 + Math.max(0, altOff * 0.1);
-        lerpSpeed = 7.5;
-      } else if (c.shot === 'hero_push_in') {
-        // Dramatic low-angle push-in toward subject (auto-resets every 10s)
-        const u = Math.min(1, (t % 10) / 8.8);
-        const e = 1 - Math.pow(1 - u, 3);
-        const back = THREE.MathUtils.lerp(18, 4.2, e) * distMult;
-        camX = fx - fwdX * back + rightX * Math.sin(e * Math.PI) * 1.4;
-        camZ = fz - fwdZ * back + rightZ * Math.sin(e * Math.PI) * 1.4;
-        camY = Math.max(0.85, fy + THREE.MathUtils.lerp(2.4, 1.45, e) + altOff);
-        lookY = fy + THREE.MathUtils.lerp(1.4, 1.85, e);
-        lerpSpeed = 7.5;
-      } else if (c.shot === 'pull_back_reveal') {
-        // Reveal shot pulling backward & upward from close-up to skyline (12s loop)
-        const u = Math.min(1, (t % 12) / 10.5);
-        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-        const back = THREE.MathUtils.lerp(3.8, 44, e) * distMult;
-        camX = fx - fwdX * back + rightX * Math.sin(e * Math.PI) * 4.5;
-        camZ = fz - fwdZ * back + rightZ * Math.sin(e * Math.PI) * 4.5;
-        camY = Math.max(1.2, fy + THREE.MathUtils.lerp(1.9, 22, e) + altOff);
-        lookY = fy + THREE.MathUtils.lerp(1.5, 2.6, e);
-        lerpSpeed = 6.5;
-      } else {
-        // Side tracking shot gliding beside the character/action
-        const sideDist = 9.5 * distMult;
-        const lead = 2.6 * distMult;
-        camX = fx + rightX * sideDist + fwdX * lead;
-        camZ = fz + rightZ * sideDist + fwdZ * lead;
-        camY = Math.max(1.3, fy + 2.8 + altOff + Math.sin(t * 0.65) * 0.25);
-        lookX = fx + fwdX * 1.6;
-        lookZ = fz + fwdZ * 1.6;
-        lookY = fy + 1.45;
-        lerpSpeed = 7.0;
-      }
-
-      _vCamDesired.set(camX, camY, camZ);
-      _vCamTarget.set(lookX, lookY, lookZ);
-      if (c.snapPending) {
-        this.camera.position.copy(_vCamDesired);
-        c.snapPending = false;
-      } else {
-        this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-lerpSpeed * dt));
-      }
-      this.camera.lookAt(_vCamTarget);
-    } else {
-      // Smoothly damped zoom distance + zero-lag orbit + gentle pitch lift when a wall blocks behind player
-      this.camDist = THREE.MathUtils.damp(this.camDist, this.camDistTarget, 12, dt);
-      const effectivePitch = THREE.MathUtils.clamp(this.camPitch + this.camPitchOffset, 0.22, 1.14);
-      const horiz = Math.cos(effectivePitch) * this.camDist;
-      const vert = Math.sin(effectivePitch) * this.camDist + 1.4;
-      _vCamDesired.set(
-        this.playerX + Math.sin(this.camYaw) * horiz,
-        vert + this.playerY,
-        this.playerZ + Math.cos(this.camYaw) * horiz
-      );
-      _vCamTarget.set(this.playerX, 1.35 + this.playerY, this.playerZ);
-      this.camera.position.lerp(_vCamDesired, 1 - Math.exp(-22 * dt));
-      this.camera.lookAt(_vCamTarget);
-    }
-
-    // Subtle dynamic FOV kick while sprinting (or smooth telephoto/wide film FOV in cinematic mode)
-    const desiredFovOffset = this.cinematic.active
-      ? this.cinematic.shot === 'drone_flyover' || this.cinematic.shot === 'pull_back_reveal'
-        ? 4.0
-        : this.cinematic.shot === 'hero_push_in' || this.cinematic.shot === 'pan_horizontal'
-          ? -5.5
-          : -1.5
-      : this.state.screen === 'playing' && !this.state.dialogueNpcId && moving && isSprinting
-        ? 3.2
-        : 0;
-    const nextFovOffset = THREE.MathUtils.damp(this.currentFovOffset, desiredFovOffset, 6.5, dt);
-    if (Math.abs(nextFovOffset - this.currentFovOffset) > 0.02) {
-      this.currentFovOffset = nextFovOffset;
-      this.camera.fov = this.baseFov + this.currentFovOffset;
-      this.camera.updateProjectionMatrix();
-    }
+    const dialogueNpc = this.state.dialogueNpcId
+      ? this.npcRigs.find((n) => n.id === this.state.dialogueNpcId) ?? null
+      : null;
+    this.controls.updateCameraChoreography(dt, elapsed, {
+      playerX: this.playerX,
+      playerY: this.playerY,
+      playerZ: this.playerZ,
+      playerYaw: this.playerYaw,
+      screen: this.state.screen,
+      charPreview: Boolean(this.state.charPreview),
+      dialogueNpcId: this.state.dialogueNpcId,
+      dialogueNpcPos: dialogueNpc ? { x: dialogueNpc.x, z: dialogueNpc.z } : null,
+      moving,
+      isSprinting,
+      containerWidth: this.container.clientWidth || 390,
+      containerHeight: this.container.clientHeight || 720,
+    });
 
     // Fade out any buildings caught between camera & player (X-Ray narrow alley visibility)
     const isBlocked = this.updateBuildingOcclusion(
@@ -8705,8 +8065,7 @@ export class KampungEngine {
         Boolean(this.state.charPreview)
     );
     this.updateIndoDetailLod(dt);
-    const desiredLift = isBlocked && this.camMode === 'normal' ? 0.26 : 0;
-    this.camPitchOffset = THREE.MathUtils.damp(this.camPitchOffset, desiredLift, 5, dt);
+    this.controls.updatePitchOffset(dt, isBlocked);
 
     // Emit prompt & throttled telemetry
     const prompt = this.findClosestPrompt();
@@ -8743,7 +8102,7 @@ export class KampungEngine {
       }
     }
 
-      this.graphics.updateDofFocus(dt, _vCamTarget);
+      this.graphics.updateDofFocus(dt, this.controls.vCamTarget);
 
       const useComposer = this.graphics.shouldRenderWithComposer();
       if (this.state.horizonDebug) {
@@ -8805,49 +8164,10 @@ export class KampungEngine {
   };
 
   private ensurePlayerUnstuck(preferRoad: boolean) {
-    if (!this.collidersCheckSlide(this.playerX, this.playerZ)) return;
-
-    // 1. Try snapping cleanly onto the closest free spot along a real OSM street/gang
-    if (preferRoad && this.map.roads.length > 0) {
-      let best: { dist: number; x: number; z: number } | null = null;
-      for (const road of this.map.roads) {
-        for (let i = 0; i < road.points.length - 1; i++) {
-          const a = road.points[i];
-          const b = road.points[i + 1];
-          for (let s = 0; s <= 4; s++) {
-            const t = s / 4;
-            const px = a.x + (b.x - a.x) * t;
-            const pz = a.z + (b.z - a.z) * t;
-            if (!this.collidersCheckSlide(px, pz)) {
-              const d = Math.hypot(px - this.playerX, pz - this.playerZ);
-              if (!best || d < best.dist) best = { dist: d, x: px, z: pz };
-            }
-          }
-        }
-      }
-      if (best) {
-        this.playerX = best.x;
-        this.playerZ = best.z;
-        return;
-      }
-    }
-
-    // 2. Spiral search outward to guarantee player never stays trapped even inside huge landmarks
-    const maxSearchRadius = Math.min(180, Math.max(40, this.map.radius * 0.6));
-    let radius = 0.8;
-    while (radius <= maxSearchRadius) {
-      const steps = 16;
-      for (let i = 0; i < steps; i++) {
-        const ang = (i / steps) * Math.PI * 2;
-        const cx = this.playerX + Math.cos(ang) * radius;
-        const cz = this.playerZ + Math.sin(ang) * radius;
-        if (!this.collidersCheckSlide(cx, cz)) {
-          this.playerX = cx;
-          this.playerZ = cz;
-          return;
-        }
-      }
-      radius += radius < 28 ? 1.0 : 3.5;
+    const pos = this.controls.findUnstuckPosition(this.playerX, this.playerZ, preferRoad);
+    if (pos) {
+      this.playerX = pos.x;
+      this.playerZ = pos.z;
     }
   }
 
@@ -8856,68 +8176,15 @@ export class KampungEngine {
     pz: number,
     maxDist: number
   ): { x: number; z: number; dist: number } | null {
-    const segs = this.walkableRoadSegs;
-    const maxDistSq = maxDist * maxDist;
-    let bestScore = Infinity;
-    let bestDistSq = maxDistSq;
-    let bestX = 0;
-    let bestZ = 0;
-    let found = false;
-    for (let i = 0; i < segs.length; i++) {
-      const s = segs[i];
-      const dx = s.bx - s.ax;
-      const dz = s.bz - s.az;
-      const lenSq = dx * dx + dz * dz;
-      const t =
-        lenSq < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - s.ax) * dx + (pz - s.az) * dz) / lenSq));
-      const qx = s.ax + t * dx;
-      const qz = s.az + t * dz;
-      const dSq = (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
-      if (dSq > maxDistSq) continue;
-      // Favor wider main roads over narrow kampung alleys behind a campus footprint
-      const dist = Math.sqrt(dSq);
-      const weight = s.width >= 5.5 ? 0.6 : s.width >= 4.2 ? 0.85 : 1.0;
-      const score = dist * weight;
-      if (score < bestScore) {
-        bestScore = score;
-        bestDistSq = dSq;
-        bestX = qx;
-        bestZ = qz;
-        found = true;
-      }
-    }
-    return found ? { x: bestX, z: bestZ, dist: Math.sqrt(bestDistSq) } : null;
+    return this.controls.findNearestRoadPoint(px, pz, maxDist);
   }
 
   private isPointOnWalkableRoad(x: number, z: number): boolean {
-    const segs = this.walkableRoadSegs;
-    for (let i = 0; i < segs.length; i++) {
-      const s = segs[i];
-      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
-      if (pointToSegmentDistSq(x, z, s.ax, s.az, s.bx, s.bz) <= s.halfWidthSq) return true;
-    }
-    return false;
+    return this.controls.isPointOnWalkableRoad(x, z);
   }
 
   private collidersCheckSlide(x: number, z: number) {
-    const pad = 0.34;
-    if (Math.abs(x) > this.map.radius - 1 || Math.abs(z) > this.map.radius - 1) return true;
-    const padSq = pad * pad;
-    return this.colliders.some((c) => {
-      if (x + pad < c.minX || x - pad > c.maxX || z + pad < c.minZ || z - pad > c.maxZ) {
-        return false;
-      }
-      if (c.allowRoadPass && this.isPointOnWalkableRoad(x, z)) return false;
-      if (c.kind === 'box') return true;
-      if (pointInPolygon(x, z, c.points)) return true;
-      const pts = c.points;
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i];
-        const b = pts[(i + 1) % pts.length];
-        if (pointToSegmentDistSq(x, z, a.x, a.z, b.x, b.z) < padSq) return true;
-      }
-      return false;
-    });
+    return this.controls.collidersCheckSlide(x, z);
   }
 
   private afterDraw(cb: () => void) {
@@ -8955,9 +8222,7 @@ export class KampungEngine {
     window.removeEventListener('orientationchange', this.handleResize);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    window.removeEventListener('keydown', this.handleKeyDown);
-    window.removeEventListener('keyup', this.handleKeyUp);
-    window.removeEventListener('blur', this.handleWindowBlur);
+    this.controls.detachWindowListeners();
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.playerRig?.disposeExternal?.();
