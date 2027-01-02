@@ -75,6 +75,12 @@ import {
   IBU_HIJAB_OPTIONS,
   IBU_SHOES_OPTIONS,
   IBU_TOP_OPTIONS,
+  LAKI_BOTTOM_OPTIONS,
+  LAKI_COLOR_SLOTS,
+  LAKI_HAIR_OPTIONS,
+  LAKI_HEADWEAR_OPTIONS,
+  LAKI_SHOES_OPTIONS,
+  LAKI_TOP_OPTIONS,
   addCustomGlbAsAdmin,
   deleteCustomGlbAsAdmin,
   findPemudaKampungOrFirst,
@@ -92,6 +98,7 @@ import {
   resolveBapakParts,
   resolveCustomPartsForGlb,
   resolveIbuParts,
+  resolveLakiParts,
   subscribeCustomGlbList,
   updateCustomGlbAsAdmin,
   type CustomGlbMeta,
@@ -332,6 +339,15 @@ export function TitleScreen({
         hair: 'kuncirdua',
         top: 'kaos',
         bottom: 'rok',
+        shoes: 'kets',
+      };
+    }
+    if (kind === 'laki') {
+      return {
+        headwear: 'tanpa',
+        hair: 'cepak',
+        top: 'kaos',
+        bottom: 'pendek',
         shoes: 'kets',
       };
     }
@@ -1894,6 +1910,145 @@ export function TitleScreen({
 
                               {ANAK_COLOR_SLOTS.filter(
                                 (slot) => !('hideWhenTop' in slot) || slot.hideWhenTop !== ap.baju
+                              ).map(({ field, label, swatches }) => {
+                                const activeHex = cp[field];
+                                return (
+                                  <div key={field} className="space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[9.5px] font-semibold text-white/65">
+                                        {label}
+                                      </span>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-mono text-[9px] text-white/45 uppercase">
+                                          {activeHex ?? 'ASLI'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => updateCustomParts({ [field]: null })}
+                                          className={`rounded border px-1.5 py-0.5 text-[8.5px] font-bold transition-colors ${
+                                            !activeHex
+                                              ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                              : 'border-white/15 bg-[#1e2733] text-white/75 hover:bg-[#263140]'
+                                          }`}
+                                        >
+                                          Asli
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {swatches.map((hex) => {
+                                        const selected = activeHex?.toLowerCase() === hex.toLowerCase();
+                                        return (
+                                          <button
+                                            key={hex}
+                                            type="button"
+                                            onClick={() => updateCustomParts({ [field]: hex })}
+                                            title={hex}
+                                            className={`h-5 w-5 rounded-full border transition-transform ${
+                                              selected
+                                                ? 'scale-110 border-[#f2b705] ring-2 ring-[#f2b705]/45'
+                                                : 'border-white/25 hover:scale-105'
+                                            }`}
+                                            style={{ backgroundColor: hex }}
+                                          />
+                                        );
+                                      })}
+                                      <label
+                                        title={`Pilih ${label.toLowerCase()} bebas`}
+                                        className="flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-white/30 bg-[#1e2733] text-[9px] font-bold text-white/80"
+                                      >
+                                        <input
+                                          type="color"
+                                          value={activeHex || swatches[0]}
+                                          onChange={(e) => updateCustomParts({ [field]: e.target.value })}
+                                          className="h-7 w-7 cursor-pointer border-0 bg-transparent p-0"
+                                        />
+                                      </label>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        }
+
+                        if (atlasKind === 'laki') {
+                          const lp = resolveLakiParts(cp);
+                          const renderOptRow = <T extends string>(
+                            label: string,
+                            options: ReadonlyArray<{ id: T; label: string }>,
+                            activeId: T,
+                            onPick: (id: T) => void
+                          ) => (
+                            <div className="space-y-1">
+                              <span className="text-[9.5px] font-semibold text-white/65">{label}</span>
+                              <div className="flex flex-wrap gap-1">
+                                {options.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => onPick(opt.id)}
+                                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                      activeId === opt.id
+                                        ? 'border-[#f2b705] bg-[#f2b705] text-[#12161c]'
+                                        : 'border-white/15 bg-[#1e2733] text-white/80 hover:bg-[#263140]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+
+                          return (
+                            <div className="space-y-2 rounded-xl border border-[#f2b705]/30 bg-[#141b24] p-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className="truncate text-[10.5px] font-bold text-[#fcd34d]">
+                                  Kustom {selectedCustomGlb.label || 'Anak Laki'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCustomParts({
+                                      headwear: 'tanpa',
+                                      hair: 'cepak',
+                                      top: 'kaos',
+                                      bottom: 'pendek',
+                                      shoes: 'kets',
+                                      shirtColor: null,
+                                      pantsColor: null,
+                                      hairColor: null,
+                                      shoeColor: null,
+                                      tongkatColor: null,
+                                      blangkonColor: null,
+                                    })
+                                  }
+                                  className="rounded border border-white/15 bg-[#1e2733] px-1.5 py-0.5 text-[9px] font-semibold text-white/75 hover:bg-[#263140]"
+                                >
+                                  Reset
+                                </button>
+                              </div>
+
+                              {renderOptRow('Tutup kepala', LAKI_HEADWEAR_OPTIONS, lp.kepala, (headwear) =>
+                                updateCustomParts({ headwear })
+                              )}
+                              {renderOptRow('Model rambut', LAKI_HAIR_OPTIONS, lp.rambut, (hair) =>
+                                updateCustomParts({ hair })
+                              )}
+                              {renderOptRow('Model baju', LAKI_TOP_OPTIONS, lp.baju, (top) =>
+                                updateCustomParts({ top })
+                              )}
+                              {renderOptRow('Model bawahan', LAKI_BOTTOM_OPTIONS, lp.bawah, (bottom) =>
+                                updateCustomParts({ bottom })
+                              )}
+                              {renderOptRow('Sepatu', LAKI_SHOES_OPTIONS, lp.sepatu, (shoes) =>
+                                updateCustomParts({ shoes })
+                              )}
+
+                              {LAKI_COLOR_SLOTS.filter(
+                                (slot) =>
+                                  !('onlyWhenHeadwear' in slot) || slot.onlyWhenHeadwear === lp.kepala
                               ).map(({ field, label, swatches }) => {
                                 const activeHex = cp[field];
                                 return (
