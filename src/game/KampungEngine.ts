@@ -71,11 +71,13 @@ import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
   buildIndonesianHouse,
   buildIndonesianRuko,
+  hashString,
   IndoInstanceCollector,
   IndoMaterialPool,
   pickHouseConfig,
   pickRukoConfig,
 } from './indoBuildings';
+import { LowPolyBuildingCollector, LowPolyBuildingPool } from './lowPolyBuildings';
 import {
   applyGapuraWidthsToMouths,
   buildContinuousGangRibbonGeo,
@@ -268,6 +270,7 @@ export class KampungEngine {
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private windowMatScales = new WeakMap<THREE.MeshStandardMaterial, number>();
   private indoMatPool!: IndoMaterialPool;
+  private lowPolyPool!: LowPolyBuildingPool;
   // Pooled & instanced exterior porch/gate/sign lights (17:30–05:30 schedule, minimal draw calls & GPU lights)
   private extGlowTex: THREE.CanvasTexture | null = null;
   private extBracketMat: THREE.MeshStandardMaterial | null = null;
@@ -675,6 +678,10 @@ export class KampungEngine {
         this.distPointToSegment(px, pz, ax, az, bx, bz),
     });
     this.indoMatPool = new IndoMaterialPool(this.textures, texAniso);
+    this.lowPolyPool = new LowPolyBuildingPool({
+      lowMem: this.isLowRamMobile,
+      maxAniso: texAniso,
+    });
     this.hexPaving = createHexPavingMaterial(this.isLowRamMobile ? Math.min(2, maxAniso) : Math.min(8, maxAniso), {
       lowMem: this.isLowRamMobile,
     });
@@ -2042,8 +2049,11 @@ export class KampungEngine {
     this.nightLightAnchors = [];
     this.nightPoolTimer = 0;
     this.lampBulbMats = [];
-    this.windowMats = [this.indoMatPool.windowGlassMat];
+    this.windowMats = [this.indoMatPool.windowGlassMat, ...this.lowPolyPool.windowEmissiveMats];
     this.windowMatScales.set(this.indoMatPool.windowGlassMat, 0.72);
+    for (const lpMat of this.lowPolyPool.windowEmissiveMats) {
+      this.windowMatScales.set(lpMat, 0.68);
+    }
     this.extLightAnchors = [];
     this.extPoolTimer = 0;
     this.extBatches.bracket.length = 0;
@@ -3504,6 +3514,7 @@ export class KampungEngine {
     >();
     const catalogColliderRefits = new Map<string, Array<() => void>>();
     const indoCollector = new IndoInstanceCollector();
+    const lowPolyCollector = new LowPolyBuildingCollector();
     const indoDetailDistSq = this.isLowRamMobile
       ? 26 * 26
       : this.isMobileDevice
@@ -3530,6 +3541,84 @@ export class KampungEngine {
       const poly0 = b.polygon[0];
       const poly1 = b.polygon[1];
       const buildingRotY = poly0 && poly1 ? -Math.atan2(poly1.z - poly0.z, poly1.x - poly0.x) : 0;
+
+      // Render uncustomized background map buildings as lightweight instanced low-poly facade boxes.
+      // As soon as a user builds, overrides, renames, or customizes a building (`ov`), it switches
+      // automatically to full 3D below (or stays empty when `ov.demolished` is true).
+      const isUncustomizedBackground =
+        !ov &&
+        !b.landmarkType &&
+        (!effectiveKind ||
+          effectiveKind === 'house' ||
+          effectiveKind === 'ruko' ||
+          effectiveKind === 'warung');
+      if (isUncustomizedBackground) {
+        const isRukoLike = effectiveKind === 'ruko' || effectiveKind === 'warung';
+        const fit = this.computeLotFitAndRoadFacing(b, buildingRotY, bw, bd);
+        const lpRiverY = this.getRiverElevateYForBuilding(b);
+        const lpH = isRukoLike
+          ? Math.max(5.8, Math.min(11.5, b.height || 6.8))
+          : Math.max(2.9, Math.min(4.8, b.height || 3.6));
+        const lpKind: BuildingKind = effectiveKind || 'house';
+        const lpLabel = b.name || (isRukoLike ? 'Ruko' : b.id);
+        lowPolyCollector.add({
+          id: b.id,
+          label: lpLabel,
+          kind: lpKind,
+          x: b.cx,
+          y: lpRiverY,
+          z: b.cz,
+          rotY: fit.rotY,
+          w: Math.max(2.8, Math.min(24, fit.w * 0.94)),
+          d: Math.max(2.8, Math.min(24, fit.d * 0.94)),
+          h: lpH,
+          category: isRukoLike ? 'ruko' : 'house',
+          seed: hashString(b.id),
+        });
+        if (lpRiverY > 0) {
+          const stiltsW = poly0 && poly1 ? Math.hypot(poly1.x - poly0.x, poly1.z - poly0.z) : bw;
+          const poly2 = b.polygon[2];
+          const stiltsD = poly1 && poly2 ? Math.hypot(poly2.x - poly1.x, poly2.z - poly1.z) : bd;
+          const stilts = buildRiverStiltsFoundation(stiltsW, stiltsD, lpRiverY);
+          stilts.position.set(b.cx, 0, b.cz);
+          stilts.rotation.y = buildingRotY;
+          stilts.userData.buildingId = b.id;
+          stilts.userData.targetLabel = lpLabel;
+          stilts.userData.targetKind = lpKind;
+          this.worldGroup.add(stilts);
+          this.buildingObjects.push(stilts);
+        }
+        if (b.name) {
+          const sprite = buildBuildingLabelSprite(
+            b.name,
+            effectiveKind === 'warung' ? '#fb923c' : isRukoLike ? '#38bdf8' : '#f2b705'
+          );
+          sprite.position.set(b.cx, Math.max(5.8, lpH + 2.8) + lpRiverY, b.cz);
+          this.worldGroup.add(sprite);
+        }
+        if (
+          Number.isFinite(minX) &&
+          Number.isFinite(maxX) &&
+          Number.isFinite(minZ) &&
+          Number.isFinite(maxZ) &&
+          Number.isFinite(b.cx) &&
+          Number.isFinite(b.cz)
+        ) {
+          if (b.polygon.length >= 3) {
+            this.controls.colliders.push({
+              kind: 'poly',
+              points: b.polygon,
+              minX,
+              maxX,
+              minZ,
+              maxZ,
+            });
+          } else {
+            this.controls.colliders.push({ kind: 'box', minX, maxX, minZ, maxZ });
+          }
+        }
+        continue;
+      }
 
       let obj: THREE.Group;
       let badgeColor = '#f2b705';
@@ -5563,6 +5652,12 @@ export class KampungEngine {
     this.flushExteriorLightInstances();
     const indoInsts = indoCollector.flushToGroup(this.worldGroup, this.indoMatPool);
     for (const im of indoInsts) this.buildingObjects.push(im);
+    const lowPolyInsts = lowPolyCollector.flushToGroup(
+      this.worldGroup,
+      this.lowPolyPool,
+      !this.isLowRamMobile && !this.isSoftwareGl
+    );
+    for (const im of lowPolyInsts) this.buildingObjects.push(im);
 
     // Freeze static world matrices & enforce frustum culling (skipping dynamic NPCs/fish/props)
     const dynamicNodes = new Set<THREE.Object3D>();
@@ -6543,6 +6638,7 @@ export class KampungEngine {
     this.graphics.dispose();
     this.textures.dispose();
     this.indoMatPool.dispose();
+    this.lowPolyPool.dispose();
     this.hexPaving.dispose();
     this.roadArrowTex?.dispose();
     this.extGlowTex?.dispose();
