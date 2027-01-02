@@ -90,8 +90,10 @@ import {
   getAvailablePasangWarnaSlots,
   getCustomHeadOptions,
   getCustomNodeOptions,
+  inferNpcRoleFromText,
   isCustomHijabNode,
   isCustomOpenOutfitNode,
+  isNpcOnlyCustomChar,
   loadCustomGlbList,
   replaceCustomGlbFileAsAdmin,
   resolveAnakParts,
@@ -101,6 +103,7 @@ import {
   resolveLakiParts,
   subscribeCustomGlbList,
   updateCustomGlbAsAdmin,
+  type CustomCharNpcRole,
   type CustomGlbMeta,
   type CustomGlbRotDeg,
 } from '../game/customCharacterStore';
@@ -234,20 +237,27 @@ export function TitleScreen({
   const [customGlbLoaded, setCustomGlbLoaded] = useState(false);
   const [customGlbLabelDraft, setCustomGlbLabelDraft] = useState('');
   const [newGlbLabelDraft, setNewGlbLabelDraft] = useState('');
-  const [customGlbBusy, setCustomGlbBusy] = useState<'add' | 'replace' | null>(null);
+  const [newGlbNpcRole, setNewGlbNpcRole] = useState<'player' | CustomCharNpcRole>('player');
+  const [npcReplaceTargetId, setNpcReplaceTargetId] = useState<string | null>(null);
+  const [npcRoleNotice, setNpcRoleNotice] = useState<string | null>(null);
+  const [customGlbBusy, setCustomGlbBusy] = useState<'add' | 'replace' | 'npc-replace' | null>(null);
   const [customGlbError, setCustomGlbError] = useState<string | null>(null);
   const [customGlbSavedNote, setCustomGlbSavedNote] = useState(false);
   const glbAddInputRef = useRef<HTMLInputElement | null>(null);
   const glbReplaceInputRef = useRef<HTMLInputElement | null>(null);
+  const glbNpcReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+
+  const playableCustomGlbList = customGlbList.filter((c) => !isNpcOnlyCustomChar(c));
+  const npcCustomGlbList = customGlbList.filter(isNpcOnlyCustomChar);
 
   const selectedCustomGlb: CustomGlbMeta | null =
     appearance.modelPreset === CUSTOM_GLB_PRESET_ID
       ? (appearance.customGlbId
-          ? customGlbList.find((c) => c.id === appearance.customGlbId) ??
-            findPemudaKampungOrFirst(customGlbList)
-          : findPemudaKampungOrFirst(customGlbList))
+          ? playableCustomGlbList.find((c) => c.id === appearance.customGlbId) ??
+            findPemudaKampungOrFirst(playableCustomGlbList)
+          : findPemudaKampungOrFirst(playableCustomGlbList))
       : null;
 
   useEffect(() => {
@@ -274,7 +284,7 @@ export function TitleScreen({
 
   useEffect(() => {
     if (!customGlbLoaded || appearance.modelPreset !== CUSTOM_GLB_PRESET_ID) return;
-    if (customGlbList.length === 0) {
+    if (playableCustomGlbList.length === 0) {
       const {
         modelPreset: _drop,
         customGlbId: _dropId,
@@ -291,9 +301,9 @@ export function TitleScreen({
     }
     const hasMatch =
       Boolean(appearance.customGlbId) &&
-      customGlbList.some((c) => c.id === appearance.customGlbId);
+      playableCustomGlbList.some((c) => c.id === appearance.customGlbId);
     if (!hasMatch) {
-      const target = findPemudaKampungOrFirst(customGlbList);
+      const target = findPemudaKampungOrFirst(playableCustomGlbList);
       if (target) {
         onAppearanceChange({
           ...appearance,
@@ -367,25 +377,71 @@ export function TitleScreen({
     };
   };
 
+  const showNpcNotice = (msg: string) => {
+    setNpcRoleNotice(msg);
+    window.setTimeout(() => {
+      setNpcRoleNotice((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  };
+
+  const fallbackFromPlayableList = (list: CustomGlbMeta[]) => {
+    const fallback = findPemudaKampungOrFirst(list);
+    if (fallback) {
+      onAppearanceChange({
+        ...appearance,
+        modelPreset: CUSTOM_GLB_PRESET_ID,
+        customGlbId: fallback.id,
+        customGlbRev: fallback.updatedAt,
+        customParts: buildDefaultCustomParts(fallback),
+      });
+    } else {
+      const {
+        modelPreset: _drop,
+        customGlbId: _dropId,
+        customGlbRev: _dropRev,
+        customParts: _dropParts,
+        ...rest
+      } = appearance;
+      void _drop;
+      void _dropId;
+      void _dropRev;
+      void _dropParts;
+      onAppearanceChange(rest);
+    }
+  };
+
   const handleAddCustomGlb = async (file: File | undefined) => {
     if (!file || !canManageCustomGlb || !adminToken) return;
     setCustomGlbError(null);
     setCustomGlbSavedNote(false);
     setCustomGlbBusy('add');
     try {
+      const effectiveNpcRole: CustomCharNpcRole | null =
+        newGlbNpcRole === 'player'
+          ? inferNpcRoleFromText(file.name, newGlbLabelDraft)
+          : newGlbNpcRole;
       const { character, characters } = await addCustomGlbAsAdmin(file, adminToken, {
         label: newGlbLabelDraft.trim() || undefined,
+        npcRole: effectiveNpcRole,
       });
+      clearCustomGlbCache();
       setCustomGlbList(characters);
       setNewGlbLabelDraft('');
-      setCustomGlbLabelDraft(character.label);
-      onAppearanceChange({
-        ...appearance,
-        modelPreset: CUSTOM_GLB_PRESET_ID,
-        customGlbId: character.id,
-        customGlbRev: character.updatedAt,
-        customParts: buildDefaultCustomParts(character),
-      });
+      setNewGlbNpcRole('player');
+      if (isNpcOnlyCustomChar(character)) {
+        showNpcNotice(
+          `"${character.label}" dipasang sebagai NPC ${character.npcRole === 'preman' ? 'Preman' : 'Maling'} (tidak bisa dipilih pemain).`
+        );
+      } else {
+        setCustomGlbLabelDraft(character.label);
+        onAppearanceChange({
+          ...appearance,
+          modelPreset: CUSTOM_GLB_PRESET_ID,
+          customGlbId: character.id,
+          customGlbRev: character.updatedAt,
+          customParts: buildDefaultCustomParts(character),
+        });
+      }
     } catch (err) {
       setCustomGlbError(
         err instanceof Error ? err.message : 'Gagal menambahkan file .glb.'
@@ -495,31 +551,96 @@ export function TitleScreen({
       const nextList = await deleteCustomGlbAsAdmin(selectedCustomGlb.id, adminToken);
       clearCustomGlbCache();
       setCustomGlbList(nextList);
-      if (nextList.length > 0) {
-        const fallback = findPemudaKampungOrFirst(nextList) ?? nextList[0];
-        onAppearanceChange({
-          ...appearance,
-          modelPreset: CUSTOM_GLB_PRESET_ID,
-          customGlbId: fallback.id,
-          customGlbRev: fallback.updatedAt,
-          customParts: buildDefaultCustomParts(fallback),
-        });
-      } else {
-        const {
-          modelPreset: _drop,
-          customGlbId: _dropId,
-          customGlbRev: _dropRev,
-          customParts: _dropParts,
-          ...rest
-        } = appearance;
-        void _drop;
-        void _dropId;
-        void _dropRev;
-        void _dropParts;
-        onAppearanceChange(rest);
-      }
+      fallbackFromPlayableList(nextList);
     } catch (err) {
       setCustomGlbError(err instanceof Error ? err.message : 'Gagal menghapus model.');
+    }
+  };
+
+  const handleChangeCustomGlbRole = async (
+    item: CustomGlbMeta,
+    nextRole: 'player' | CustomCharNpcRole
+  ) => {
+    if (!canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    try {
+      const { character, characters } = await updateCustomGlbAsAdmin(item.id, adminToken, {
+        npcRole: nextRole === 'player' ? null : nextRole,
+      });
+      clearCustomGlbCache();
+      setCustomGlbList(characters);
+      if (nextRole !== 'player') {
+        if (appearance.modelPreset === CUSTOM_GLB_PRESET_ID && appearance.customGlbId === item.id) {
+          fallbackFromPlayableList(characters);
+        }
+        showNpcNotice(
+          `"${character.label}" dipindahkan ke NPC ${nextRole === 'preman' ? 'Preman' : 'Maling'}.`
+        );
+      } else {
+        showNpcNotice(`"${character.label}" kini tersedia untuk dipilih pemain.`);
+      }
+    } catch (err) {
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengubah peran karakter.');
+    }
+  };
+
+  const handleReplaceNpcGlb = async (id: string | null, file: File | undefined) => {
+    if (!id || !file || !canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    setCustomGlbBusy('npc-replace');
+    try {
+      const { character, characters } = await replaceCustomGlbFileAsAdmin(id, file, adminToken);
+      clearCustomGlbCache();
+      setCustomGlbList(characters);
+      showNpcNotice(
+        `File NPC "${character.label}" diperbarui (${character.fileName}).`
+      );
+    } catch (err) {
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengganti file NPC .glb.');
+    } finally {
+      setCustomGlbBusy(null);
+      setNpcReplaceTargetId(null);
+      if (glbNpcReplaceInputRef.current) glbNpcReplaceInputRef.current.value = '';
+    }
+  };
+
+  const handleRotateNpcGlb = async (item: CustomGlbMeta) => {
+    if (!canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    try {
+      const nextRot = ((item.rotDeg + 90) % 360) as CustomGlbRotDeg;
+      const { characters } = await updateCustomGlbAsAdmin(item.id, adminToken, {
+        rotDeg: nextRot,
+      });
+      setCustomGlbList(characters);
+    } catch (err) {
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengubah arah model NPC.');
+    }
+  };
+
+  const handleHeightNpcGlb = async (item: CustomGlbMeta, targetHeight: number) => {
+    if (!canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    try {
+      const { characters } = await updateCustomGlbAsAdmin(item.id, adminToken, {
+        targetHeight,
+      });
+      setCustomGlbList(characters);
+    } catch (err) {
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal mengubah tinggi model NPC.');
+    }
+  };
+
+  const handleDeleteNpcGlb = async (item: CustomGlbMeta) => {
+    if (!canManageCustomGlb || !adminToken) return;
+    setCustomGlbError(null);
+    try {
+      const nextList = await deleteCustomGlbAsAdmin(item.id, adminToken);
+      clearCustomGlbCache();
+      setCustomGlbList(nextList);
+      showNpcNotice(`Model NPC "${item.label}" dihapus. Sementara kembali ke model bawaan.`);
+    } catch (err) {
+      setCustomGlbError(err instanceof Error ? err.message : 'Gagal menghapus model NPC.');
     }
   };
 
@@ -1423,7 +1544,7 @@ export function TitleScreen({
                           </span>
                         </button>
 
-                        {customGlbList.map((item) => {
+                        {playableCustomGlbList.map((item) => {
                           const active =
                             appearance.modelPreset === CUSTOM_GLB_PRESET_ID &&
                             selectedCustomGlb?.id === item.id;
@@ -2460,6 +2581,16 @@ export function TitleScreen({
                               void handleReplaceCustomGlb(file);
                             }}
                           />
+                          <input
+                            ref={glbNpcReplaceInputRef}
+                            type="file"
+                            accept=".glb,model/gltf-binary"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              void handleReplaceNpcGlb(npcReplaceTargetId, file);
+                            }}
+                          />
 
                           {/* Edit Currently Selected Custom Character */}
                           {selectedCustomGlb && (
@@ -2555,21 +2686,170 @@ export function TitleScreen({
                                 >
                                   Anak 1,3 m
                                 </button>
+                                <select
+                                  aria-label="Peran karakter"
+                                  value={selectedCustomGlb.npcRole ?? 'player'}
+                                  onChange={(e) =>
+                                    void handleChangeCustomGlbRole(
+                                      selectedCustomGlb,
+                                      e.target.value as 'player' | CustomCharNpcRole
+                                    )
+                                  }
+                                  className="h-7 rounded-lg border border-white/15 bg-[#1e2733] px-1.5 text-[9.5px] font-semibold text-white/90 focus:border-[#f2b705] focus:outline-none"
+                                >
+                                  <option value="player">Peran: Pemain</option>
+                                  <option value="preman">Jadikan NPC Preman</option>
+                                  <option value="maling">Jadikan NPC Maling</option>
+                                </select>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Dedicated NPC-only Troublemaker Models (Preman & Maling) */}
+                          {npcCustomGlbList.length > 0 && (
+                            <div className="space-y-1.5 rounded-xl border border-rose-400/35 bg-rose-950/20 p-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold text-rose-200">
+                                  NPC Khusus (Preman &amp; Maling)
+                                </span>
+                                <span className="text-[9px] text-rose-200/75">
+                                  Tidak tampil untuk pemain
+                                </span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {npcCustomGlbList.map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className="space-y-1 rounded-lg border border-white/10 bg-[#141b24]/90 p-1.5"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        <span
+                                          className={`shrink-0 rounded px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wide ${
+                                            item.npcRole === 'preman'
+                                              ? 'bg-orange-500/25 text-orange-200'
+                                              : 'bg-rose-500/25 text-rose-200'
+                                          }`}
+                                        >
+                                          NPC {item.npcRole === 'preman' ? 'Preman' : 'Maling'}
+                                        </span>
+                                        <span className="truncate text-[10px] font-bold text-white/90">
+                                          {item.label}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeleteNpcGlb(item)}
+                                        title={`Hapus NPC ${item.label}`}
+                                        className="flex h-5 shrink-0 items-center gap-1 rounded border border-rose-400/35 bg-rose-500/15 px-1.5 text-[8.5px] font-bold text-rose-200 hover:bg-rose-500/25"
+                                      >
+                                        <Trash2 className="h-2.5 w-2.5" />
+                                        <span>Hapus</span>
+                                      </button>
+                                    </div>
+                                    <p className="truncate text-[9px] text-white/65">
+                                      {item.fileName} · {formatGlbSize(item.sizeBytes)} ·{' '}
+                                      {item.clipNames.length > 0
+                                        ? `Animasi: ${item.clipNames.slice(0, 3).join(', ')}${item.clipNames.length > 3 ? '...' : ''}`
+                                        : 'Statis'}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={customGlbBusy !== null}
+                                        onClick={() => {
+                                          setNpcReplaceTargetId(item.id);
+                                          glbNpcReplaceInputRef.current?.click();
+                                        }}
+                                        className="flex h-6 items-center gap-1 rounded border border-white/15 bg-[#1e2733] px-1.5 text-[9px] font-semibold text-white/90 hover:bg-[#263140] disabled:opacity-50"
+                                      >
+                                        <Upload className="h-2.5 w-2.5 text-[#fcd34d]" />
+                                        <span>
+                                          {customGlbBusy === 'npc-replace' && npcReplaceTargetId === item.id
+                                            ? 'Mengganti...'
+                                            : 'Ganti File'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleRotateNpcGlb(item)}
+                                        className="flex h-6 items-center gap-1 rounded border border-white/15 bg-[#1e2733] px-1.5 text-[9px] font-semibold text-white/85 hover:bg-[#263140]"
+                                      >
+                                        <RotateCw className="h-2.5 w-2.5 text-[#fcd34d]" />
+                                        <span>{item.rotDeg}°</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleHeightNpcGlb(item, 1.65)}
+                                        className={`h-6 rounded border px-1.5 text-[9px] font-semibold ${
+                                          item.targetHeight >= 1.5
+                                            ? 'border-[#f2b705] bg-[#f2b705]/20 text-[#fcd34d]'
+                                            : 'border-white/15 bg-[#1e2733] text-white/75'
+                                        }`}
+                                      >
+                                        1,65 m
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleHeightNpcGlb(item, 1.3)}
+                                        className={`h-6 rounded border px-1.5 text-[9px] font-semibold ${
+                                          item.targetHeight < 1.5
+                                            ? 'border-[#f2b705] bg-[#f2b705]/20 text-[#fcd34d]'
+                                            : 'border-white/15 bg-[#1e2733] text-white/75'
+                                        }`}
+                                      >
+                                        1,3 m
+                                      </button>
+                                      <select
+                                        aria-label={`Ubah peran ${item.label}`}
+                                        value={item.npcRole ?? 'preman'}
+                                        onChange={(e) =>
+                                          void handleChangeCustomGlbRole(
+                                            item,
+                                            e.target.value as 'player' | CustomCharNpcRole
+                                          )
+                                        }
+                                        className="h-6 rounded border border-white/15 bg-[#1e2733] px-1 text-[9px] font-semibold text-white/90 focus:border-[#f2b705] focus:outline-none"
+                                      >
+                                        <option value="preman">NPC Preman</option>
+                                        <option value="maling">NPC Maling</option>
+                                        <option value="player">Jadikan Pemain</option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
                             </div>
                           )}
 
                           {/* Add Brand-New Custom Character (always visible to Admin) */}
                           <div className="space-y-1.5 rounded-xl border border-dashed border-[#f2b705]/40 bg-[#141b24] p-2">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <input
                                 type="text"
                                 maxLength={40}
                                 value={newGlbLabelDraft}
-                                onChange={(e) => setNewGlbLabelDraft(e.target.value)}
-                                placeholder="Label baru (mis. Pemudi Kampung)"
-                                className="h-8 min-w-0 flex-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setNewGlbLabelDraft(val);
+                                  const inferred = inferNpcRoleFromText(val);
+                                  if (inferred) setNewGlbNpcRole(inferred);
+                                }}
+                                placeholder="Label baru (mis. Preman / Maling / Pemudi)"
+                                className="h-8 min-w-[140px] flex-1 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] text-white placeholder-white/40 focus:border-[#f2b705] focus:outline-none"
                               />
+                              <select
+                                aria-label="Peran model baru"
+                                value={newGlbNpcRole}
+                                onChange={(e) =>
+                                  setNewGlbNpcRole(e.target.value as 'player' | CustomCharNpcRole)
+                                }
+                                className="h-8 shrink-0 rounded-lg border border-white/15 bg-[#1e2733] px-2 text-[10px] font-semibold text-white/90 focus:border-[#f2b705] focus:outline-none"
+                              >
+                                <option value="player">Pemain</option>
+                                <option value="preman">NPC Preman</option>
+                                <option value="maling">NPC Maling</option>
+                              </select>
                               <button
                                 type="button"
                                 disabled={customGlbBusy !== null}
@@ -2585,9 +2865,15 @@ export function TitleScreen({
                               </button>
                             </div>
                             <p className="text-[9.5px] leading-snug text-white/50">
-                              Khusus Admin ({customGlbList.length}/20): unggah <span className="font-mono text-white/70">.glb</span> (maks. 15 MB) sebagai kartu karakter baru tanpa menimpa yang sudah ada.
+                              Khusus Admin ({customGlbList.length}/20): pilih peran <strong className="text-white/75">NPC Preman</strong> atau <strong className="text-white/75">NPC Maling</strong> agar otomatis menggantikan NPC di game dan tidak bisa dipilih pemain.
                             </p>
                           </div>
+
+                          {npcRoleNotice && (
+                            <p className="rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2 py-1 text-[9.5px] font-medium text-emerald-200">
+                              {npcRoleNotice}
+                            </p>
+                          )}
 
                           {customGlbError && (
                             <p className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2 py-1 text-[9.5px] font-medium text-rose-200">

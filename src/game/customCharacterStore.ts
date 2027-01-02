@@ -1,4 +1,5 @@
 export type CustomGlbRotDeg = 0 | 90 | 180 | 270;
+export type CustomCharNpcRole = 'maling' | 'preman';
 
 export interface CustomGlbMeta {
   id: string;
@@ -12,6 +13,7 @@ export interface CustomGlbMeta {
   clipNames: string[];
   nodeNames: string[];
   materialNames: string[];
+  npcRole?: CustomCharNpcRole;
 }
 
 export const CUSTOM_GLB_PRESET_ID = 'custom_glb' as const;
@@ -927,6 +929,30 @@ function normalizeHeight(val: unknown): number {
   return Math.max(0.8, Math.min(2.3, Number(n.toFixed(2))));
 }
 
+function normalizeNpcRole(val: unknown): CustomCharNpcRole | undefined {
+  const s = typeof val === 'string' ? val.trim().toLowerCase() : '';
+  if (s === 'maling' || s === 'preman') return s;
+  return undefined;
+}
+
+export function isNpcOnlyCustomChar(
+  meta: Pick<CustomGlbMeta, 'npcRole'> | null | undefined
+): boolean {
+  return Boolean(meta && (meta.npcRole === 'maling' || meta.npcRole === 'preman'));
+}
+
+export function inferNpcRoleFromText(
+  ...texts: Array<string | undefined>
+): CustomCharNpcRole | null {
+  for (const raw of texts) {
+    if (!raw) continue;
+    const cleaned = raw.replace(/\.glb$/i, '').replace(/[_-]+/g, ' ');
+    if (/\bmaling\b/i.test(cleaned)) return 'maling';
+    if (/\bpreman\b/i.test(cleaned)) return 'preman';
+  }
+  return null;
+}
+
 function normalizeServerMeta(raw: unknown, fallbackId: string): CustomGlbMeta | null {
   if (!raw || typeof raw !== 'object') return null;
   const src = raw as Partial<CustomGlbMeta>;
@@ -934,6 +960,7 @@ function normalizeServerMeta(raw: unknown, fallbackId: string): CustomGlbMeta | 
   const strList = (v: unknown) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
   const rawId = typeof src.id === 'string' ? src.id.trim() : '';
+  const npcRole = normalizeNpcRole(src.npcRole);
   return {
     id: /^[a-zA-Z0-9_-]{2,48}$/.test(rawId) ? rawId : fallbackId,
     modelUrl: src.modelUrl.trim(),
@@ -946,6 +973,7 @@ function normalizeServerMeta(raw: unknown, fallbackId: string): CustomGlbMeta | 
     clipNames: strList(src.clipNames),
     nodeNames: strList(src.nodeNames),
     materialNames: strList(src.materialNames),
+    ...(npcRole ? { npcRole } : {}),
   };
 }
 
@@ -1087,12 +1115,13 @@ export async function loadCustomGlbList(forceRefresh = false): Promise<CustomGlb
 }
 
 export function findPemudaKampungOrFirst(list: CustomGlbMeta[]): CustomGlbMeta | null {
-  if (list.length === 0) return null;
-  const exact = list.find((c) => c.label.trim().toLowerCase() === 'pemuda kampung');
+  const playable = list.filter((c) => !isNpcOnlyCustomChar(c));
+  if (playable.length === 0) return null;
+  const exact = playable.find((c) => c.label.trim().toLowerCase() === 'pemuda kampung');
   if (exact) return exact;
-  const partial = list.find((c) => c.label.trim().toLowerCase().includes('pemuda kampung'));
+  const partial = playable.find((c) => c.label.trim().toLowerCase().includes('pemuda kampung'));
   if (partial) return partial;
-  return list[0];
+  return playable[0];
 }
 
 export function getCachedPemudaKampungMeta(): CustomGlbMeta | null {
@@ -1100,15 +1129,45 @@ export function getCachedPemudaKampungMeta(): CustomGlbMeta | null {
   return findPemudaKampungOrFirst(cachedList);
 }
 
-export async function loadCustomGlbMetaById(
-  id?: string,
+export function findNpcTroublemakerMeta(
+  kind: CustomCharNpcRole,
+  list?: CustomGlbMeta[]
+): CustomGlbMeta | null {
+  const source = list ?? cachedList ?? [];
+  if (source.length === 0) return null;
+  const explicit = source
+    .filter((c) => c.npcRole === kind)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  if (explicit.length > 0) return explicit[0];
+  const inferred = source
+    .filter((c) => !c.npcRole && inferNpcRoleFromText(c.label, c.fileName) === kind)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return inferred[0] ?? null;
+}
+
+export async function loadNpcTroublemakerMeta(
+  kind: CustomCharNpcRole,
   forceRefresh = false
 ): Promise<CustomGlbMeta | null> {
   const list = await loadCustomGlbList(forceRefresh);
+  const found = findNpcTroublemakerMeta(kind, list);
+  return found ? { ...found } : null;
+}
+
+export async function loadCustomGlbMetaById(
+  id?: string,
+  forceRefresh = false,
+  options?: { allowNpcOnly?: boolean }
+): Promise<CustomGlbMeta | null> {
+  const list = await loadCustomGlbList(forceRefresh);
   if (list.length === 0) return null;
+  const allowNpcOnly = Boolean(options?.allowNpcOnly);
   if (id) {
     const found = list.find((c) => c.id === id);
-    if (found) return { ...found };
+    if (found && (allowNpcOnly || !isNpcOnlyCustomChar(found))) {
+      return { ...found };
+    }
+    if (allowNpcOnly) return null;
   }
   const fallback = findPemudaKampungOrFirst(list);
   return fallback ? { ...fallback } : null;
@@ -1117,9 +1176,15 @@ export async function loadCustomGlbMetaById(
 export async function addCustomGlbAsAdmin(
   file: File,
   adminToken: string,
-  options?: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
+  options?: {
+    label?: string;
+    rotDeg?: CustomGlbRotDeg;
+    targetHeight?: number;
+    npcRole?: CustomCharNpcRole | null;
+  }
 ): Promise<{ character: CustomGlbMeta; characters: CustomGlbMeta[] }> {
   const uploaded = await uploadValidatedGlbBinary(file, adminToken);
+  const npcRole = normalizeNpcRole(options?.npcRole);
   const saveRes = await fetch('/api/custom-character', {
     method: 'POST',
     headers: {
@@ -1139,6 +1204,7 @@ export async function addCustomGlbAsAdmin(
       clipNames: uploaded.inspected.clipNames,
       nodeNames: uploaded.inspected.nodeNames,
       materialNames: uploaded.inspected.materialNames,
+      ...(npcRole ? { npcRole } : {}),
     }),
   });
   const saveJson = (await saveRes.json().catch(() => ({}))) as {
@@ -1204,7 +1270,12 @@ export async function replaceCustomGlbFileAsAdmin(
 export async function updateCustomGlbAsAdmin(
   id: string,
   adminToken: string,
-  patch: { label?: string; rotDeg?: CustomGlbRotDeg; targetHeight?: number }
+  patch: {
+    label?: string;
+    rotDeg?: CustomGlbRotDeg;
+    targetHeight?: number;
+    npcRole?: CustomCharNpcRole | null;
+  }
 ): Promise<{ character: CustomGlbMeta; characters: CustomGlbMeta[] }> {
   if (!adminToken) {
     throw new Error('Hanya admin yang dapat mengubah pengaturan model.');
@@ -1222,6 +1293,9 @@ export async function updateCustomGlbAsAdmin(
       ...(patch.rotDeg !== undefined ? { rotDeg: normalizeRotDeg(patch.rotDeg) } : {}),
       ...(patch.targetHeight !== undefined
         ? { targetHeight: normalizeHeight(patch.targetHeight) }
+        : {}),
+      ...(patch.npcRole !== undefined
+        ? { npcRole: normalizeNpcRole(patch.npcRole) ?? null }
         : {}),
     }),
   });

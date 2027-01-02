@@ -1744,6 +1744,9 @@ export class GlobalStateDO extends DurableObject {
               )
             ).slice(0, max)
           : [];
+      const rawNpcRole = typeof obj.npcRole === 'string' ? obj.npcRole.trim().toLowerCase() : '';
+      const npcRole: 'maling' | 'preman' | undefined =
+        rawNpcRole === 'maling' || rawNpcRole === 'preman' ? rawNpcRole : undefined;
       return {
         id,
         modelUrl: cleanUrl,
@@ -1756,6 +1759,7 @@ export class GlobalStateDO extends DurableObject {
         clipNames: toStrList(obj.clipNames, 24),
         nodeNames: toStrList(obj.nodeNames, 64),
         materialNames: toStrList(obj.materialNames, 32),
+        ...(npcRole ? { npcRole } : {}),
       };
     };
     const readCharList = (): Array<Record<string, unknown> & { id: string; modelUrl: string }> => {
@@ -1847,6 +1851,7 @@ export class GlobalStateDO extends DurableObject {
           clipNames: body.clipNames ?? prev?.clipNames ?? [],
           nodeNames: body.nodeNames ?? prev?.nodeNames ?? [],
           materialNames: body.materialNames ?? prev?.materialNames ?? [],
+          npcRole: body.npcRole !== undefined ? body.npcRole : prev?.npcRole,
         },
         id
       ) as (Record<string, unknown> & { id: string; modelUrl: string }) | null;

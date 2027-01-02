@@ -3974,6 +3974,127 @@ export function buildBalaiRt(
   return { group: g, lampBulb };
 }
 
+let _premanBandanaTex: THREE.CanvasTexture | null = null;
+let _premanTattooTex: THREE.CanvasTexture | null = null;
+let _premanSingletTex: THREE.CanvasTexture | null = null;
+let _premanJeansTex: THREE.CanvasTexture | null = null;
+
+function getPremanBandanaTexture(): THREE.CanvasTexture {
+  if (_premanBandanaTex) return _premanBandanaTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#a0201e';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#e8dcc8';
+  for (let y = 16; y < 256; y += 40) {
+    const offset = Math.floor(y / 40) % 2 === 1 ? 20 : 0;
+    for (let x = offset; x < 256; x += 40) {
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  _premanBandanaTex = tex;
+  return tex;
+}
+
+function getPremanTattooTexture(): THREE.CanvasTexture {
+  if (_premanTattooTex) return _premanTattooTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#a06a4a';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#1e423e';
+  ctx.fillStyle = '#1e423e';
+  ctx.lineWidth = 8;
+  for (let y = 20; y < 240; y += 62) {
+    for (let x = 0; x <= 256; x += 64) {
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 24, 0.2, Math.PI * 1.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + 32, y - 18);
+      ctx.lineTo(x + 46, y + 14);
+      ctx.lineTo(x + 18, y + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x - 30, y + 36);
+      ctx.lineTo(x + 36, y + 26);
+      ctx.stroke();
+      ctx.lineWidth = 8;
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  _premanTattooTex = tex;
+  return tex;
+}
+
+function getPremanSingletTexture(): THREE.CanvasTexture {
+  if (_premanSingletTex) return _premanSingletTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c4beb0';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = '#b0aa9c';
+  for (let x = 0; x < 128; x += 6) {
+    ctx.fillRect(x, 0, 2, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  _premanSingletTex = tex;
+  return tex;
+}
+
+function getPremanJeansTexture(): THREE.CanvasTexture {
+  if (_premanJeansTex) return _premanJeansTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#384c68';
+  ctx.fillRect(0, 0, 256, 256);
+  const rips: Array<[number, number]> = [
+    [40, 60],
+    [150, 120],
+    [210, 40],
+    [90, 190],
+    [180, 220],
+  ];
+  for (const [x, y] of rips) {
+    ctx.strokeStyle = '#bac4d0';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x - 20, y);
+    ctx.lineTo(x + 22, y + 3);
+    ctx.stroke();
+    ctx.strokeStyle = '#8c9cb2';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x - 14, y + 9);
+    ctx.lineTo(x + 16, y + 11);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  _premanJeansTex = tex;
+  return tex;
+}
+
 export function buildTroublemakerRig(
   kind: 'maling' | 'preman',
   textures: ProceduralTextures
@@ -3981,14 +4102,15 @@ export function buildTroublemakerRig(
   const isMaling = kind === 'maling';
   const rig = buildCharacterRig(
     {
-      skin: isMaling ? 0xbd8a66 : 0xb87f5a,
-      shirt: isMaling ? 0x181c22 : 0x7f1d1d,
-      lower: isMaling ? 0x262b33 : 0x1f2937,
-      accent: isMaling ? 0x4b5563 : 0xf59e0b,
-      hair: 0x111111,
-      footwear: 0x111317,
-      scale: isMaling ? 0.98 : 1.09,
+      skin: isMaling ? 0xbd8a66 : 0xa06a4a,
+      shirt: isMaling ? 0x181c22 : 0xc4beb0,
+      lower: isMaling ? 0x262b33 : 0x384c68,
+      accent: isMaling ? 0x4b5563 : 0xd8a836,
+      hair: isMaling ? 0x111111 : 0x161210,
+      footwear: isMaling ? 0x111317 : 0x30221a,
+      scale: isMaling ? 0.98 : 1.08,
       hasBackpack: isMaling,
+      hasMustache: !isMaling,
       moveSpeed: isMaling ? 4.4 : 3.2,
       sprintMultiplier: 1.2,
     },
@@ -4013,14 +4135,266 @@ export function buildTroublemakerRig(
     sack.position.set(0, 0.18, -0.27);
     rig.bodyPivot.add(sack);
   } else {
-    // Preman red headband
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(0.168, 0.028, 8, 16),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65 })
-    );
-    band.rotation.x = Math.PI / 2;
-    band.position.set(0, 0.09, 0);
-    rig.headGroup?.add(band);
+    // Preman mabuk (matching buat_preman_788ad300.py):
+    // bandana polkadot merah + ekor, rambut gondrong, bekas luka, berewok tipis,
+    // singlet bergaris, rompi kulit terbuka, kalung emas, tato lengan, jeans sobek, bot kulit, & botol hijau.
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xa06a4a, roughness: 0.68 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.92 });
+    const bandanaMat = new THREE.MeshStandardMaterial({
+      map: getPremanBandanaTexture(),
+      roughness: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const tattooMat = new THREE.MeshStandardMaterial({
+      map: getPremanTattooTexture(),
+      roughness: 0.66,
+    });
+    const singletMat = new THREE.MeshStandardMaterial({
+      map: getPremanSingletTexture(),
+      roughness: 0.86,
+    });
+    const jeansMat = new THREE.MeshStandardMaterial({
+      map: getPremanJeansTexture(),
+      roughness: 0.9,
+    });
+    const vestMat = new THREE.MeshStandardMaterial({
+      color: 0x201c1c,
+      roughness: 0.56,
+      metalness: 0.08,
+      side: THREE.DoubleSide,
+    });
+    const leatherMat = new THREE.MeshStandardMaterial({
+      color: 0x30221a,
+      roughness: 0.52,
+      metalness: 0.08,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd8a836,
+      roughness: 0.28,
+      metalness: 0.85,
+    });
+    const scarMat = new THREE.MeshStandardMaterial({ color: 0x703832, roughness: 0.72 });
+    const stubbleMat = new THREE.MeshStandardMaterial({ color: 0x523a2e, roughness: 0.94 });
+    const bottleGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x306e42,
+      roughness: 0.16,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.92,
+    });
+
+    // Apply ribbed singlet & ripped jeans textures to body & leg meshes
+    rig.bodyPivot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.geometry instanceof THREE.LatheGeometry && obj.parent === rig.bodyPivot) {
+        obj.material = singletMat;
+      }
+    });
+    for (const leg of [rig.leftLeg, rig.rightLeg]) {
+      leg.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.geometry instanceof THREE.CylinderGeometry || obj.geometry instanceof THREE.SphereGeometry) {
+          const isShoe = obj.parent?.position.y === -0.435 || obj.parent?.parent?.position.y === -0.435;
+          if (!isShoe) obj.material = jeansMat;
+        }
+      });
+    }
+
+    // Open black leather vest wrapping sides & back of torso (singlet visible at front)
+    const vestProfile = [
+      new THREE.Vector2(0.194, 0.95),
+      new THREE.Vector2(0.205, 1.08),
+      new THREE.Vector2(0.236, 1.24),
+      new THREE.Vector2(0.252, 1.35),
+      new THREE.Vector2(0.185, 1.405),
+    ];
+    const vestGeo = new THREE.LatheGeometry(vestProfile, 22, Math.PI * 0.22, Math.PI * 1.56);
+    const vest = new THREE.Mesh(vestGeo, vestMat);
+    vest.scale.set(1.06, 1.0, 0.76);
+    vest.rotation.y = Math.PI * 0.0;
+    vest.castShadow = true;
+    vest.receiveShadow = true;
+    rig.bodyPivot.add(vest);
+
+    // Gold chain + pendant resting over singlet on upper chest
+    const chainCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.072, 1.39, 0.088),
+      new THREE.Vector3(-0.052, 1.30, 0.148),
+      new THREE.Vector3(0, 1.22, 0.168),
+      new THREE.Vector3(0.052, 1.30, 0.148),
+      new THREE.Vector3(0.072, 1.39, 0.088),
+    ]);
+    const chain = new THREE.Mesh(new THREE.TubeGeometry(chainCurve, 14, 0.008, 6, false), goldMat);
+    rig.bodyPivot.add(chain);
+    const pendant = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), goldMat);
+    pendant.scale.set(0.95, 1.15, 0.38);
+    pendant.position.set(0, 1.205, 0.172);
+    rig.bodyPivot.add(pendant);
+
+    // Leather belt + gold buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.194, 0.198, 0.05, 18), leatherMat);
+    belt.scale.set(1.06, 1, 0.79);
+    belt.position.set(0, 0.915, 0.005);
+    rig.bodyPivot.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.048, 0.024), goldMat);
+    buckle.position.set(0, 0.915, 0.158);
+    rig.bodyPivot.add(buckle);
+
+    // Tattooed upper arms (sleeveless singlet) + leather wristbands
+    for (const [arm, forearm] of [
+      [rig.leftArm, rig.leftForearm],
+      [rig.rightArm, rig.rightForearm],
+    ] as const) {
+      let idx = 0;
+      for (const child of arm.children) {
+        if (child instanceof THREE.Mesh) {
+          // 0 = shoulderCap, 1 = sleeve, 2 = bicep
+          if (idx === 0) child.material = tattooMat;
+          if (idx === 1) child.material = tattooMat;
+          if (idx === 2) child.material = tattooMat;
+          idx++;
+        }
+      }
+      if (forearm) {
+        const wristband = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.044, 0.041, 0.05, 12),
+          leatherMat
+        );
+        wristband.position.set(0, -0.225, 0.002);
+        wristband.castShadow = true;
+        forearm.add(wristband);
+      }
+    }
+
+    // Torn knee skin patches + taller leather boots
+    for (const lower of [rig.leftLowerLeg, rig.rightLowerLeg]) {
+      if (!lower) continue;
+      const kneeRip = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), skinMat);
+      kneeRip.scale.set(1.08, 0.56, 0.45);
+      kneeRip.position.set(0, -0.005, 0.068);
+      lower.add(kneeRip);
+
+      const bootCuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.072, 0.068, 0.16, 12),
+        leatherMat
+      );
+      bootCuff.position.set(0, -0.34, 0);
+      bootCuff.castShadow = true;
+      lower.add(bootCuff);
+    }
+
+    // Green bottle with gold cap gripped in right hand
+    if (rig.rightForearm) {
+      const bottle = new THREE.Group();
+      bottle.position.set(0, -0.30, 0.052);
+      bottle.rotation.x = Math.PI * 0.42;
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.042, 0.16, 12),
+        bottleGlassMat
+      );
+      body.position.y = 0;
+      const shoulder = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.017, 0.04, 0.06, 12),
+        bottleGlassMat
+      );
+      shoulder.position.y = 0.11;
+      const neck = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.017, 0.07, 10),
+        bottleGlassMat
+      );
+      neck.position.y = 0.17;
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, 0.022, 10),
+        goldMat
+      );
+      cap.position.y = 0.21;
+      bottle.add(body, shoulder, neck, cap);
+      bottle.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.castShadow = true;
+      });
+      rig.rightForearm.add(bottle);
+    }
+
+    // Head details: red polka-dot bandana + knot & tails, long gondrong hair, scar, stubble
+    if (rig.headGroup) {
+      // Remove default hair meshes so gondrong + bandana fit cleanly
+      const toRemove: THREE.Object3D[] = [];
+      for (const child of rig.headGroup.children) {
+        if (
+          child instanceof THREE.Mesh &&
+          (child.position.y > 0.05 || child.position.z < -0.05) &&
+          child.geometry instanceof THREE.SphereGeometry
+        ) {
+          toRemove.push(child);
+        }
+      }
+      for (const r of toRemove) rig.headGroup.remove(r);
+
+      // Polka-dot bandana dome covering crown & forehead
+      const bandanaCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.164, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.44),
+        bandanaMat
+      );
+      bandanaCap.scale.set(0.92, 1.04, 1.01);
+      bandanaCap.position.set(0, 0.018, -0.002);
+      bandanaCap.castShadow = true;
+      rig.headGroup.add(bandanaCap);
+
+      // Bandana headband ring + rear knot + two hanging tails
+      const bandRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.156, 0.022, 8, 22),
+        bandanaMat
+      );
+      bandRing.rotation.x = Math.PI / 2;
+      bandRing.scale.set(0.94, 1.06, 1);
+      bandRing.position.set(0, 0.072, -0.004);
+      rig.headGroup.add(bandRing);
+
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), bandanaMat);
+      knot.position.set(0, 0.068, -0.172);
+      rig.headGroup.add(knot);
+
+      for (const side of [-1, 1]) {
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.13, 6), bandanaMat);
+        tail.position.set(side * 0.028, 0.012, -0.188);
+        tail.rotation.set(0.28, 0, side * 0.25);
+        rig.headGroup.add(tail);
+      }
+
+      // Long gondrong hair hanging down the back & sides
+      const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.085), hairMat);
+      backHair.position.set(0, -0.07, -0.12);
+      backHair.rotation.x = 0.14;
+      backHair.castShadow = true;
+      rig.headGroup.add(backHair);
+      for (const side of [-1, 1]) {
+        const sideHair = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.038, 0.026, 0.24, 8),
+          hairMat
+        );
+        sideHair.position.set(side * 0.126, -0.045, -0.07);
+        sideHair.rotation.z = side * 0.08;
+        rig.headGroup.add(sideHair);
+      }
+
+      // Chin stubble patch
+      const stubble = new THREE.Mesh(
+        new THREE.SphereGeometry(0.095, 12, 8, 0, Math.PI, Math.PI * 0.52, Math.PI * 0.36),
+        stubbleMat
+      );
+      stubble.scale.set(0.92, 0.85, 0.82);
+      stubble.position.set(0, -0.065, 0.086);
+      rig.headGroup.add(stubble);
+
+      // Diagonal scar on right cheek
+      const scarCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.042, 0.056, 0.132),
+        new THREE.Vector3(0.062, 0.012, 0.138),
+        new THREE.Vector3(0.070, -0.045, 0.124),
+      ]);
+      const scar = new THREE.Mesh(new THREE.TubeGeometry(scarCurve, 8, 0.0045, 6, false), scarMat);
+      rig.headGroup.add(scar);
+    }
   }
 
   const marker = buildBuildingLabelSprite(

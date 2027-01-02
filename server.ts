@@ -2354,6 +2354,7 @@ async function startServer() {
     clipNames: string[];
     nodeNames: string[];
     materialNames: string[];
+    npcRole?: 'maling' | 'preman';
   };
 
   function normalizeCustomCharItem(
@@ -2384,6 +2385,9 @@ async function startServer() {
             )
           ).slice(0, max)
         : [];
+    const rawNpcRole = typeof obj.npcRole === 'string' ? obj.npcRole.trim().toLowerCase() : '';
+    const npcRole: 'maling' | 'preman' | undefined =
+      rawNpcRole === 'maling' || rawNpcRole === 'preman' ? rawNpcRole : undefined;
     return {
       id,
       modelUrl,
@@ -2396,6 +2400,7 @@ async function startServer() {
       clipNames: toStrList(obj.clipNames, 24),
       nodeNames: toStrList(obj.nodeNames, 64),
       materialNames: toStrList(obj.materialNames, 32),
+      ...(npcRole ? { npcRole } : {}),
     };
   }
 
@@ -2478,6 +2483,7 @@ async function startServer() {
         clipNames: body.clipNames ?? prev?.clipNames ?? [],
         nodeNames: body.nodeNames ?? prev?.nodeNames ?? [],
         materialNames: body.materialNames ?? prev?.materialNames ?? [],
+        npcRole: body.npcRole !== undefined ? body.npcRole : prev?.npcRole,
       },
       id
     );

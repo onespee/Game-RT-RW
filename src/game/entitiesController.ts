@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { applyAppearanceToCostume, appearanceSignature } from './appearance';
 import type { AssetsAndAnimationController } from './assetsAndAnimation';
 import type { FootstepSurface } from './audio';
+import { attachPresetAvatarToRig } from './charPresets';
+import { CUSTOM_GLB_PRESET_ID, loadNpcTroublemakerMeta } from './customCharacterStore';
 import {
   buildBuildingLabelSprite,
   buildCharacterRig,
@@ -530,7 +532,7 @@ export class EntitiesController {
     built.rig.root.position.set(sx, spawnY, sz);
     this.threatGroup.add(built.rig.root);
     built.marker.visible = !ui.hideCharacterLabels;
-    this.activeThreat = {
+    const threatEntry: ActiveThreatState = {
       kind,
       rig: built.rig,
       marker: built.marker,
@@ -550,11 +552,39 @@ export class EntitiesController {
       wanderAngle: Math.random() * Math.PI * 2,
       wanderTimer: 1.5,
     };
+    this.activeThreat = threatEntry;
+
+    // Replace procedural troublemaker body with admin-uploaded Preman/Maling GLB if available
+    void loadNpcTroublemakerMeta(kind)
+      .then((npcMeta) => {
+        if (!npcMeta || this.activeThreat !== threatEntry) return;
+        attachPresetAvatarToRig(
+          built.rig,
+          CUSTOM_GLB_PRESET_ID,
+          0xffffff,
+          () => this.activeThreat === threatEntry,
+          {
+            isNpc: true,
+            customGlbId: npcMeta.id,
+            allowNpcOnly: true,
+            onStatus: (status) => {
+              if (status === 'ready' && this.activeThreat === threatEntry) {
+                threatEntry.marker.position.y = Math.max(2.3, built.rig.headHeight + 0.52);
+              }
+            },
+          }
+        );
+      })
+      .catch(() => {
+        // Keep procedural troublemaker fallback if custom NPC metadata fails to load
+      });
+
     this.host.onThreatEvent?.({ type: 'spawned', kind });
   }
 
   public clearActiveThreat() {
     if (!this.activeThreat) return;
+    this.activeThreat.rig.disposeExternal?.();
     this.threatGroup.remove(this.activeThreat.rig.root);
     this.activeThreat.marker.material.map?.dispose();
     this.activeThreat.marker.material.dispose();
@@ -690,6 +720,7 @@ export class EntitiesController {
       t.vz *= 0.88;
       t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, -Math.PI * 0.44, 12, dt);
       t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, t.y + 0.22, 12, dt);
+      t.rig.updateExternalAnim?.(dt, false, false);
     } else {
       t.rig.root.rotation.x = THREE.MathUtils.damp(t.rig.root.rotation.x, 0, 10, dt);
       t.rig.root.position.y = THREE.MathUtils.damp(t.rig.root.position.y, t.y, 10, dt);
@@ -716,12 +747,41 @@ export class EntitiesController {
       while (tYawDiff > Math.PI) tYawDiff -= Math.PI * 2;
       while (tYawDiff < -Math.PI) tYawDiff += Math.PI * 2;
       t.rig.root.rotation.y += tYawDiff * (1 - Math.exp(-10 * dt));
-      t.walkTime += dt * (t.kind === 'maling' ? 12 : 8);
-      const sw = Math.sin(t.walkTime) * 0.55;
-      t.rig.leftLeg.rotation.x = sw;
-      t.rig.rightLeg.rotation.x = -sw;
-      t.rig.leftArm.rotation.x = -sw * 0.8;
-      t.rig.rightArm.rotation.x = sw * 0.8;
+      const isMoving = Math.hypot(t.vx, t.vz) > 0.25;
+      const isSprinting = t.kind === 'maling' && distP < 12;
+      if (t.rig.updateExternalAnim) {
+        t.rig.updateExternalAnim(dt, isMoving, isSprinting);
+      } else if (t.rig.bodyPivot.visible) {
+        if (t.kind === 'preman') {
+          // Drunk staggered sway inspired by buat_preman_788ad300.py
+          t.walkTime += dt * (isMoving ? 5.6 : 2.1);
+          const s = Math.sin(t.walkTime);
+          const c = Math.cos(t.walkTime);
+          const s2 = Math.sin(t.walkTime * 2);
+          t.rig.bodyPivot.rotation.z = s * (isMoving ? 0.16 : 0.09) + s2 * 0.03;
+          t.rig.bodyPivot.rotation.x = (isMoving ? 0.11 : 0.07) + Math.abs(s2) * 0.04;
+          if (t.rig.headGroup) {
+            t.rig.headGroup.rotation.x = 0.12 + s2 * 0.08;
+            t.rig.headGroup.rotation.z = -s * 0.14;
+            t.rig.headGroup.rotation.y = c * 0.14;
+          }
+          const sw = s * (isMoving ? 0.52 : 0.05);
+          t.rig.leftLeg.rotation.x = sw;
+          t.rig.rightLeg.rotation.x = -sw + (isMoving ? 0.08 * s2 : 0);
+          t.rig.leftArm.rotation.x = -sw * 0.72 + s * 0.1;
+          t.rig.leftArm.rotation.z = -0.22 - Math.abs(s) * 0.12;
+          t.rig.rightArm.rotation.x = -0.35 + sw * 0.35;
+          t.rig.rightArm.rotation.z = 0.24 + c * 0.08;
+          if (t.rig.rightForearm) t.rig.rightForearm.rotation.x = -0.58 - s2 * 0.06;
+        } else {
+          t.walkTime += dt * 12;
+          const sw = Math.sin(t.walkTime) * 0.55;
+          t.rig.leftLeg.rotation.x = sw;
+          t.rig.rightLeg.rotation.x = -sw;
+          t.rig.leftArm.rotation.x = -sw * 0.8;
+          t.rig.rightArm.rotation.x = sw * 0.8;
+        }
+      }
     }
 
     const tnx = t.x + t.vx * dt;

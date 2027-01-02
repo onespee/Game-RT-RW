@@ -487,9 +487,10 @@ function stripHorizontalRootMotion(clip: THREE.AnimationClip): THREE.AnimationCl
 
 async function loadCustomGlbAsset(
   maxTexSize: number,
-  customGlbId?: string
+  customGlbId?: string,
+  allowNpcOnly = false
 ): Promise<CachedPresetAsset | null> {
-  const meta = await loadCustomGlbMetaById(customGlbId);
+  const meta = await loadCustomGlbMetaById(customGlbId, false, { allowNpcOnly });
   if (!meta?.modelUrl) return null;
 
   const versionUrl = `${CUSTOM_GLB_URL_PREFIX}@${meta.modelUrl}`;
@@ -522,10 +523,11 @@ async function loadCustomGlbAsset(
 function loadPresetAsset(
   spec: CharacterPresetSpec,
   maxTexSize: number,
-  customGlbId?: string
+  customGlbId?: string,
+  allowNpcOnly = false
 ): Promise<CachedPresetAsset | null> {
   if (spec.id === CUSTOM_GLB_PRESET_ID) {
-    return loadCustomGlbAsset(maxTexSize, customGlbId);
+    return loadCustomGlbAsset(maxTexSize, customGlbId, allowNpcOnly);
   }
   const key = buildCacheKey(spec.url, maxTexSize);
   const existing = assetCache.get(key);
@@ -598,6 +600,7 @@ export function attachPresetAvatarToRig(
     isNpc?: boolean;
     maxTexOverride?: number;
     customGlbId?: string;
+    allowNpcOnly?: boolean;
     customParts?: CustomGlbPartsConfig;
     onStatus?: (status: AvatarLoadStatus) => void;
   }
@@ -658,9 +661,11 @@ export function attachPresetAvatarToRig(
 
   const isCustomGlb = spec.id === CUSTOM_GLB_PRESET_ID;
   Promise.all([
-    loadPresetAsset(spec, maxTexSize, options?.customGlbId),
+    loadPresetAsset(spec, maxTexSize, options?.customGlbId, options?.allowNpcOnly),
     isCustomGlb
-      ? loadCustomGlbMetaById(options?.customGlbId)
+      ? loadCustomGlbMetaById(options?.customGlbId, false, {
+          allowNpcOnly: options?.allowNpcOnly,
+        })
       : Promise.resolve<CustomGlbMeta | null>(null),
   ]).then(([asset, customMeta]) => {
     if (disposed || !isAlive()) {
